@@ -12,17 +12,36 @@ extension UpdateChannel {
 }
 
 struct DashboardUpdatePresentation: Equatable {
-    let subtitle: String
+    enum StatusKind: Equatable { case idle, busy, upToDate, updateAvailable, failed }
+
+    let statusKind: StatusKind
+    let shortSubtitle: String
+    let fullSubtitle: String
+    var subtitle: String { fullSubtitle }
     let buttonTitle: String
     let buttonEnabled: Bool
     let performsInstall: Bool
     let showsReleaseNotesButton: Bool
     let showsUpdateBadge: Bool
 
+    private init(statusKind: StatusKind, subtitle: String, shortSubtitle: String? = nil,
+                 buttonTitle: String, buttonEnabled: Bool, performsInstall: Bool,
+                 showsReleaseNotesButton: Bool, showsUpdateBadge: Bool) {
+        self.statusKind = statusKind
+        self.shortSubtitle = shortSubtitle ?? subtitle
+        fullSubtitle = subtitle
+        self.buttonTitle = buttonTitle
+        self.buttonEnabled = buttonEnabled
+        self.performsInstall = performsInstall
+        self.showsReleaseNotesButton = showsReleaseNotesButton
+        self.showsUpdateBadge = showsUpdateBadge
+    }
+
     static func make(for state: UpdateCheckState, language: AppLanguage = .selected) -> DashboardUpdatePresentation {
         switch state {
         case .idle:
             return DashboardUpdatePresentation(
+                statusKind: .idle,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesClickToCheckGithubReleases, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesCheckForUpdates, language: language),
                 buttonEnabled: true,
@@ -32,6 +51,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .checking:
             return DashboardUpdatePresentation(
+                statusKind: .busy,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesCheckingForUpdates, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesChecking, language: language),
                 buttonEnabled: false,
@@ -41,6 +61,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .latest:
             return DashboardUpdatePresentation(
+                statusKind: .upToDate,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesYouAreUpToDate, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesCheckForUpdates2, language: language),
                 buttonEnabled: true,
@@ -50,6 +71,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .available(let current, let latest):
             return DashboardUpdatePresentation(
+                statusKind: .updateAvailable,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesNewVersionAvailableValueValue, arguments: [String(describing: current), String(describing: latest)], language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesDownloadAndInstall, language: language),
                 buttonEnabled: true,
@@ -61,6 +83,7 @@ struct DashboardUpdatePresentation: Equatable {
             // A re-check over a retained update must keep the badge and the
             // release notes entry visible while it runs.
             return DashboardUpdatePresentation(
+                statusKind: .busy,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesUpdateAvailableRevalidatingValueValue, arguments: [String(describing: current), String(describing: latest)], language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesChecking, language: language),
                 buttonEnabled: false,
@@ -82,7 +105,9 @@ struct DashboardUpdatePresentation: Equatable {
                 subtitle = tr(.keyDashboardGeneralAndRefreshPagesUpdateCheckFailedTryAgain, language: language)
             }
             return DashboardUpdatePresentation(
+                statusKind: .updateAvailable,
                 subtitle: subtitle,
+                shortSubtitle: tr(.keyDashboardAboutPageUpdateRecheckFailed, arguments: [latest.description], language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesDownloadAndInstall, language: language),
                 buttonEnabled: true,
                 performsInstall: true,
@@ -91,6 +116,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .downloading(_, _, let progress):
             return DashboardUpdatePresentation(
+                statusKind: .busy,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesDownloadingTheNewVersion, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesDownloadingValue, arguments: [String(describing: progress)], language: language),
                 buttonEnabled: false,
@@ -100,6 +126,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .automaticDownloading(_, _, let progress):
             return DashboardUpdatePresentation(
+                statusKind: .busy,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesAutomaticUpdateDownloading, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesDownloadingValue, arguments: [String(describing: progress)], language: language),
                 buttonEnabled: false,
@@ -109,6 +136,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .automaticIdleUpdated(let current):
             return DashboardUpdatePresentation(
+                statusKind: .upToDate,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesAutomaticIdleUpdated, arguments: [current.description], language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesCheckForUpdates, language: language),
                 buttonEnabled: true,
@@ -118,6 +146,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .automaticDownloadReady(_, let latest), .automaticReady(_, let latest):
             return DashboardUpdatePresentation(
+                statusKind: .updateAvailable,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesAutomaticUpdateReady, arguments: [latest.description], language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesInstallNow, language: language),
                 buttonEnabled: true,
@@ -130,7 +159,11 @@ struct DashboardUpdatePresentation: Equatable {
                 ? tr(.keyDashboardGeneralAndRefreshPagesAutomaticUpdateVerificationFailed, language: language)
                 : tr(.keyDashboardGeneralAndRefreshPagesAutomaticUpdateDownloadFailed, language: language)
             return DashboardUpdatePresentation(
+                statusKind: .failed,
                 subtitle: message,
+                shortSubtitle: localizedUpdateCheckFailureDetails(for: failure, language: language).map {
+                    tr(.keyDashboardAboutPageUpdateFailed, arguments: [$0.reason], language: language)
+                },
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesRetry, language: language),
                 buttonEnabled: true,
                 performsInstall: false,
@@ -139,6 +172,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .automaticInstallationFailed:
             return DashboardUpdatePresentation(
+                statusKind: .failed,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesAutomaticUpdateInstallFailed, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesRetry, language: language),
                 buttonEnabled: true,
@@ -148,6 +182,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .automaticNeedsManual:
             return DashboardUpdatePresentation(
+                statusKind: .updateAvailable,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesAutomaticUpdateManual, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesDownloadAndInstall, language: language),
                 buttonEnabled: true,
@@ -157,6 +192,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .installing(_, _, let progress):
             return DashboardUpdatePresentation(
+                statusKind: .busy,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesInstallingTheNewVersion, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesInstallingValue, arguments: [String(describing: progress)], language: language),
                 buttonEnabled: false,
@@ -166,6 +202,7 @@ struct DashboardUpdatePresentation: Equatable {
             )
         case .restarting:
             return DashboardUpdatePresentation(
+                statusKind: .busy,
                 subtitle: tr(.keyDashboardGeneralAndRefreshPagesInstalledRestarting, language: language),
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesRestarting, language: language),
                 buttonEnabled: false,
@@ -196,7 +233,11 @@ struct DashboardUpdatePresentation: Equatable {
                 }
             }
             return DashboardUpdatePresentation(
+                statusKind: .failed,
                 subtitle: subtitle,
+                shortSubtitle: localizedUpdateCheckFailureDetails(for: failure, language: language).map {
+                    tr(.keyDashboardAboutPageUpdateFailed, arguments: [$0.reason], language: language)
+                },
                 buttonTitle: tr(.keyDashboardGeneralAndRefreshPagesRetry, language: language),
                 buttonEnabled: true,
                 performsInstall: false,

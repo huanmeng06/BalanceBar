@@ -19,6 +19,7 @@ final class SettingsSectionView: NSView {
     static let cardToFootnoteSpacing: CGFloat = 6
 
     let headingLabel: NSTextField
+    let headerAccessory: NSView?
     let cardView: SettingsSectionCardView
     let contentStack = NSStackView()
     /// Section-wide caption under the card, aligned with row text.
@@ -68,6 +69,7 @@ final class SettingsSectionView: NSView {
         headerAccessory: NSView? = nil
     ) {
         headingLabel = NSTextField(labelWithString: title)
+        self.headerAccessory = headerAccessory
         cardView = SettingsSectionCardView()
         self.footnoteLabel = footnoteLabel ?? footnote.map { NSTextField(wrappingLabelWithString: $0) }
         let detailLabel = self.footnoteLabel == nil ? nil : footnoteDetail.map { _ in NSTextField(wrappingLabelWithString: "") }

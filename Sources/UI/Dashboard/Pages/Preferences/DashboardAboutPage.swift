@@ -76,11 +76,6 @@ final class DashboardAboutPage {
             }
         }
 
-        var displayValue: String {
-            guard let channelTitle else { return number }
-            return tr(.keyDashboardAboutPageVersionChannel, arguments: [number, channelTitle])
-        }
-
         var devPullRequest: URL? {
             pullRequestNumber.map { DashboardAboutPage.githubRepositoryURL.appendingPathComponent("pull/\($0)") }
         }
@@ -151,10 +146,11 @@ final class DashboardAboutPage {
         }
     }
 
-    private weak var updateRow: SettingsRowView?
+    private weak var updateRow: DashboardAboutKeyValueRow?
+    private weak var updateStatus: NSTextField?
+    private weak var statusIndicator: DashboardAboutStatusIndicator?
     private weak var updateButton: NSButton?
     private weak var notesButton: NSButton?
-    private weak var updateBadge: DashboardUpdateBadgeView?
 
     func make(
         bundle: Bundle = .main,
@@ -170,53 +166,9 @@ final class DashboardAboutPage {
     ) -> NSView {
         let version = BuildVersion(bundle: bundle, devBundleIdentifier: devBundleIdentifier)
         let header = makeHeader(version: version, openURL: openURL)
-        let copy = DashboardAboutActionButton(
-            title: tr(.keyDashboardAboutPageCopyVersion),
-            action: { writeClipboard(version.clipboardText) }
-        )
-        copy.identifier = .init("about.copyVersion")
-        copy.bezelStyle = .rounded
-        copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-        copy.imagePosition = .imageLeading
-        copy.copyConfirmation = true
-        // Reserve space for either label so confirmation cannot reflow the row.
-        let confirmation = NSButton(title: tr(.keyDashboardAboutPageCopied) + " ✓", target: nil, action: nil)
-        confirmation.bezelStyle = copy.bezelStyle
-        copy.widthAnchor.constraint(
-            greaterThanOrEqualToConstant: max(copy.intrinsicContentSize.width, confirmation.intrinsicContentSize.width)
-        ).isActive = true
-        let versionLabel = NSTextField(labelWithString: version.displayValue)
-        versionLabel.identifier = .init("about.version")
-        versionLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        versionLabel.textColor = .secondaryLabelColor
-        let versionRow = SettingsRowView(
-            title: tr(.keyDashboardAboutPageVersion),
-            detail: BuildVersion.environmentDescription,
-            accessoryView: adaptiveControls([versionLabel, copy], stacksBesideLabel: true)
-        )
-        versionRow.detailLabel.identifier = .init("about.environment")
-
-        var versionRows = [makeUpdateRow(relay: relay), versionRow]
-        if version.isDevBuild || version.releaseRunID != nil {
-            let buildLink = version.buildDestination.map { destination in
-                let title = version.isDevBuild ? version.buildDescription
-                    : tr(.keyDashboardAboutPageGithubActionsBuild, arguments: [version.releaseRunID ?? ""])
-                let help = tr(.keyDashboardAboutPageGithubActionsBuildHelp)
-                let button = DashboardAboutActionButton.link(title, font: .systemFont(ofSize: 13), help: help, arrow: true) {
-                    _ = openURL(destination)
-                }
-                button.identifier = .init("about.githubActionsRun")
-                return button
-            }
-            let row = SettingsRowView(
-                title: tr(.keyDashboardAboutPageBuild),
-                detail: tr(version.isDevBuild ? .keyDashboardAboutPageDevBuild : .keyDashboardAboutPageReleaseBuild),
-                accessoryView: buildLink
-            )
-            row.identifier = .init("about.build")
-            versionRows.append(row)
+        let versions = makeVersionSection(version: version, relay: relay, openURL: openURL) {
+            writeClipboard(version.clipboardText)
         }
-        let versions = SettingsSectionView(title: tr(.keyDashboardAboutPageVersionAndUpdate), contentViews: versionRows)
         let links = SettingsSectionView(
             title: tr(.keyDashboardAboutPageLinks),
             contentViews: makeLinkRows(bundle: bundle, version: version, openURL: openURL)
@@ -233,20 +185,27 @@ final class DashboardAboutPage {
     }
 
     func refresh(updateState: UpdateCheckState) {
-        guard let updateRow, let updateButton, let notesButton else { return }
+        guard let updateRow, let updateStatus, let updateButton, let notesButton else { return }
         let presentation = DashboardUpdatePresentation.make(for: updateState)
-        updateRow.updateDetail(presentation.subtitle)
+        updateStatus.stringValue = presentation.shortSubtitle
+        updateRow.toolTip = presentation.fullSubtitle
+        updateStatus.setAccessibilityHelp(presentation.fullSubtitle)
+        statusIndicator?.kind = presentation.statusKind
         updateButton.title = presentation.buttonTitle
         updateButton.isEnabled = presentation.buttonEnabled
         updateButton.tag = presentation.performsInstall ? 1 : 0
         updateButton.bezelColor = presentation.performsInstall ? .controlAccentColor : nil
         notesButton.isHidden = !presentation.showsReleaseNotesButton
         notesButton.isEnabled = presentation.showsReleaseNotesButton
-        updateBadge?.isHidden = !presentation.showsUpdateBadge
-        (updateButton.superview as? DashboardAdaptiveControlsStackView)?.invalidateLayoutAfterContentChange()
+        updateRow.refreshControls()
     }
 
-    private func makeUpdateRow(relay: DashboardPreferencePageRelay) -> SettingsRowView {
+    private func makeVersionSection(
+        version: BuildVersion, relay: DashboardPreferencePageRelay, openURL: @escaping (URL) -> Bool,
+        copyVersion: @escaping () -> Void
+    ) -> SettingsSectionView {
+        let names = [tr(.keyDashboardAboutPageSoftwareUpdate), tr(.keyDashboardAboutPageBuild), tr(.keyDashboardAboutPageSystem)]
+        let nameWidth = DashboardAboutKeyValueRow.nameWidth(for: names)
         let update = NSButton(title: "", target: relay, action: #selector(DashboardPreferencePageRelay.update(_:)))
         update.identifier = .init("about.update")
         update.bezelStyle = .rounded
@@ -257,32 +216,56 @@ final class DashboardAboutPage {
         )
         notes.identifier = .init("about.updateNotes")
         notes.bezelStyle = .rounded
-        let badge = DashboardUpdateBadgeView()
-        badge.identifier = .init("about.updateBadge")
-        let row = SettingsRowView(
-            title: tr(.keyDashboardAboutPageSoftwareUpdate),
-            detail: " ",
-            titleAccessory: badge,
-            accessoryView: adaptiveControls([notes, update])
-        )
-        row.detailLabel.identifier = .init("about.updateSubtitle")
-        updateRow = row
+        let controls = DashboardAdaptiveControlsStackView(views: [notes, update])
+        controls.spacing = 6
+        controls.detachesHiddenViews = true
+        let indicator = DashboardAboutStatusIndicator()
+        let status = DashboardAboutKeyValueRow.label("")
+        status.identifier = .init("about.updateSubtitle")
+        let updateValue = NSStackView(views: [indicator, status])
+        updateValue.alignment = .centerY
+        updateValue.spacing = 8
+        let updateRow = DashboardAboutKeyValueRow(name: names[0], nameWidth: nameWidth, value: updateValue, controls: controls)
+        self.updateRow = updateRow
+        updateStatus = status
+        statusIndicator = indicator
         updateButton = update
         notesButton = notes
-        updateBadge = badge
-        return row
-    }
 
-    private func adaptiveControls(_ views: [NSView], stacksBesideLabel: Bool = false) -> DashboardAdaptiveControlsStackView {
-        let stack = DashboardAdaptiveControlsStackView(views: views)
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 8
-        stack.minimumInlineLabelWidth = SettingsRowView.minimumInlineLabelWidth
-        stack.stacksWhenLabelCannotFitBeside = stacksBesideLabel
-        stack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        stack.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        return stack
+        let buildValue: NSView
+        if let destination = version.buildDestination {
+            let title = version.isDevBuild ? version.buildDescription
+                : tr(.keyDashboardAboutPageGithubActionsBuild, arguments: [version.releaseRunID ?? ""])
+            let link = DashboardAboutActionButton.link(
+                title, font: .systemFont(ofSize: 13), help: tr(.keyDashboardAboutPageGithubActionsBuildHelp), arrow: true
+            ) { _ = openURL(destination) }
+            link.identifier = .init("about.githubActionsRun")
+            link.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+            let description = DashboardAboutKeyValueRow.label(
+                tr(version.isDevBuild ? .keyDashboardAboutPageDevBuild : .keyDashboardAboutPageReleaseBuild), lines: 2
+            )
+            description.font = .systemFont(ofSize: 12)
+            description.textColor = .tertiaryLabelColor
+            let build = NSStackView(views: [link, description])
+            build.alignment = .centerY
+            build.spacing = 8
+            buildValue = build
+        } else {
+            let local = DashboardAboutKeyValueRow.label(tr(.keyDashboardAboutPageLocalBuild))
+            local.identifier = .init("about.localBuild")
+            buildValue = local
+        }
+        let buildRow = DashboardAboutKeyValueRow(name: names[1], nameWidth: nameWidth, value: buildValue)
+        buildRow.identifier = .init("about.build")
+        let system = DashboardAboutKeyValueRow.label(BuildVersion.environmentDescription, lines: 2)
+        system.identifier = .init("about.environment")
+        let systemRow = DashboardAboutKeyValueRow(name: names[2], nameWidth: nameWidth, value: system)
+        let copy = DashboardAboutCopyAccessory(action: copyVersion)
+        return SettingsSectionView(
+            title: tr(.keyDashboardAboutPageVersionAndUpdate),
+            contentViews: [updateRow, buildRow, systemRow],
+            headerAccessory: copy
+        )
     }
 
     private func makeHeader(version: BuildVersion, openURL: @escaping (URL) -> Bool) -> NSView {
@@ -419,7 +402,7 @@ final class DashboardAboutPage {
             ])
         }
         let labels = ["·", Self.copyright, "·"].map {
-            let label = DashboardAboutFooterLabel(labelWithString: $0)
+            let label = DashboardAboutLabel(labelWithString: $0)
             label.font = font
             label.textColor = .tertiaryLabelColor
             return label
@@ -505,6 +488,237 @@ final class DashboardAboutPage {
     }
 }
 
+final class DashboardAboutKeyValueRow: NSView {
+    let nameLabel: NSTextField
+    let valueView: NSView
+    private let controls: DashboardAdaptiveControlsStackView?
+    private let line: NSStackView
+    private let body: NSStackView
+
+    static func nameWidth(for names: [String]) -> CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13)]
+        let widest = names.map { ($0 as NSString).size(withAttributes: attributes).width }.max() ?? 0
+        return min(120, max(64, ceil(widest)))
+    }
+
+    static func label(_ text: String, lines: Int = 1) -> NSTextField {
+        let label = lines == 1 ? DashboardAboutLabel(labelWithString: text) : DashboardAboutLabel(wrappingLabelWithString: text)
+        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        label.textColor = .labelColor
+        label.isSelectable = false
+        label.maximumNumberOfLines = lines
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    init(name: String, nameWidth: CGFloat, value: NSView, controls: DashboardAdaptiveControlsStackView? = nil) {
+        nameLabel = Self.label(name)
+        valueView = value
+        self.controls = controls
+        line = NSStackView(views: [nameLabel, value])
+        body = NSStackView(views: [line])
+        super.init(frame: .zero)
+        DashboardPageSearch.markSearchableRow(self)
+        nameLabel.font = .systemFont(ofSize: 13)
+        nameLabel.textColor = .secondaryLabelColor
+        nameLabel.widthAnchor.constraint(equalToConstant: nameWidth).isActive = true
+        value.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        line.alignment = .centerY
+        line.spacing = 12
+        body.orientation = .vertical
+        body.alignment = .trailing
+        body.spacing = 6
+        body.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(body)
+        NSLayoutConstraint.activate([
+            body.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            body.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            body.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 6),
+            body.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6),
+            body.centerYAnchor.constraint(equalTo: centerYAnchor),
+            line.widthAnchor.constraint(equalTo: body.widthAnchor),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
+        ])
+        if let controls { line.addArrangedSubview(controls) }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        arrangeControls()
+        super.layout()
+        let labels = (valueView as? NSStackView)?.arrangedSubviews ?? [valueView]
+        for case let label as NSTextField in labels where label.maximumNumberOfLines > 1
+            && label.bounds.width > 0 && label.preferredMaxLayoutWidth != label.bounds.width {
+            label.preferredMaxLayoutWidth = label.bounds.width
+            label.invalidateIntrinsicContentSize()
+        }
+    }
+
+    func refreshControls() {
+        controls?.invalidateLayoutAfterContentChange()
+        arrangeControls()
+        needsLayout = true
+    }
+
+    private func arrangeControls() {
+        guard let controls, bounds.width > 0 else { return }
+        let available = bounds.width - 32 - nameLabel.fittingSize.width - 12
+        let controlsWidth = controls.arrangedSubviews.filter { !$0.isHidden }
+            .map { $0.fittingSize.width }.reduce(0, +) + controls.spacing
+        let goBelow = available < controlsWidth + 12 + 100
+        if goBelow != (controls.superview === body) {
+            controls.removeFromSuperview()
+            (goBelow ? body : line).addArrangedSubview(controls)
+        }
+        controls.updateAvailableRowWidth(max(1, available))
+    }
+}
+
+final class DashboardAboutStatusIndicator: NSView {
+    private let spinner = NSProgressIndicator()
+    private var optionsObserver: NSObjectProtocol?
+    var kind: DashboardUpdatePresentation.StatusKind = .idle {
+        didSet { updateIndicator() }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setAccessibilityElement(false)
+        widthAnchor.constraint(equalToConstant: 12).isActive = true
+        heightAnchor.constraint(equalToConstant: 12).isActive = true
+        spinner.frame = NSRect(x: 0, y: 0, width: 12, height: 12)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        spinner.setAccessibilityElement(false)
+        addSubview(spinner)
+        optionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.needsDisplay = true }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    deinit {
+        if let optionsObserver { NSWorkspace.shared.notificationCenter.removeObserver(optionsObserver) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateIndicator()
+    }
+
+    private func updateIndicator() {
+        if kind == .busy, window != nil { spinner.startAnimation(nil) }
+        else { spinner.stopAnimation(nil) }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let color: NSColor
+        switch kind {
+        case .idle: color = .tertiaryLabelColor
+        case .upToDate: color = .systemGreen
+        case .updateAvailable: color = .systemOrange
+        case .failed: color = .systemRed
+        case .busy: return
+        }
+        let dot = NSBezierPath(ovalIn: NSRect(x: 2, y: 2, width: 8, height: 8))
+        color.setFill()
+        dot.fill()
+        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            NSColor.separatorColor.setStroke()
+            dot.lineWidth = 1
+            dot.stroke()
+        }
+    }
+}
+
+final class DashboardAboutCopyAccessory: NSView {
+    private let button: DashboardAboutActionButton
+    private let confirmation = NSTextField(labelWithString: tr(.keyDashboardAboutPageCopied))
+    private var confirmationWork: DispatchWorkItem?
+    private var hovering = false
+    var matchesSearch = false {
+        didSet { updateAppearance() }
+    }
+
+    init(action: @escaping () -> Void) {
+        button = DashboardAboutActionButton(title: "", action: action)
+        super.init(frame: .zero)
+        widthAnchor.constraint(equalToConstant: 24).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        button.identifier = .init("about.copyVersion")
+        button.isBordered = false
+        button.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+        button.imagePosition = .imageOnly
+        button.setAccessibilityLabel(tr(.keyDashboardAboutPageCopyVersion))
+        button.toolTip = tr(.keyDashboardAboutPageCopyVersionHelp)
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 6
+        button.onHover = { [weak self] hovering in
+            self?.hovering = hovering
+            self?.updateAppearance()
+        }
+        button.onActivate = { [weak self] in
+            action()
+            self?.showConfirmation()
+        }
+        button.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor),
+            button.topAnchor.constraint(equalTo: topAnchor),
+            button.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        clipsToBounds = false
+        confirmation.font = .systemFont(ofSize: 12)
+        confirmation.textColor = .systemGreen
+        confirmation.identifier = .init("about.copyConfirmation")
+        confirmation.isHidden = true
+        addSubview(confirmation)
+        updateAppearance()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        let size = confirmation.fittingSize
+        confirmation.frame = NSRect(x: -size.width - 6, y: bounds.midY - size.height / 2,
+                                    width: size.width, height: size.height)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            button.contentTintColor = hovering || matchesSearch ? .labelColor : .secondaryLabelColor
+            button.layer?.backgroundColor = matchesSearch ? NSColor.controlAccentColor.withAlphaComponent(0.20).cgColor
+                : hovering ? NSColor.labelColor.withAlphaComponent(0.06).cgColor : nil
+        }
+    }
+
+    private func showConfirmation() {
+        confirmation.isHidden = false
+        confirmationWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.confirmation.isHidden = true
+            self?.confirmationWork = nil
+        }
+        confirmationWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+}
+
 private final class DashboardAboutDescription: NSTextField {
     private let descriptionText: String
 
@@ -548,7 +762,7 @@ private final class DashboardAboutDescription: NSTextField {
     }
 }
 
-private final class DashboardAboutFooterLabel: NSTextField {
+private final class DashboardAboutLabel: NSTextField {
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
 }
 
@@ -685,7 +899,6 @@ final class DashboardAboutLinkIconView: NSView {
 
 final class DashboardAboutActionButton: NSButton {
     var onActivate: () -> Void
-    var copyConfirmation = false
     var highlightsRow = false { didSet { wantsLayer = highlightsRow } }
     var capsuleStyle = false
     var onHover: ((Bool) -> Void)?
@@ -698,8 +911,6 @@ final class DashboardAboutActionButton: NSButton {
     private(set) var pressed = false
     private var hoverObservers: [NSObjectProtocol] = []
     private var activatedDuringPress = false
-    private var confirmationWork: DispatchWorkItem?
-    private var originalTitle: String?
 
     init(title: String, action: @escaping () -> Void) {
         onActivate = action
@@ -746,18 +957,7 @@ final class DashboardAboutActionButton: NSButton {
             onPress?()
         }
         onActivate()
-        guard copyConfirmation else { return }
-        if originalTitle == nil { originalTitle = title }
-        title = tr(.keyDashboardAboutPageCopied) + " ✓"
-        confirmationWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, let originalTitle else { return }
-            title = originalTitle
-            self.originalTitle = nil
-            confirmationWork = nil
-        }
-        confirmationWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+
     }
 
     override func updateTrackingAreas() {

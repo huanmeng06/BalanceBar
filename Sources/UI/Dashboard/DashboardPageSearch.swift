@@ -339,7 +339,8 @@ enum DashboardSettingsSearchCatalog {
         "dashboard.advanced.page.egress_guard_detected_unlisted",
         "dashboard.refresh.official_every_seconds",
         "dashboard.about.page.version_value",
-        "dashboard.about.page.version_channel",
+        "dashboard.about.page.update_failed",
+        "dashboard.about.page.update_recheck_failed",
         "dashboard.about.page.version_release_notes",
         "dashboard.about.page.dev_pull_request",
         "dashboard.about.page.github_actions_build",
@@ -1130,6 +1131,12 @@ final class DashboardPageSearchFilter {
         matchedDocumentIDs: Set<String>? = nil
     ) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        for section in collectSections(in: root) {
+            guard let copy = (section as? SettingsSectionView)?.headerAccessory as? DashboardAboutCopyAccessory else { continue }
+            copy.matchesSearch = !needle.isEmpty && visibleCopy(in: copy).contains {
+                DashboardPageSearch.matches($0, query: needle)
+            }
+        }
         let pageTitleMatches = !needle.isEmpty
             && DashboardPageSearch.matches(pageTitle, query: needle)
         if needle.isEmpty || pageTitleMatches {
@@ -1641,7 +1648,9 @@ final class DashboardPageSearchFilter {
     /// Copy that describes the whole section — its heading and footnote. A match keeps every
     /// row visible. Untitled sections (the Claude sources card) still count their footnote.
     private func sectionWideTexts(_ section: NSView) -> [String] {
-        (sectionHeading(section).map { [$0] } ?? []) + sectionFootnote(section)
+        let accessory = (section as? SettingsSectionView)?.headerAccessory as? DashboardAboutCopyAccessory
+        return (sectionHeading(section).map { [$0] } ?? []) + sectionFootnote(section)
+            + (accessory.map { visibleCopy(in: $0) } ?? [])
     }
 
     private func sectionFootnote(_ section: NSView) -> [String] {
@@ -1730,6 +1739,7 @@ final class DashboardPageSearchFilter {
         if let row = view as? SettingsRowView {
             return row.titleLabel.stringValue
         }
+        if let row = view as? DashboardAboutKeyValueRow { return row.nameLabel.stringValue }
         return firstTitleField(in: view)?.stringValue ?? ""
     }
 

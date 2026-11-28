@@ -10380,7 +10380,9 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 }
                 let link = descendant(withIdentifier: "about.githubActionsRun", in: page) as? DashboardAboutActionButton
                 XCTAssertEqual(link?.title, build.map { $0 + " ↗" })
-                XCTAssertEqual(descendant(withIdentifier: "about.build", in: page) != nil, dev || build != nil)
+                XCTAssertNotNil(descendant(withIdentifier: "about.build", in: page))
+                let local = descendant(withIdentifier: "about.localBuild", in: page) as? NSTextField
+                XCTAssertEqual(local?.stringValue, build == nil ? "Local build" : nil)
                 if let link, let buildPath {
                     XCTAssertEqual(link.toolTip, tr(.keyDashboardAboutPageGithubActionsBuildHelp))
                     link.activate()
@@ -10389,10 +10391,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 let releases = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
                 releases.activate()
                 XCTAssertEqual(opened, [DashboardAboutPage.githubRepositoryURL.appendingPathComponent(releasePath)])
-                let version = try XCTUnwrap(descendant(withIdentifier: "about.version", in: page) as? NSTextField)
-                XCTAssertFalse(version.isSelectable)
-                let displayedChannel = channel?.replacingOccurrences(of: " ↗", with: "")
-                XCTAssertEqual(version.stringValue, displayedChannel.map { "\(number) (\($0))" } ?? number)
+                XCTAssertNil(descendant(withIdentifier: "about.version", in: page))
             }
         }
     }
@@ -10423,8 +10422,19 @@ final class DashboardPreferencePagesTests: XCTestCase {
         try withAboutBundle(version: "1.8.10", dev: true, pr: "738", sha: "76ce0a75") { bundle in
             let page = makeAbout(bundle: bundle, writeClipboard: { clipboard.append($0) })
             let copy = try XCTUnwrap(descendant(withIdentifier: "about.copyVersion", in: page) as? DashboardAboutActionButton)
-            let originalTitle = copy.title
+            let confirmation = try XCTUnwrap(descendant(withIdentifier: "about.copyConfirmation", in: page) as? NSTextField)
+            let accessory = try XCTUnwrap(copy.superview as? DashboardAboutCopyAccessory)
+            let section = try XCTUnwrap(SettingsSectionView.enclosing(copy))
+            XCTAssertTrue(section.headerAccessory === accessory)
+            page.frame = NSRect(x: 0, y: 0, width: 700, height: 900)
+            page.layoutSubtreeIfNeeded()
+            let headerFrame = accessory.superview?.frame
+            let buttonFrame = copy.convert(copy.bounds, to: page)
+            XCTAssertTrue(confirmation.isHidden)
             copy.activate()
+            page.layoutSubtreeIfNeeded()
+            XCTAssertEqual(accessory.superview?.frame, headerFrame)
+            XCTAssertEqual(copy.convert(copy.bounds, to: page), buttonFrame)
             XCTAssertEqual(clipboard, [version.clipboardText])
             let environment = try XCTUnwrap(descendant(withIdentifier: "about.environment", in: page) as? NSTextField)
             XCTAssertFalse(environment.isSelectable)
@@ -10432,10 +10442,11 @@ final class DashboardPreferencePagesTests: XCTestCase {
             let description = try XCTUnwrap(descendant(withIdentifier: "about.description", in: page) as? NSTextField)
             XCTAssertEqual(description.stringValue, tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
             XCTAssertFalse(description.isSelectable)
-            XCTAssertEqual(copy.title, tr(.keyDashboardAboutPageCopied) + " ✓")
+            XCTAssertFalse(confirmation.isHidden)
+            XCTAssertEqual(confirmation.stringValue, tr(.keyDashboardAboutPageCopied))
             let restored = expectation(description: "copy confirmation expires")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-                XCTAssertEqual(copy.title, originalTitle)
+                XCTAssertTrue(confirmation.isHidden)
                 restored.fulfill()
             }
             wait(for: [restored], timeout: 3)
@@ -10455,6 +10466,40 @@ final class DashboardPreferencePagesTests: XCTestCase {
         }
     }
 
+    func testAboutKeyValueColumnsAlignAndUpdateControlsWrap() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        for language in [AppLanguage.english, .simplifiedChinese] {
+            AppLanguage.selected = language
+            let current = AppSemanticVersion("1.8.0")!
+            let latest = AppSemanticVersion("1.9.0")!
+            let page = DashboardAboutPage().make(devBundleIdentifier: "dev", relay: DashboardPreferencePageRelay(),
+                                                updateState: .available(current: current, latest: latest))
+            let rows = descendants(of: page).compactMap { $0 as? DashboardAboutKeyValueRow }
+            XCTAssertEqual(rows.count, 3)
+            let first = try XCTUnwrap(rows.first)
+            let update = try XCTUnwrap(descendant(withIdentifier: "about.update", in: page) as? NSButton)
+            for width: CGFloat in [680, 310, 680] {
+                page.frame = NSRect(x: 0, y: 0, width: width, height: 900)
+                page.layoutSubtreeIfNeeded()
+                page.layoutSubtreeIfNeeded()
+                let card = try XCTUnwrap(first.superview)
+                let firstValue = first.valueView.convert(first.valueView.bounds, to: card)
+                for row in rows {
+                    XCTAssertEqual(row.valueView.convert(row.valueView.bounds, to: card).minX, firstValue.minX, accuracy: 0.5)
+                    XCTAssertFalse(row.nameLabel.isSelectable)
+                }
+                let updateFrame = update.convert(update.bounds, to: card)
+                if width == 310 {
+                    XCTAssertLessThanOrEqual(updateFrame.maxY, firstValue.minY)
+                } else {
+                    XCTAssertEqual(updateFrame.midY, firstValue.midY, accuracy: 1)
+                }
+                XCTAssertEqual(update.superview!.convert(update.superview!.bounds, to: card).maxX, card.bounds.maxX - 16, accuracy: 0.5)
+            }
+        }
+    }
+
     func testAboutUpdateMatchesGeneralAcrossEveryStateAndUsesSharedActions() throws {
         let current = AppSemanticVersion("1.8.0")!
         let latest = AppSemanticVersion("1.9.0")!
@@ -10468,14 +10513,18 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let generalButton = try XCTUnwrap(descendant(withIdentifier: "checkForUpdatesButton", in: generalView) as? NSButton)
         let generalNotes = try XCTUnwrap(descendant(withIdentifier: "viewUpdateNotesButton", in: generalView) as? NSButton)
         let generalSubtitle = try XCTUnwrap(descendant(withIdentifier: "checkForUpdatesSubtitle", in: generalView) as? NSTextField)
-        let generalBadge = try XCTUnwrap(SettingsRowView.enclosing(generalSubtitle)?.titleAccessory)
+        let generalSection = try XCTUnwrap(SettingsSectionView.enclosing(generalSubtitle))
+        XCTAssertNil(generalSection.headerAccessory)
+        XCTAssertNotNil(SettingsRowView.enclosing(generalSubtitle)?.titleAccessory)
         for forSearch in [false, true] {
             let about = DashboardAboutPage()
             let view = about.make(devBundleIdentifier: "dev", relay: relay, updateState: .idle(current: current), forSearch: forSearch)
             let button = try XCTUnwrap(descendant(withIdentifier: "about.update", in: view) as? NSButton)
             let notes = try XCTUnwrap(descendant(withIdentifier: "about.updateNotes", in: view) as? NSButton)
             let subtitle = try XCTUnwrap(descendant(withIdentifier: "about.updateSubtitle", in: view) as? NSTextField)
-            let badge = try XCTUnwrap(descendant(withIdentifier: "about.updateBadge", in: view))
+            XCTAssertNil(descendant(withIdentifier: "about.updateBadge", in: view))
+            let indicator = try XCTUnwrap(descendants(of: view).compactMap { $0 as? DashboardAboutStatusIndicator }.first)
+            let row = try XCTUnwrap(descendants(of: view).compactMap { $0 as? DashboardAboutKeyValueRow }.first)
             button.performClick(nil)
             let states: [UpdateCheckState] = [
                 .idle(current: current), .checking(current: current), .latest(current: current),
@@ -10492,19 +10541,30 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 .automaticNeedsManual(current: current, latest: latest),
                 .installing(current: current, latest: latest, progress: 42),
                 .restarting(current: current, latest: latest),
-                .failed(.network)
+                .failed(.rateLimited(retryAfter: nil))
             ]
-            for state in states {
+            let kinds: [DashboardUpdatePresentation.StatusKind] = [
+                .idle, .busy, .upToDate, .updateAvailable, .busy, .updateAvailable, .busy, .busy,
+                .updateAvailable, .updateAvailable, .upToDate, .failed, .failed, .updateAvailable, .busy, .busy, .failed
+            ]
+            XCTAssertEqual(states.count, kinds.count)
+            for (state, kind) in zip(states, kinds) {
                 general.refresh(updateState: state)
                 about.refresh(updateState: state)
-                XCTAssertEqual(subtitle.stringValue, generalSubtitle.stringValue)
+                XCTAssertEqual(row.toolTip, generalSubtitle.stringValue)
+                XCTAssertEqual(subtitle.accessibilityHelp(), generalSubtitle.stringValue)
+                XCTAssertEqual(indicator.kind, kind)
                 XCTAssertEqual(button.title, generalButton.title)
                 XCTAssertEqual(button.isEnabled, generalButton.isEnabled)
                 XCTAssertEqual(button.tag, generalButton.tag)
                 XCTAssertEqual(notes.isHidden, generalNotes.isHidden)
                 XCTAssertEqual(notes.isEnabled, generalNotes.isEnabled)
-                XCTAssertEqual(badge.isHidden, generalBadge.isHidden)
+
             }
+            XCTAssertEqual(subtitle.maximumNumberOfLines, 1)
+            XCTAssertEqual(subtitle.stringValue, tr(.keyDashboardAboutPageUpdateFailed, arguments: [
+                tr(.keyDashboardGeneralAndRefreshPagesUpdateCheckFailureReasonRateLimited)
+            ]))
             about.refresh(updateState: .available(current: current, latest: latest))
             notes.performClick(nil)
             button.performClick(nil)

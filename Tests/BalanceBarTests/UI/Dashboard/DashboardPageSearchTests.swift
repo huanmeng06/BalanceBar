@@ -1149,7 +1149,7 @@ final class DashboardPageSearchTests: XCTestCase {
         let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
         window.setContentSize(NSSize(width: 1000, height: 700))
         for (query, titleKey) in [
-            ("复制版本信息", LocalizationKey.keyDashboardAboutPageVersion),
+            ("复制版本信息", LocalizationKey.keyDashboardAboutPageCopyVersion),
             ("许可", .keyDashboardAboutPageLicense),
             ("反馈问题", .keyDashboardAboutPageFeedback)
         ] {
@@ -1157,7 +1157,18 @@ final class DashboardPageSearchTests: XCTestCase {
             XCTAssertEqual(DashboardSettingsSearchCatalog.firstMatchingSection(query: query), .about, query)
             composition.applySearchQueryForTesting(query)
             let titles = visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-            XCTAssertTrue(titles.contains(tr(titleKey, language: .simplifiedChinese)), "\(query): \(titles)")
+            if titleKey == .keyDashboardAboutPageCopyVersion {
+                let root = composition.currentHostedPageContentForTesting()
+                let button = composition.visibleSearchCopyForTesting(in: root)
+                XCTAssertTrue(button.contains(query))
+                func highlightedCopy(in view: NSView) -> Bool {
+                    if let copy = view as? DashboardAboutCopyAccessory { return copy.matchesSearch }
+                    return view.subviews.contains(where: highlightedCopy)
+                }
+                XCTAssertTrue(highlightedCopy(in: root))
+            } else {
+                XCTAssertTrue(titles.contains(tr(titleKey, language: .simplifiedChinese)), "\(query): \(titles)")
+            }
             composition.applySearchQueryForTesting("")
         }
     }
