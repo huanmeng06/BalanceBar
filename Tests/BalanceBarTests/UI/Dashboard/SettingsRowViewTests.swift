@@ -612,7 +612,7 @@ final class SettingsRowViewTests: XCTestCase {
 
         let logViewer = NSView()
         logViewer.translatesAutoresizingMaskIntoConstraints = false
-        logViewer.heightAnchor.constraint(equalToConstant: 190).isActive = true
+        logViewer.heightAnchor.constraint(equalToConstant: DashboardAdvancedPage.logViewerHeight).isActive = true
         let page = DashboardAdvancedPage().make(.init(
             relay: DashboardPreferencePageRelay(),
             logViewer: logViewer

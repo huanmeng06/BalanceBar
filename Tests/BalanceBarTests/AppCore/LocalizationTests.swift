@@ -16,6 +16,27 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    func testDiagnosticViewerCopyIsPresentInEveryLanguage() throws {
+        let keys = LocalizationKey.allCases.filter { $0.rawKey.hasPrefix("dashboard.logs.page.") }
+        XCTAssertEqual(resourceDirectories.count, 12)
+        for (directory, language) in resourceDirectories {
+            let url = try XCTUnwrap(testBundle.url(forResource: directory, withExtension: "lproj"))
+                .appendingPathComponent("Localizable.strings")
+            let raw = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: String])
+            for key in keys {
+                XCTAssertFalse(try XCTUnwrap(raw[key.rawKey], "\(directory): \(key.rawKey)").isEmpty)
+            }
+            for (key, arguments) in [
+                (LocalizationKey.keyDashboardLogsPageCount, ["16"]),
+                (.keyDashboardLogsPageFilteredCount, ["9", "16"]),
+                (.keyDashboardLogsPageCopyLines, ["9"])
+            ] {
+                let rendered = tr(key, arguments: arguments, language: language)
+                XCTAssertTrue(arguments.allSatisfy { rendered.contains($0) }, "\(directory): \(rendered)")
+            }
+        }
+    }
+
     func testEnglishAndRussianRelativeTimeCopy() throws {
         func loadStrings(_ localization: String) throws -> [String: String] {
             let directory = try XCTUnwrap(testBundle.url(forResource: localization, withExtension: "lproj"))
@@ -1371,7 +1392,7 @@ final class LocalizationTests: XCTestCase {
     func testAllTypedKeysExistInEveryBundledLanguage() throws {
         let expectedKeys = Set(LocalizationKey.allCases.map(\.rawKey))
         XCTAssertEqual(expectedKeys.count, LocalizationKey.allCases.count)
-        XCTAssertEqual(expectedKeys.count, 937)
+        XCTAssertEqual(expectedKeys.count, 950)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))
@@ -1990,11 +2011,6 @@ final class LocalizationTests: XCTestCase {
                 "서비스 제공자 변경은 보통 즉시 동기화됩니다; 변경 알림을 받지 못하면 이 빈도로 다시 확인합니다."
             ),
             (
-                .keyDashboardLogsPageProviderSwitchingSynchronizationAndFailureDetails,
-                [],
-                "서비스 제공자 전환, 동기화 상태 및 실패 원인 기록"
-            ),
-            (
                 .keyDashboardMenuPageShowTheCcSwitchProviderSubmenu,
                 [],
                 "메뉴에 CC Switch 서비스 제공자 빠른 전환 표시"
@@ -2375,24 +2391,6 @@ final class LocalizationTests: XCTestCase {
                 "刷新设置",
                 "Refresh Settings",
                 "更新設定"
-            ),
-            (
-                .keyDashboardLogsPageRefresh,
-                "Logs button",
-                "刷新",
-                "刷新",
-                "刷新",
-                "Refresh",
-                "更新"
-            ),
-            (
-                .keyDashboardLogsPageRefresh2,
-                "Logs button accessibility label",
-                "刷新",
-                "刷新",
-                "刷新",
-                "Refresh",
-                "更新"
             ),
             (
                 .keyDashboardMenuPageKeepOpenAfterRefresh,

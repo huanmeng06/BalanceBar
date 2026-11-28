@@ -1,0 +1,45 @@
+import XCTest
+@testable import BalanceBar
+
+final class DashboardLogFilterTests: XCTestCase {
+    private let entries = DashboardLogEntry.parse("""
+        partial
+        [2026-11-28T14:51:41.995Z] [DEBUG] [refresh] [session=pending] started
+        [2026-11-28T14:51:41.995Z] [INFO] [refresh.transport] [session=pending] request timeout; detail=slow
+        [2026-11-28T14:51:41.995Z] [WARN] [refresh] [session=pending] slow; detail=TIMEOUT
+        [2026-11-28T14:51:41.995Z] [ERROR] [switch] [session=pending] timeout
+        """)
+
+    func testLevelThresholds() {
+        for (minimum, expected) in [
+            (nil, [0, 1, 2, 3, 4]), (.info, [2, 3, 4]), (.warning, [3, 4]), (.error, [4])
+        ] as [(DashboardLogEntry.Level?, [Int])] {
+            let filter = DashboardLogFilter(minimumLevel: minimum)
+            XCTAssertEqual(entries.filter(filter.matches).map(\.id), expected)
+        }
+    }
+
+    func testKeywordMatchesRawLineWithoutCaseSensitivity() {
+        XCTAssertEqual(entries.filter(DashboardLogFilter(query: "TiMeOuT").matches).map(\.id), [2, 3, 4])
+        XCTAssertEqual(entries.filter(DashboardLogFilter(query: "session=PENDING").matches).map(\.id), [1, 2, 3, 4])
+    }
+
+    func testCategoryPrefixAndKeywordAreCombined() {
+        XCTAssertEqual(entries.filter(DashboardLogFilter(query: "category:REFRESH").matches).map(\.id), [1, 2, 3])
+        XCTAssertEqual(entries.filter(DashboardLogFilter(query: "category:refresh timeout").matches).map(\.id), [2, 3])
+        XCTAssertTrue(entries.filter(DashboardLogFilter(query: "category:transport").matches).isEmpty)
+    }
+
+    func testHighlightsRepeatedKeywordsInMessageCategoryAndFieldValues() throws {
+        let entry = try XCTUnwrap(DashboardLogEntry.parse(
+            "[2026-11-28T14:51:41.995Z] [WARN] [refresh.timeout] [session=pending] Timeout then TIMEOUT; reason=timeout"
+        ).first)
+        let filter = DashboardLogFilter(query: "category:refresh timeout")
+        for (text, expected) in [
+            (entry.message, ["Timeout", "TIMEOUT"]), (entry.category, ["timeout"]), (entry.fields[0].value, ["timeout"])
+        ] {
+            XCTAssertEqual(filter.highlightRanges(in: text).map { String(text[$0]) }, expected)
+            XCTAssertTrue(DashboardLogFilter(query: "category:refresh").highlightRanges(in: text).isEmpty)
+        }
+    }
+}

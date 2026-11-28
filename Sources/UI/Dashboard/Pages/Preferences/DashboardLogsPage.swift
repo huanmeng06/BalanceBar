@@ -1,161 +1,514 @@
 import AppKit
 
-final class DashboardLogsPage {
-    private let logView = NSTextView()
+final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    private let viewer = NSView()
+    private let table = DashboardLogTableView()
+    private let scroll = NSScrollView()
+    private let levelPicker = NSPopUpButton()
+    private let search = DashboardLogSearchField()
+    private let count = NSTextField(labelWithString: "")
+    private let statusIcon = NSImageView()
+    private let status = NSTextField(wrappingLabelWithString: "")
+    private let statusStack = NSStackView()
+    private var filter = DashboardLogFilter()
+    private var searchTask: DispatchWorkItem?
     private var refreshGeneration = 0
     private var exportInProgress = false
+    private var entries: [DashboardLogEntry] = []
+    private var visibleEntries: [DashboardLogEntry] = []
+    private var expandedIDs: Set<Int> = []
+    private var timestamps: [String] = []
+    private var notices: [(symbol: String, text: String)] = []
+    private var columnWidth: CGFloat = 0
+    private let readSnapshot: () -> SwitchLog.ReadResult
 
-    func makeViewer() -> NSView {
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.heightAnchor.constraint(equalToConstant: 190).isActive = true
-
-        logView.isEditable = false
-        logView.isSelectable = true
-        logView.isRichText = true
-        logView.font = .monospacedSystemFont(ofSize: 10.5, weight: .regular)
-        let vscodeForeground = Self.vscodeColor(0xD4D4D4)
-        let vscodeBackground = Self.vscodeColor(0x1E1E1E)
-        let vscodeSelection = Self.vscodeColor(0x264F78)
-        logView.textColor = vscodeForeground
-        logView.backgroundColor = vscodeBackground
-        logView.drawsBackground = true
-        logView.selectedTextAttributes = [
-            .foregroundColor: NSColor.white,
-            .backgroundColor: vscodeSelection
-        ]
-        logView.isVerticallyResizable = true
-        logView.isHorizontallyResizable = true
-        logView.autoresizingMask = []
-        logView.minSize = .zero
-        logView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        logView.textContainerInset = NSSize(width: 8, height: 8)
-        logView.textContainer?.widthTracksTextView = false
-        logView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-
-        let scroll = NSScrollView()
-        scroll.documentView = logView
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = true
-        scroll.verticalScrollElasticity = .none
-        scroll.horizontalScrollElasticity = .none
-        scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-        scroll.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-        scroll.autohidesScrollers = true
-        scroll.drawsBackground = true
-        scroll.backgroundColor = logView.backgroundColor
-        scroll.borderType = .noBorder
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(scroll)
-        NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
-            scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
-            scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12)
-        ])
-        refresh()
-        return container
+    private struct ScrollPosition {
+        let atBottom: Bool
+        let id: Int?
+        let offset: CGFloat
     }
 
-    func makePage(relay: DashboardPreferencePageRelay) -> NSView {
-        let root = NSView()
-        let header = DashboardSettingsComponents.makePageHeader(
-            tr(.keyDashboardLogsPageLogs),
-            subtitle: tr(.keyDashboardLogsPageProviderSwitchingSynchronizationAndFailureDetails)
-        )
-        let refreshButton = NSButton(
-            title: tr(.keyDashboardLogsPageRefresh),
-            target: relay,
-            action: #selector(DashboardPreferencePageRelay.refreshLog(_:))
-        )
-        refreshButton.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: tr(.keyDashboardLogsPageRefresh2))
-        let revealButton = NSButton(
-            title: tr(.keyDashboardLogsPageShowInFinder),
-            target: relay,
-            action: #selector(DashboardPreferencePageRelay.revealLog(_:))
-        )
-        revealButton.image = NSImage(systemSymbolName: "folder", accessibilityDescription: tr(.keyDashboardLogsPageShowInFinder2))
-        let exportButton = NSButton(
-            title: tr(.keyDashboardLogsPageExport),
-            target: relay,
-            action: #selector(DashboardPreferencePageRelay.exportLog(_:))
-        )
-        exportButton.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: tr(.keyDashboardLogsPageExport2))
-        let buttons = NSStackView(views: [refreshButton, revealButton, exportButton, NSView()])
-        buttons.orientation = .horizontal
-        buttons.spacing = 8
+    private let calendar = Calendar.autoupdatingCurrent
+    private let clock = timestampFormatter("HH:mm:ss.SSS")
+    private let datedClock = timestampFormatter("MM-dd HH:mm:ss.SSS")
+    private let utcClock = timestampFormatter("HH:mm:ss.SSS'Z'", timeZone: TimeZone(secondsFromGMT: 0)!)
 
-        logView.isEditable = false
-        logView.isSelectable = true
-        logView.isVerticallyResizable = true
-        logView.isHorizontallyResizable = false
-        logView.autoresizingMask = [.width]
-        logView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        logView.textContainerInset = NSSize(width: 10, height: 10)
-        logView.textContainer?.widthTracksTextView = true
-        let scroll = NSScrollView()
-        scroll.borderType = .bezelBorder
+    init(readSnapshot: @escaping () -> SwitchLog.ReadResult = SwitchLog.readSnapshot) {
+        self.readSnapshot = readSnapshot
+        super.init()
+        configureViewer()
+    }
+
+    func makeViewer() -> NSView {
+        let selectedLevel = max(0, levelPicker.indexOfSelectedItem)
+        levelPicker.removeAllItems()
+        levelPicker.addItems(withTitles: [
+            tr(.keyDashboardLogsPageFilterAll), tr(.keyDashboardLogsPageFilterInfo),
+            tr(.keyDashboardLogsPageFilterWarning), tr(.keyDashboardLogsPageFilterError)
+        ])
+        levelPicker.selectItem(at: selectedLevel)
+        levelPicker.setAccessibilityLabel(tr(.keyDashboardLogsPageFilterAccessibility))
+        search.placeholderString = tr(.keyDashboardLogsPageSearch)
+        search.setAccessibilityLabel(search.placeholderString)
+        refresh()
+        return viewer
+    }
+
+    private func configureViewer() {
+        let box = NSBox()
+        box.boxType = .custom
+        box.cornerRadius = 8
+        box.borderWidth = 1
+        box.borderColor = .separatorColor
+        box.fillColor = .textBackgroundColor
+        box.contentViewMargins = .zero
+        let background = NSView()
+        box.contentView = background
+
+        let bar = NSStackView(views: [levelPicker, search, NSView(), count])
+        bar.orientation = .horizontal
+        bar.spacing = 8
+        bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        levelPicker.controlSize = .small
+        levelPicker.isEnabled = false
+        levelPicker.target = self
+        levelPicker.action = #selector(applyFilter)
+        search.controlSize = .small
+        search.isEnabled = false
+        search.sendsSearchStringImmediately = false
+        search.delegate = self
+        search.onClear = { [weak self] in self?.clearSearch() }
+        count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        count.textColor = .secondaryLabelColor
+        count.isHidden = true
+        count.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        let preferredSearchWidth = search.widthAnchor.constraint(equalToConstant: 220)
+        preferredSearchWidth.priority = .defaultHigh
+        NSLayoutConstraint.activate([preferredSearchWidth, search.widthAnchor.constraint(greaterThanOrEqualToConstant: 120)])
+
+        let divider = NSBox()
+        divider.boxType = .separator
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("log"))
+        column.minWidth = 0
+        column.maxWidth = .greatestFiniteMagnitude
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.style = .inset
+        table.selectionHighlightStyle = .regular
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.autoresizingMask = [.width]
+        table.usesAutomaticRowHeights = false
+        table.intercellSpacing = .zero
+        table.allowsMultipleSelection = true
+        table.allowsEmptySelection = true
+        table.usesAlternatingRowBackgroundColors = false
+        table.backgroundColor = .clear
+        table.dataSource = self
+        table.delegate = self
+        table.onToggle = { [weak self] row in self?.changeExpansion(rows: IndexSet(integer: row), expand: nil) }
+        table.onKeyExpansion = { [weak self] expand in
+            guard let self else { return }
+            self.changeExpansion(rows: self.table.selectedRowIndexes, expand: expand)
+        }
+        table.onCopy = { [weak self] in self?.copySelection() }
+        table.menuForRow = { [weak self] row in self?.contextMenu(row: row) }
+        table.onWidthChange = { [weak self] in self?.updateColumnWidth() }
+
+        scroll.documentView = table
         scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
         scroll.verticalScrollElasticity = .none
         scroll.horizontalScrollElasticity = .none
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-        scroll.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-        scroll.documentView = logView
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
 
-        [header, buttons, scroll].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview($0)
+        statusStack.orientation = .vertical
+        statusStack.alignment = .centerX
+        statusStack.spacing = 6
+        status.textColor = .secondaryLabelColor
+        status.font = .systemFont(ofSize: 12)
+        status.alignment = .center
+        statusStack.addArrangedSubview(statusIcon)
+        statusStack.addArrangedSubview(status)
+        statusStack.isHidden = true
+
+        viewer.addSubview(box)
+        box.translatesAutoresizingMaskIntoConstraints = false
+        for view in [bar, divider, scroll, statusStack] {
+            background.addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
         }
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 30),
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 32),
-            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -32),
-            buttons.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 24),
-            buttons.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            buttons.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 12),
-            scroll.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -28)
+            box.topAnchor.constraint(equalTo: viewer.topAnchor, constant: 12),
+            box.leadingAnchor.constraint(equalTo: viewer.leadingAnchor, constant: 16),
+            box.trailingAnchor.constraint(equalTo: viewer.trailingAnchor, constant: -16),
+            box.bottomAnchor.constraint(equalTo: viewer.bottomAnchor, constant: -12),
+            bar.topAnchor.constraint(equalTo: background.topAnchor, constant: 1),
+            bar.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 1),
+            bar.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -1),
+            bar.heightAnchor.constraint(equalToConstant: 28),
+            divider.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            divider.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            divider.heightAnchor.constraint(equalToConstant: 1),
+            scroll.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -1),
+            statusStack.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            statusStack.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            statusStack.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -48),
+            statusIcon.widthAnchor.constraint(equalToConstant: 24),
+            statusIcon.heightAnchor.constraint(equalToConstant: 24)
         ])
-        return root
     }
 
     func refresh() {
         refreshGeneration += 1
         let generation = refreshGeneration
-        let followTail = isAtBottom()
+        let readSnapshot = self.readSnapshot
+        let position = scrollPosition()
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snapshot = SwitchLog.readSnapshot()
+            let snapshot = readSnapshot()
+            let parsed: [DashboardLogEntry]
+            if case let .data(text, _, _) = snapshot { parsed = DashboardLogEntry.parse(text) }
+            else { parsed = [] }
             DispatchQueue.main.async {
                 guard let self, generation == self.refreshGeneration else { return }
-                self.apply(snapshot: snapshot, followTail: followTail)
+                self.apply(snapshot: snapshot, entries: parsed, position: position)
             }
         }
     }
 
-    private func apply(snapshot: SwitchLog.ReadResult, followTail: Bool) {
-        let text: String
+    private func apply(snapshot: SwitchLog.ReadResult, entries: [DashboardLogEntry], position: ScrollPosition) {
+        let previous = self.entries
+        let selected = DashboardLogEntry.restoredIDs(selectedIDs(), from: previous, to: entries)
+        expandedIDs = DashboardLogEntry.restoredIDs(expandedIDs, from: previous, to: entries)
+        let anchor = position.id.flatMap { DashboardLogEntry.restoredIDs([$0], from: previous, to: entries).first }
+        self.entries = entries
+
+        notices = []
         switch snapshot {
-        case .empty: text = tr(.keyDashboardLogsPageNoLogsYet)
-        case .failure(let message): text = message
-        case .data(let value, let truncated, let warnings):
-            let notice = warnings.isEmpty ? "" : "[\(tr(.keyDashboardLogsPageReadWarning))] \(warnings.joined(separator: " | "))\n"
-            text = notice + (truncated ? "[\(tr(.keyDashboardLogsPagePreviewTruncated))]\n" : "") + value
+        case .data(_, let truncated, let warnings):
+            if truncated {
+                let text = tr(.keyDashboardLogsPagePreviewTruncated) + " " + tr(.keyDashboardLogsPageUseExport)
+                notices.append(("info.circle", text))
+            }
+            if !warnings.isEmpty {
+                let text = tr(.keyDashboardLogsPageReadWarning) + " · " + warnings.joined(separator: " | ")
+                notices.append(("exclamationmark.triangle", text))
+            }
+            showStatus(tr(.keyDashboardLogsPageNoMatches))
+        case .empty:
+            showStatus(tr(.keyDashboardLogsPageNoLogsYet), symbol: "doc.text")
+        case .failure(let message):
+            showStatus(message, symbol: "exclamationmark.triangle")
         }
-        logView.textStorage?.setAttributedString(Self.styledLog(text))
-        resizeDocument()
-        DispatchQueue.main.async { [weak self] in self?.resizeDocument() }
-        if followTail { logView.scrollToEndOfDocument(nil) }
+        levelPicker.isEnabled = !entries.isEmpty
+        search.isEnabled = !entries.isEmpty
+        reload(selected: selected)
+
+        if !position.atBottom, let anchor, let row = row(forID: anchor) {
+            scrollTo(y: table.rect(ofRow: row).minY + position.offset)
+        } else {
+            scrollToBottom()
+        }
     }
 
-    private func isAtBottom() -> Bool {
-        guard let scroll = logView.enclosingScrollView else { return true }
-        let visibleMax = scroll.contentView.bounds.maxY
-        guard let documentMax = scroll.documentView?.bounds.maxY else { return true }
-        return visibleMax >= documentMax
+    private func showStatus(_ message: String, symbol: String? = nil) {
+        status.stringValue = message
+        statusIcon.isHidden = symbol == nil
+        statusIcon.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        statusIcon.contentTintColor = symbol == "exclamationmark.triangle" ? .systemOrange : .secondaryLabelColor
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        searchTask?.cancel()
+        if search.stringValue.isEmpty {
+            applyFilter()
+        } else {
+            let task = DispatchWorkItem { [weak self] in self?.applyFilter() }
+            searchTask = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: task)
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === search, commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        clearSearch()
+        return true
+    }
+
+    func searchFieldDidEndSearching(_ sender: NSSearchField) {
+        if sender.stringValue.isEmpty { applyFilter() }
+    }
+
+    private func clearSearch() {
+        search.stringValue = ""
+        if let editor = search.currentEditor() { editor.string = "" }
+        applyFilter()
+    }
+
+    @objc private func applyFilter() {
+        searchTask?.cancel()
+        searchTask = nil
+        let minimum: DashboardLogEntry.Level?
+        switch levelPicker.indexOfSelectedItem {
+        case 1: minimum = .info
+        case 2: minimum = .warning
+        case 3: minimum = .error
+        default: minimum = nil
+        }
+        let next = DashboardLogFilter(minimumLevel: minimum, query: search.stringValue)
+        guard next != filter else { return }
+        let followTail = scrollPosition().atBottom
+        let selected = selectedIDs()
+        filter = next
+        if !entries.isEmpty { showStatus(tr(.keyDashboardLogsPageNoMatches)) }
+        reload(selected: selected)
+        if followTail { scrollToBottom() }
+        else if let row = table.selectedRowIndexes.first { table.scrollRowToVisible(row) }
+    }
+
+    private func reload(selected: Set<Int>) {
+        visibleEntries = entries.filter(filter.matches)
+        var previous: Date?
+        timestamps = visibleEntries.map { entry in
+            guard let date = entry.date else {
+                previous = nil
+                return entry.rawTimestamp
+            }
+            let crossesDay = previous.map { !calendar.isDate($0, inSameDayAs: date) } ?? false
+            previous = date
+            return (crossesDay ? datedClock : clock).string(from: date)
+        }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        let total = formatter.string(from: NSNumber(value: entries.count)) ?? String(entries.count)
+        let visible = formatter.string(from: NSNumber(value: visibleEntries.count)) ?? String(visibleEntries.count)
+        count.isHidden = entries.isEmpty
+        count.stringValue = filter.isActive
+            ? tr(.keyDashboardLogsPageFilteredCount, arguments: [visible, total])
+            : tr(.keyDashboardLogsPageCount, arguments: [total])
+        statusStack.isHidden = !visibleEntries.isEmpty
+        table.reloadData()
+        table.selectRowIndexes(IndexSet(visibleEntries.indices.compactMap { index in
+            selected.contains(visibleEntries[index].id) ? index + notices.count : nil
+        }), byExtendingSelection: false)
+    }
+
+    private func selectedIDs() -> Set<Int> {
+        Set(table.selectedRowIndexes.compactMap { entry(at: $0)?.id })
+    }
+
+    private func scrollPosition() -> ScrollPosition {
+        let clip = scroll.contentView.bounds
+        let row = max(notices.count, table.rows(in: clip).location)
+        let id = entry(at: row)?.id
+        let offset = id == nil ? 0 : clip.minY - table.rect(ofRow: row).minY
+        return ScrollPosition(atBottom: clip.maxY + 1 >= table.bounds.maxY, id: id, offset: offset)
+    }
+
+    private func scrollTo(y: CGFloat) {
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, table.bounds.height - clip.bounds.height))))
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    private func scrollToBottom() {
+        scrollTo(y: table.bounds.maxY)
+    }
+
+    private func entry(at row: Int) -> DashboardLogEntry? {
+        let index = row - notices.count
+        return visibleEntries.indices.contains(index) ? visibleEntries[index] : nil
+    }
+
+    private func row(forID id: Int) -> Int? {
+        visibleEntries.firstIndex { $0.id == id }.map { $0 + notices.count }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { notices.count + visibleEntries.count }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { entry(at: row) != nil }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        guard let entry = entry(at: row) else { return nil }
+        let view = DashboardLogRowView()
+        view.level = entry.level
+        return view
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        if row < notices.count {
+            let notice = notices[row]
+            return DashboardLogNoticeView(symbol: notice.symbol, text: notice.text)
+        }
+        let id = NSUserInterfaceItemIdentifier("entry")
+        let view = table.makeView(withIdentifier: id, owner: nil) as? DashboardLogCellView ?? DashboardLogCellView()
+        view.identifier = id
+        configure(view, row: row, animate: false)
+        return view
+    }
+
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard let entry = entry(at: row) else { return 22 }
+        guard expandedIDs.contains(entry.id) else { return DashboardLogRowView.headerHeight }
+        let layout = cellLayout(row: row)
+        let details = detailLines(for: entry, showMessage: messageNeedsDetail(entry, layout: layout))
+        return DashboardLogRowView.headerHeight + 7 + DashboardLogCellView.detailHeight(details, width: layout.panelWidth)
+    }
+
+    private func cellLayout(row: Int) -> DashboardLogCellView.Layout {
+        let index = row - notices.count
+        let timestamp = timestamps[index]
+        let showsDate = visibleEntries[index].date != nil && timestamp.count > 12
+        let timeWidth = showsDate
+            ? max(86, ceil((timestamp as NSString).size(withAttributes: [.font: DashboardLogCellView.timeFont]).width) + 4)
+            : 86
+        return .init(width: columnWidth > 0 ? columnWidth : table.bounds.width, timeWidth: timeWidth)
+    }
+
+    private func messageNeedsDetail(_ entry: DashboardLogEntry, layout: DashboardLogCellView.Layout) -> Bool {
+        let message = DashboardLogEntry.displayText(entry.message)
+        if message.contains(where: \.isNewline) { return true }
+        return (message as NSString).size(withAttributes: [.font: DashboardLogCellView.messageFont]).width + 4 > layout.messageWidth
+    }
+
+    private func detailLines(for entry: DashboardLogEntry, showMessage: Bool) -> [DashboardLogDetailLine] {
+        var lines: [DashboardLogDetailLine] = []
+        if showMessage { lines.append(.init(kind: .message, value: DashboardLogEntry.displayText(entry.message))) }
+        lines += entry.fields.map { .init(kind: .field, key: $0.key, value: DashboardLogEntry.displayText($0.value)) }
+        if let session = entry.session {
+            lines.append(.init(kind: .separator))
+            lines.append(.init(kind: .metadata, key: tr(.keyDashboardLogsPageLocalTime),
+                value: entry.date.map(datedClock.string(from:)) ?? entry.rawTimestamp))
+            lines.append(.init(kind: .metadata, key: "UTC",
+                value: entry.date.map(utcClock.string(from:)) ?? entry.rawTimestamp))
+            lines.append(.init(kind: .metadata, key: tr(.keyDashboardLogsPageSession),
+                value: String(session.prefix(8)), tooltip: session))
+        }
+        return lines
+    }
+
+    private func configure(_ view: DashboardLogCellView, row: Int, animate: Bool) {
+        guard let entry = entry(at: row) else { return }
+        let layout = cellLayout(row: row)
+        let showMessage = messageNeedsDetail(entry, layout: layout)
+        let expanded = expandedIDs.contains(entry.id)
+        view.configure(entry: entry, timestamp: timestamps[row - notices.count], layout: layout, filter: filter,
+            expandable: showMessage || !entry.fields.isEmpty || expanded, expanded: expanded,
+            details: expanded ? detailLines(for: entry, showMessage: showMessage) : [], animate: animate
+        ) { [weak self] in
+            guard let self, let current = self.row(forID: entry.id) else { return }
+            self.changeExpansion(rows: IndexSet(integer: current), expand: nil)
+        }
+    }
+
+    private func updateColumnWidth() {
+        guard let width = table.tableColumns.first?.width, width > 0, abs(width - columnWidth) > 0.5 else { return }
+        columnWidth = width
+        let expanded = IndexSet(expandedIDs.compactMap(row(forID:)))
+        for row in expanded {
+            if let entry = entry(at: row), entry.fields.isEmpty, !messageNeedsDetail(entry, layout: cellLayout(row: row)) {
+                expandedIDs.remove(entry.id)
+            }
+        }
+        if !expanded.isEmpty { table.noteHeightOfRows(withIndexesChanged: expanded) }
+        table.enumerateAvailableRowViews { _, row in
+            if let view = self.table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
+                self.configure(view, row: row, animate: false)
+            }
+        }
+    }
+
+    private func changeExpansion(rows: IndexSet, expand: Bool?) {
+        var changed = IndexSet()
+        for row in rows {
+            guard let entry = entry(at: row) else { continue }
+            let wasExpanded = expandedIDs.contains(entry.id)
+            let shouldExpand = expand ?? (rows.count > 1 || !wasExpanded)
+            guard shouldExpand != wasExpanded else { continue }
+            if shouldExpand {
+                guard !entry.fields.isEmpty || messageNeedsDetail(entry, layout: cellLayout(row: row)) else { continue }
+                expandedIDs.insert(entry.id)
+            } else {
+                expandedIDs.remove(entry.id)
+            }
+            changed.insert(row)
+        }
+        guard !changed.isEmpty else { return }
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animate ? 0.15 : 0
+            table.noteHeightOfRows(withIndexesChanged: changed)
+            for row in changed {
+                if let view = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
+                    configure(view, row: row, animate: animate)
+                }
+            }
+        }
+        if let row = changed.last, let entry = entry(at: row), expandedIDs.contains(entry.id),
+           table.rect(ofRow: row).maxY > scroll.contentView.bounds.maxY {
+            scrollTo(y: table.rect(ofRow: row).maxY - scroll.contentView.bounds.height)
+        }
+    }
+
+    private func contextMenu(row: Int) -> NSMenu? {
+        guard entry(at: row) != nil else { return nil }
+        if !table.selectedRowIndexes.contains(row) {
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+        table.window?.makeFirstResponder(table)
+        let selectionCount = table.selectedRowIndexes.count
+        let title = selectionCount == 1 ? tr(.keyDashboardLogsPageCopyLine)
+            : tr(.keyDashboardLogsPageCopyLines, arguments: [String(selectionCount)])
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(menuItem(title, action: #selector(copySelection), keyEquivalent: "c"))
+        menu.addItem(menuItem(tr(.keyDashboardLogsPageCopyMessage), action: #selector(copyMessage), enabled: selectionCount == 1))
+        menu.addItem(.separator())
+        menu.addItem(menuItem(tr(.keyDashboardLogsPageFilterCategory), action: #selector(filterToCategory), enabled: selectionCount == 1))
+        return menu
+    }
+
+    private func menuItem(_ title: String, action: Selector, keyEquivalent: String = "", enabled: Bool = true) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.target = self
+        item.isEnabled = enabled
+        return item
+    }
+
+    @objc private func copySelection() {
+        let lines = table.selectedRowIndexes.compactMap { entry(at: $0)?.rawLine }
+        if !lines.isEmpty { copy(lines.joined(separator: "\n")) }
+    }
+
+    @objc private func copyMessage() {
+        guard let entry = entry(at: table.selectedRow) else { return }
+        copy(DashboardLogEntry.displayText(entry.message))
+    }
+
+    @objc private func filterToCategory() {
+        guard let entry = entry(at: table.selectedRow) else { return }
+        search.stringValue = "category:" + entry.category
+        applyFilter()
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private static func timestampFormatter(_ format: String, timeZone: TimeZone = .autoupdatingCurrent) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = format
+        return formatter
     }
 
     func reveal() {
@@ -187,71 +540,101 @@ final class DashboardLogsPage {
         }
     }
 
-    private func resizeDocument() {
-        guard let textContainer = logView.textContainer,
-              let layoutManager = logView.layoutManager else { return }
-        layoutManager.ensureLayout(for: textContainer)
-        let used = layoutManager.usedRect(for: textContainer)
-        let viewport = logView.enclosingScrollView?.contentSize ?? .zero
-        let inset = logView.textContainerInset
-        logView.setFrameSize(NSSize(
-            width: max(viewport.width, ceil(used.width + (inset.width * 2) + 12)),
-            height: max(viewport.height, ceil(used.height + (inset.height * 2)))
-        ))
+}
+
+private final class DashboardLogTableView: NSTableView {
+    var onToggle: ((Int) -> Void)?
+    var onKeyExpansion: ((Bool?) -> Void)?
+    var onCopy: (() -> Void)?
+    var menuForRow: ((Int) -> NSMenu?)?
+    var onWidthChange: (() -> Void)?
+    private var widthUpdateScheduled = false
+
+    override func layout() {
+        super.layout()
+        guard !widthUpdateScheduled else { return }
+        widthUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.widthUpdateScheduled = false
+            self.onWidthChange?()
+        }
     }
 
-    private static func vscodeColor(_ hex: UInt32) -> NSColor {
-        NSColor(
-            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-            green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255,
-            alpha: 1
-        )
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let row = row(at: point)
+        if row >= 0, point.y - rect(ofRow: row).minY >= DashboardLogRowView.headerHeight { return }
+        super.mouseDown(with: event)
+        if row >= 0, event.modifierFlags.intersection([.command, .shift]).isEmpty {
+            onToggle?(row)
+        }
     }
 
-    static func styledLog(_ text: String) -> NSAttributedString {
-        let foreground = Self.vscodeColor(0xD4D4D4)
-        let timestamp = Self.vscodeColor(0x9DA5B4)
-        let debug = Self.vscodeColor(0xDCDCAA)
-        let info = Self.vscodeColor(0x23D18B)
-        let warning = Self.vscodeColor(0xF9F1A5)
-        let error = Self.vscodeColor(0xF14C4C)
-        let number = Self.vscodeColor(0x4FC1FF)
-        let baseFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
-        let emphasizedFont = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .semibold)
-        let output = NSMutableAttributedString(string: text, attributes: [
-            .font: baseFont,
-            .foregroundColor: foreground
-        ])
-        let fullRange = NSRange(location: 0, length: output.length)
-
-        func colorMatches(_ pattern: String, color: NSColor, emphasized: Bool = false) {
-            guard let expression = try? NSRegularExpression(pattern: pattern) else { return }
-            expression.enumerateMatches(in: text, range: fullRange) { match, _, _ in
-                guard let range = match?.range, range.location != NSNotFound else { return }
-                output.addAttributes([
-                    .foregroundColor: color,
-                    .font: emphasized ? emphasizedFont : baseFont
-                ], range: range)
-            }
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        if let field = responder as? NSTextField, field.isSelectable, !field.isEditable, field.isDescendant(of: self) {
+            return true
         }
+        return super.validateProposedFirstResponder(responder, for: event)
+    }
 
-        colorMatches(#"(?<=[\$¥])-?\d+(?:\.\d+)?"#, color: number)
-        colorMatches(#"(?<![\w.])-?\d+(?:\.\d+)?(?=%)"#, color: number)
-        colorMatches(#"(?<==)-?\d+(?:\.\d+)?(?=(?:%|ms|s|m|h|d)?(?:[;,\s\)]|$))"#, color: number)
-        colorMatches(#"(?m)^\[[^\]\n]+\]"#, color: timestamp)
-        colorMatches(#"\[DEBUG\]"#, color: debug, emphasized: true)
-        colorMatches(#"\[INFO\]"#, color: info, emphasized: true)
-        colorMatches(#"\[WARN\]"#, color: warning, emphasized: true)
-        colorMatches(#"\[ERROR\]"#, color: error, emphasized: true)
-        if let categoryExpression = try? NSRegularExpression(
-            pattern: #"(?m)^\[[^\]\n]+\] \[(?:DEBUG|INFO|WARN|ERROR)\] (\[[^\]\n]+\])"#
-        ) {
-            categoryExpression.enumerateMatches(in: text, range: fullRange) { match, _, _ in
-                guard let range = match?.range(at: 1), range.location != NSNotFound else { return }
-                output.addAttribute(.foregroundColor, value: foreground, range: range)
-            }
+    override func keyDown(with event: NSEvent) {
+        guard event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty else {
+            super.keyDown(with: event)
+            return
         }
-        return output
+        switch event.charactersIgnoringModifiers {
+        case String(UnicodeScalar(NSRightArrowFunctionKey)!): onKeyExpansion?(true)
+        case String(UnicodeScalar(NSLeftArrowFunctionKey)!): onKeyExpansion?(false)
+        case " ": onKeyExpansion?(nil)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    @objc func copy(_ sender: Any?) { onCopy?() }
+
+    override func selectAll(_ sender: Any?) {
+        let selectable = (0..<numberOfRows).filter { delegate?.tableView?(self, shouldSelectRow: $0) == true }
+        selectRowIndexes(IndexSet(selectable), byExtendingSelection: false)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        menuForRow?(row(at: convert(event.locationInWindow, from: nil)))
+    }
+}
+
+private final class DashboardLogSearchField: NSSearchField {
+    var onClear: (() -> Void)?
+
+    override func cancelOperation(_ sender: Any?) { onClear?() }
+}
+
+private final class DashboardLogNoticeView: NSView {
+    private let image: NSImageView
+    private let label: NSTextField
+    private let separator = NSBox()
+
+    init(symbol: String, text: String) {
+        image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        label = NSTextField(labelWithString: text)
+        super.init(frame: .zero)
+        image.contentTintColor = symbol == "info.circle" ? .secondaryLabelColor : .systemOrange
+        label.font = .systemFont(ofSize: 11)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.toolTip = text
+        separator.boxType = .separator
+        addSubview(image)
+        addSubview(label)
+        addSubview(separator)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        image.frame = NSRect(x: 10, y: 4, width: 14, height: 14)
+        label.frame = NSRect(x: 30, y: 4, width: max(0, bounds.width - 40), height: 14)
+        separator.frame = NSRect(x: 4, y: 0, width: max(0, bounds.width - 8), height: 1)
     }
 }

@@ -239,7 +239,7 @@ final class SettingsSectionViewTests: XCTestCase {
         DashboardSettingsLayoutMetrics.reset()
         let logViewer = NSView()
         logViewer.translatesAutoresizingMaskIntoConstraints = false
-        logViewer.heightAnchor.constraint(equalToConstant: 190).isActive = true
+        logViewer.heightAnchor.constraint(equalToConstant: DashboardAdvancedPage.logViewerHeight).isActive = true
         let page = DashboardAdvancedPage().make(.init(
             relay: DashboardPreferencePageRelay(),
             logViewer: logViewer
@@ -311,25 +311,14 @@ final class SettingsSectionViewTests: XCTestCase {
         defer { AppLanguage.selected = previousLanguage }
         AppLanguage.selected = .english
 
-        let logsPage = DashboardLogsPage()
-        let logViewer = logsPage.makeViewer()
         let longLog = (0..<120).map { index in
-            "[12:00:00] [INFO] [test] line \(index) " + String(repeating: "x", count: 48)
+            "[2026-11-28T14:51:41.995Z] [INFO] [test] [session=pending] line \(index) " + String(repeating: "x", count: 48)
         }.joined(separator: "\n")
-        let textView = try XCTUnwrap(
-            descendants(of: logViewer).compactMap { $0 as? NSTextView }.first
-        )
-        textView.textStorage?.setAttributedString(DashboardLogsPage.styledLog(longLog))
-        if let textContainer = textView.textContainer,
-           let layoutManager = textView.layoutManager {
-            layoutManager.ensureLayout(for: textContainer)
-            let used = layoutManager.usedRect(for: textContainer)
-            let inset = textView.textContainerInset
-            textView.setFrameSize(NSSize(
-                width: max(480, ceil(used.width + (inset.width * 2) + 12)),
-                height: max(800, ceil(used.height + (inset.height * 2)))
-            ))
-        }
+        let logsPage = DashboardLogsPage { .data(longLog, truncated: false, warnings: []) }
+        let logViewer = logsPage.makeViewer()
+        let table = try XCTUnwrap(descendants(of: logViewer).compactMap { $0 as? NSTableView }.first)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 120 }, object: nil)
+        wait(for: [loaded], timeout: 3)
 
         let page = DashboardAdvancedPage().make(.init(
             relay: DashboardPreferencePageRelay(),
@@ -390,9 +379,9 @@ final class SettingsSectionViewTests: XCTestCase {
             "the tall page host must have leftover space below the compact Diagnostics card"
         )
         XCTAssertGreaterThan(
-            textView.frame.height,
+            table.frame.height,
             logHost.frame.height,
-            "extra log text remains in the document and scrolls inside the 190pt viewer"
+            "extra log rows scroll inside the fixed-height viewer"
         )
     }
 

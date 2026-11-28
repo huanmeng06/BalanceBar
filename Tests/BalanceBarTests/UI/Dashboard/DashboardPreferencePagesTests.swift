@@ -10279,16 +10279,6 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(steps, countAfterStop)
     }
 
-    func testLogsKeepViewerTextAndSeverityStyling() {
-        let text = "[12:00:00] [ERROR] [configuration] value=42%"
-        let styled = DashboardLogsPage.styledLog(text)
-        let nsText = text as NSString
-
-        XCTAssertEqual(styled.string, text)
-        XCTAssertNotNil(styled.attribute(.foregroundColor, at: nsText.range(of: "[ERROR]").location, effectiveRange: nil))
-        XCTAssertNotNil(styled.attribute(.font, at: nsText.range(of: "42").location, effectiveRange: nil))
-    }
-
     func testAboutVersionPreservesBundleFallback() {
         XCTAssertEqual(DashboardAboutPage.BuildVersion(shortVersion: nil, isDevBuild: false).value, "0.11.14")
         XCTAssertEqual(DashboardAboutPage.BuildVersion(shortVersion: nil, isDevBuild: true).value, "0.11.14 (Dev)")

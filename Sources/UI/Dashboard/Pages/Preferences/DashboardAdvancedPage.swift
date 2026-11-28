@@ -1,7 +1,7 @@
 import AppKit
 
 final class DashboardAdvancedPage {
-    static let logViewerHeight: CGFloat = 190
+    static let logViewerHeight: CGFloat = 320
     static let logViewerHostIdentifier = NSUserInterfaceItemIdentifier(
         "dashboard.advanced.logViewer"
     )
@@ -227,10 +227,7 @@ final class DashboardAdvancedPage {
             footerView: timeline)
     }
 
-    /// Keeps the Diagnostics log pane at the historical 190pt slot. The real
-    /// viewer hosts a vertically resizable `NSTextView` whose intrinsic /
-    /// document height is the full log; without a required host height the
-    /// native section card grows with that document instead of scrolling.
+    /// Pins the viewer so its table scrolls inside the Diagnostics card.
     static func makePinnedLogViewer(_ viewer: NSView) -> NSView {
         let host = NSView()
         host.identifier = logViewerHostIdentifier
@@ -260,7 +257,7 @@ final class DashboardAdvancedPage {
         view.setContentCompressionResistancePriority(.fittingSizeCompression, for: .vertical)
         for subview in view.subviews {
             // Leave the clip view and document frame-based so extra log text
-            // can scroll inside the 190pt slot instead of being compressed.
+            // can scroll inside the fixed-height viewer instead of being compressed.
             if subview is NSClipView {
                 continue
             }
