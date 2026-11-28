@@ -910,6 +910,8 @@ final class DashboardAboutActionButton: NSButton {
     private(set) var hovered = false
     private(set) var pressed = false
     private var hoverObservers: [NSObjectProtocol] = []
+    private var isLiveScrolling = false
+    private var scrollIdleWork: DispatchWorkItem?
     private var activatedDuringPress = false
 
     init(title: String, action: @escaping () -> Void) {
@@ -925,6 +927,7 @@ final class DashboardAboutActionButton: NSButton {
     required init?(coder: NSCoder) { nil }
 
     deinit {
+        scrollIdleWork?.cancel()
         hoverObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
@@ -1001,6 +1004,9 @@ final class DashboardAboutActionButton: NSButton {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        scrollIdleWork?.cancel()
+        scrollIdleWork = nil
+        isLiveScrolling = false
         hoverObservers.forEach(NotificationCenter.default.removeObserver)
         hoverObservers.removeAll()
         setHovered(false)
@@ -1023,12 +1029,42 @@ final class DashboardAboutActionButton: NSButton {
                 })
             }
         }
-        if let clip = enclosingScrollView?.contentView {
+        if let scrollView = enclosingScrollView {
+            if highlightsRow {
+                hoverObservers.append(center.addObserver(
+                    forName: NSScrollView.willStartLiveScrollNotification, object: scrollView, queue: .main
+                ) { [weak self] _ in
+                    self?.isLiveScrolling = true
+                    self?.setHovered(false)
+                })
+                hoverObservers.append(center.addObserver(
+                    forName: NSScrollView.didLiveScrollNotification, object: scrollView, queue: .main
+                ) { [weak self] _ in self?.waitForScrollIdle() })
+                hoverObservers.append(center.addObserver(
+                    forName: NSScrollView.didEndLiveScrollNotification, object: scrollView, queue: .main
+                ) { [weak self] _ in
+                    self?.isLiveScrolling = false
+                    self?.syncHoverWithPointer()
+                })
+            }
+            let clip = scrollView.contentView
             clip.postsBoundsChangedNotifications = true
             hoverObservers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) {
                 [weak self] _ in self?.syncHoverWithPointer()
             })
         }
+    }
+
+    private func waitForScrollIdle() {
+        // Mouse wheel and momentum events can arrive outside a live-scroll gesture.
+        scrollIdleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.scrollIdleWork = nil
+            self?.syncHoverWithPointer()
+        }
+        scrollIdleWork = work
+        setHovered(false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     private func syncHoverWithPointer() {
@@ -1041,7 +1077,10 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     private func setHovered(_ value: Bool) {
-        let value = value && (!highlightsRow || (window?.inLiveResize != true && NSEvent.pressedMouseButtons == 0))
+        let suppressRowHover = highlightsRow && (
+            isLiveScrolling || scrollIdleWork != nil || window?.inLiveResize == true || NSEvent.pressedMouseButtons != 0
+        )
+        let value = value && !suppressRowHover
         if value, highlightsRow, let card = superview?.superview as? SettingsSectionCardView {
             for row in card.arrangedSubviews {
                 for case let button as DashboardAboutActionButton in row.subviews where button !== self && button.highlightsRow {
@@ -1076,9 +1115,12 @@ final class DashboardAboutActionButton: NSButton {
             layer?.cornerCurve = card.layer?.cornerCurve ?? .circular
             let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let opacity: CGFloat = pressed ? (dark ? 0.12 : 0.10) : (dark ? 0.07 : 0.05)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 layer?.backgroundColor = hovered || pressed ? NSColor.labelColor.withAlphaComponent(opacity).cgColor : nil
             }
+            CATransaction.commit()
         } else {
             attributedTitle = NSAttributedString(string: linkTitle, attributes: [
                 .font: linkFont,

@@ -11281,6 +11281,44 @@ final class DashboardPreferencePagesTests: XCTestCase {
         }
     }
 
+    func testAboutLinkHoverStaysClearDuringLiveScroll() throws {
+        let page = makeAbout()
+        page.frame = NSRect(x: 0, y: 0, width: 600, height: 850)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 600, height: 500))
+        scroll.documentView = page
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scroll
+        window.layoutIfNeeded()
+        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        let first = try XCTUnwrap(descendant(withIdentifier: "about.githubLink", in: page) as? DashboardAboutActionButton)
+        let second = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
+        first.mouseEntered(with: enter)
+        XCTAssertNotNil(first.layer?.backgroundColor)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        XCTAssertNil(first.layer?.backgroundColor)
+        second.mouseEntered(with: enter)
+        XCTAssertFalse(second.hovered)
+        XCTAssertNil(second.layer?.backgroundColor)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        second.mouseEntered(with: enter)
+        XCTAssertNotNil(second.layer?.backgroundColor)
+
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        XCTAssertNil(second.layer?.backgroundColor)
+        first.mouseEntered(with: enter)
+        XCTAssertNil(first.layer?.backgroundColor)
+        let idle = expectation(description: "mouse wheel scrolling settles")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            first.mouseEntered(with: enter)
+            XCTAssertNotNil(first.layer?.backgroundColor)
+            idle.fulfill()
+        }
+        wait(for: [idle], timeout: 2)
+    }
+
     func testAboutLinkHoverFillsRowAndUsesCardCorners() throws {
         let page = makeAbout()
         page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
