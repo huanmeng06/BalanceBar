@@ -212,7 +212,10 @@ final class DashboardAboutPage {
         let stack = DashboardSettingsComponents.makeSettingsPageContent(sections)
         stack.spacing = 22
         stack.identifier = DashboardPageSearch.aboutContentIdentifier
-        let root = DashboardAboutContentView(cards: [versions.cardView, links.cardView])
+        versions.cardView.followsIncreasedContrast = true
+        links.cardView.followsIncreasedContrast = true
+        let root = NSView()
+        root.clipsToBounds = false
         root.addSubview(stack)
         let fillWidth = stack.widthAnchor.constraint(equalTo: root.widthAnchor)
         fillWidth.priority = .defaultHigh
@@ -221,7 +224,7 @@ final class DashboardAboutPage {
             stack.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
             fillWidth,
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 36),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         ])
         refresh(updateState: updateState)
@@ -302,7 +305,18 @@ final class DashboardAboutPage {
         let header = NSStackView(views: [icon, name, capsules])
         header.orientation = .vertical
         header.alignment = .centerX
-        header.spacing = 8
+        header.clipsToBounds = false
+        header.setCustomSpacing(-6, after: icon)
+        header.setCustomSpacing(10, after: name)
+        let halo = DashboardAboutHaloView()
+        halo.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(halo, positioned: .below, relativeTo: icon)
+        NSLayoutConstraint.activate([
+            halo.widthAnchor.constraint(equalToConstant: 420),
+            halo.heightAnchor.constraint(equalToConstant: 260),
+            halo.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            halo.centerYAnchor.constraint(equalTo: icon.centerYAnchor, constant: -30)
+        ])
         return header
     }
 
@@ -494,44 +508,6 @@ final class DashboardAboutPage {
     }
 }
 
-private final class DashboardAboutContentView: NSView {
-    private let cards: [SettingsSectionCardView]
-    private var optionsObserver: NSObjectProtocol?
-
-    init(cards: [SettingsSectionCardView]) {
-        self.cards = cards
-        super.init(frame: .zero)
-        optionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.applyContrast() }
-        applyContrast()
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    deinit {
-        if let optionsObserver { NSWorkspace.shared.notificationCenter.removeObserver(optionsObserver) }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        // AppKit updates descendants' layer colors during the same pass.
-        DispatchQueue.main.async { [weak self] in self?.applyContrast() }
-    }
-
-    private func applyContrast() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            for card in cards {
-                let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-                card.layer?.borderWidth = contrast ? 1 : SettingsSectionView.borderWidth
-                card.layer?.borderColor = contrast ? NSColor.separatorColor.cgColor : dashboardAdaptiveColor(
-                    light: NSColor.white.withAlphaComponent(0.95), dark: NSColor.white.withAlphaComponent(0.075)
-                ).cgColor
-            }
-        }
-    }
-}
-
 final class DashboardAboutActionButton: NSButton {
     var onActivate: () -> Void
     var copyConfirmation = false
@@ -682,15 +658,15 @@ private final class DashboardAboutCapsule: NSView {
         } else {
             let label = NSTextField(labelWithString: title)
             label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-            label.textColor = tint == nil ? .secondaryLabelColor : .alternateSelectedControlTextColor
+            label.textColor = tint == nil ? .labelColor : .alternateSelectedControlTextColor
             value = label
         }
         value.translatesAutoresizingMaskIntoConstraints = false
         addSubview(value)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 22),
-            value.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 9),
-            value.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -9),
+            value.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            value.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             value.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
         optionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -713,9 +689,9 @@ private final class DashboardAboutCapsule: NSView {
     private func applyColors(hovering: Bool = false) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            let background = tint ?? NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
+            let background = tint ?? SettingsSectionCardView.fillColor(in: effectiveAppearance)
             layer?.backgroundColor = (hovering ? background.highlight(withLevel: 0.12) ?? background : background).cgColor
-            layer?.borderWidth = contrast ? 1 : 0
+            layer?.borderWidth = contrast || tint == nil ? 1 : 0
             layer?.borderColor = NSColor.separatorColor.cgColor
             if button.superview != nil {
                 button.attributedTitle = NSAttributedString(string: button.title, attributes: [
@@ -727,30 +703,19 @@ private final class DashboardAboutCapsule: NSView {
     }
 }
 
-private final class DashboardAboutIconView: NSView {
-    private let halo = CAGradientLayer()
-    private let haloMask = CAShapeLayer()
-    private let artwork = NSImageView(image: BalanceBarAppIcon.image())
-    private var windowObservers: [NSObjectProtocol] = []
+final class DashboardAboutIconView: NSView {
+    private let image = BalanceBarAppIcon.image()
+    let spinLayer = CALayer()
     private var optionsObserver: NSObjectProtocol?
     private var isHovering = false
 
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.masksToBounds = false
-        halo.startPoint = CGPoint(x: 0, y: 0.5)
-        halo.endPoint = CGPoint(x: 1, y: 0.5)
-        halo.mask = haloMask
-        layer?.addSublayer(halo)
+        spinLayer.contentsGravity = .resizeAspect
+        layer?.addSublayer(spinLayer)
+        updateArtwork()
 
-        artwork.wantsLayer = true
-        artwork.imageScaling = .scaleProportionallyDown
-        artwork.setAccessibilityElement(false)
-        artwork.layer?.shadowColor = NSColor.shadowColor.cgColor
-        artwork.layer?.shadowOffset = CGSize(width: 0, height: -10)
-        artwork.layer?.shadowRadius = 18
-        artwork.layer?.shadowOpacity = 0.18
         let button = DashboardAboutActionButton(title: "") { [weak self] in self?.spin() }
         button.identifier = .init("about.appIcon")
         button.isBordered = false
@@ -759,17 +724,11 @@ private final class DashboardAboutIconView: NSView {
             self?.isHovering = hovering
             self?.updateHover()
         }
-        artwork.translatesAutoresizingMaskIntoConstraints = false
         button.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(artwork)
         addSubview(button)
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 112),
-            heightAnchor.constraint(equalToConstant: 112),
-            artwork.leadingAnchor.constraint(equalTo: leadingAnchor),
-            artwork.trailingAnchor.constraint(equalTo: trailingAnchor),
-            artwork.topAnchor.constraint(equalTo: topAnchor),
-            artwork.bottomAnchor.constraint(equalTo: bottomAnchor),
+            widthAnchor.constraint(equalToConstant: 140),
+            heightAnchor.constraint(equalToConstant: 140),
             button.leadingAnchor.constraint(equalTo: leadingAnchor),
             button.trailingAnchor.constraint(equalTo: trailingAnchor),
             button.topAnchor.constraint(equalTo: topAnchor),
@@ -778,13 +737,111 @@ private final class DashboardAboutIconView: NSView {
         optionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.syncAnimation()
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                self?.spinLayer.removeAnimation(forKey: "spin")
+            }
             self?.updateHover()
         }
-        applyPalette()
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        if let optionsObserver { NSWorkspace.shared.notificationCenter.removeObserver(optionsObserver) }
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spinLayer.bounds = CGRect(origin: .zero, size: bounds.size)
+        spinLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        spinLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        CATransaction.commit()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateArtwork()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateArtwork()
+    }
+
+    private func updateArtwork() {
+        let scale = window?.backingScaleFactor ?? 1
+        var rect = CGRect(x: 0, y: 0, width: 140 * scale, height: 140 * scale)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spinLayer.contentsScale = scale
+        spinLayer.contents = image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        CATransaction.commit()
+    }
+
+    private func updateHover() {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let scale = isHovering && !reduced ? 1.04 : 1
+        let previous = spinLayer.presentation()?.value(forKeyPath: "transform.scale")
+            ?? spinLayer.value(forKeyPath: "transform.scale")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spinLayer.setValue(scale, forKeyPath: "transform.scale")
+        CATransaction.commit()
+        spinLayer.removeAnimation(forKey: "hover")
+        if !reduced {
+            let animation = CASpringAnimation(keyPath: "transform.scale")
+            animation.fromValue = previous
+            animation.toValue = scale
+            animation.damping = 14
+            animation.duration = 0.35
+            spinLayer.add(animation, forKey: "hover")
+        }
+    }
+
+    func spin(reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+        guard !reduceMotion else { return }
+        let start = spinLayer.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double ?? 0
+        let fullTurn = 2 * Double.pi
+        let finish = (start / fullTurn).rounded() * fullTurn - fullTurn
+        let animation = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        animation.values = [start, finish - 0.025 * fullTurn, finish]
+        animation.keyTimes = [0, 0.84, 1]
+        animation.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeOut)]
+        animation.duration = 0.9
+        spinLayer.add(animation, forKey: "spin")
+    }
+}
+
+private final class DashboardAboutHaloView: NSView {
+    private let glow = CAGradientLayer()
+    private let falloff = CAGradientLayer()
+    private var windowObservers: [NSObjectProtocol] = []
+    private var optionsObserver: NSObjectProtocol?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        setAccessibilityElement(false)
+        glow.startPoint = CGPoint(x: 0.20, y: 0.5)
+        glow.endPoint = CGPoint(x: 0.80, y: 0.5)
+        falloff.type = .radial
+        falloff.startPoint = CGPoint(x: 0.5, y: 0.5)
+        falloff.endPoint = CGPoint(x: 1, y: 1)
+        falloff.locations = [0, 0.30, 0.64, 1]
+        falloff.colors = [1.0, 0.85, 0.32, 0].map { NSColor.white.withAlphaComponent($0).cgColor }
+        glow.mask = falloff
+        layer?.addSublayer(glow)
+        optionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.applyAppearance() }
+        applyAppearance()
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     deinit {
         windowObservers.forEach(NotificationCenter.default.removeObserver)
@@ -793,37 +850,31 @@ private final class DashboardAboutIconView: NSView {
 
     override func layout() {
         super.layout()
-        // The gradient and soft mask share one continuous rounded outline.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let padding: CGFloat = 54
-        halo.frame = bounds.insetBy(dx: -padding, dy: -padding)
-        haloMask.frame = halo.bounds
-        let outline = CGPath(roundedRect: halo.bounds.insetBy(dx: padding + 8, dy: padding + 8),
-                             cornerWidth: 22, cornerHeight: 22, transform: nil)
-        haloMask.path = outline
-        haloMask.fillColor = NSColor.white.cgColor
-        haloMask.shadowPath = outline
-        haloMask.shadowColor = NSColor.white.cgColor
-        haloMask.shadowRadius = 24
-        haloMask.shadowOpacity = 1
-        haloMask.shadowOffset = .zero
+        glow.bounds = CGRect(origin: .zero, size: bounds.size)
+        glow.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        falloff.frame = glow.bounds
         CATransaction.commit()
         syncAnimation()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        applyPalette()
+        applyAppearance()
     }
 
-    private func applyPalette() {
+    private func applyAppearance() {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        halo.colors = [
-            NSColor(srgbRed: 0.12, green: 0.71, blue: 0.69, alpha: 1).cgColor,
-            NSColor(srgbRed: 0.96, green: 0.54, blue: 0.12, alpha: 1).cgColor
+        let opacity: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.5 : 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glow.colors = [
+            NSColor(srgbRed: 31 / 255, green: 181 / 255, blue: 176 / 255, alpha: (dark ? 0.26 : 0.38) * opacity).cgColor,
+            NSColor(srgbRed: 245 / 255, green: 137 / 255, blue: 31 / 255, alpha: (dark ? 0.22 : 0.34) * opacity).cgColor
         ]
-        halo.opacity = dark ? 0.24 : 0.35
+        CATransaction.commit()
+        syncAnimation()
     }
 
     override func viewDidMoveToWindow() {
@@ -858,51 +909,20 @@ private final class DashboardAboutIconView: NSView {
     }
 
     private func syncAnimation() {
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduced { artwork.layer?.removeAnimation(forKey: "spin") }
-        guard !reduced, let window, window.isKeyWindow, window.occlusionState.contains(.visible),
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let window, window.isKeyWindow, window.occlusionState.contains(.visible),
               !isHiddenOrHasHiddenAncestor, !visibleRect.isEmpty else {
-            halo.removeAnimation(forKey: "drift")
+            glow.removeAnimation(forKey: "drift")
             return
         }
-        guard halo.animation(forKey: "drift") == nil else { return }
-        let sweep = CABasicAnimation(keyPath: "transform")
-        sweep.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-        sweep.toValue = NSValue(caTransform3D: CATransform3DScale(CATransform3DMakeTranslation(9, 0, 0), 1.08, 1.08, 1))
-        sweep.duration = 10
-        sweep.autoreverses = true
-        sweep.repeatCount = .infinity
-        sweep.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        halo.add(sweep, forKey: "drift")
-    }
-
-    private func updateHover() {
-        guard let layer = artwork.layer else { return }
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let scale = isHovering && !reduced ? 1.04 : 1
-        let previous = layer.presentation()?.value(forKeyPath: "transform.scale") ?? layer.value(forKeyPath: "transform.scale")
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.setValue(scale, forKeyPath: "transform.scale")
-        CATransaction.commit()
-        layer.removeAnimation(forKey: "hover")
-        if !reduced {
-            let animation = CASpringAnimation(keyPath: "transform.scale")
-            animation.fromValue = previous
-            animation.toValue = scale
-            animation.damping = 14
-            animation.duration = 0.35
-            layer.add(animation, forKey: "hover")
-        }
-    }
-
-    private func spin() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let animation = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-        animation.values = [0, -Double.pi * 2.025, -Double.pi * 2]
-        animation.keyTimes = [0, 0.84, 1]
-        animation.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeOut)]
-        animation.duration = 0.9
-        artwork.layer?.add(animation, forKey: "spin")
+        guard glow.animation(forKey: "drift") == nil else { return }
+        let drift = CABasicAnimation(keyPath: "transform")
+        drift.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+        drift.toValue = NSValue(caTransform3D: CATransform3DScale(CATransform3DMakeTranslation(9, 6, 0), 1.08, 1.08, 1))
+        drift.duration = 10
+        drift.autoreverses = true
+        drift.repeatCount = .infinity
+        drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        glow.add(drift, forKey: "drift")
     }
 }

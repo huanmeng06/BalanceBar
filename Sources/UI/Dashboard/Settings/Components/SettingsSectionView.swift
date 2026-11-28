@@ -625,6 +625,26 @@ final class SettingsSectionView: NSView {
 /// Card chrome only. Hosted rows keep their own intrinsic heights; wrapping
 /// invalidation is a layout pass, not a parent-driven height measurement.
 final class SettingsSectionCardView: NSStackView, SettingsRowHeightInvalidating {
+    var followsIncreasedContrast = false {
+        didSet {
+            if let contrastObserver { NSWorkspace.shared.notificationCenter.removeObserver(contrastObserver) }
+            contrastObserver = followsIncreasedContrast ? NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in self?.applyChrome() } : nil
+            applyChrome()
+        }
+    }
+    private var contrastObserver: NSObjectProtocol?
+
+    deinit {
+        if let contrastObserver { NSWorkspace.shared.notificationCenter.removeObserver(contrastObserver) }
+    }
+
+    static func fillColor(in appearance: NSAppearance) -> NSColor {
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return NSColor.white.withAlphaComponent(dark ? 0.065 : 0.94)
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         configure()
@@ -667,18 +687,16 @@ final class SettingsSectionCardView: NSStackView, SettingsRowHeightInvalidating 
     }
 
     private func applyChrome() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let increased = followsIncreasedContrast && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         layer?.cornerRadius = SettingsSectionView.cornerRadius
-        layer?.backgroundColor = dashboardAdaptiveColor(
-            light: NSColor.white.withAlphaComponent(0.94),
-            dark: NSColor.white.withAlphaComponent(0.065)
-        ).cgColor
-        layer?.borderColor = dashboardAdaptiveColor(
-            light: NSColor.white.withAlphaComponent(0.95),
-            dark: NSColor.white.withAlphaComponent(0.075)
-        ).cgColor
-        layer?.borderWidth = SettingsSectionView.borderWidth
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Self.fillColor(in: effectiveAppearance).cgColor
+            layer?.borderColor = (increased ? NSColor.separatorColor : NSColor.white.withAlphaComponent(dark ? 0.075 : 0.95)).cgColor
+        }
+        layer?.borderWidth = increased ? 1 : SettingsSectionView.borderWidth
         layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = dashboardUsesDarkAppearance ? 0.20 : 0.08
+        layer?.shadowOpacity = dark ? 0.20 : 0.08
         layer?.shadowRadius = SettingsSectionView.shadowRadius
         layer?.shadowOffset = SettingsSectionView.shadowOffset
         layer?.masksToBounds = false

@@ -10300,14 +10300,38 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(DashboardAboutPage.BuildVersion(shortVersion: nil, isDevBuild: true).value, "0.11.14 (Dev)")
     }
 
-    func testAboutAppIconCanFillItsButton() throws {
+    func testAboutAppIconRotatesAroundItsCenter() throws {
         let page = makeAbout()
         let button = try XCTUnwrap(descendant(withIdentifier: "about.appIcon", in: page) as? NSButton)
-        let icon = try XCTUnwrap(button.superview?.subviews.compactMap { $0 as? NSImageView }.first)
-        let image = try XCTUnwrap(icon.image)
-        XCTAssertGreaterThanOrEqual(image.size.width, 112)
-        XCTAssertGreaterThanOrEqual(image.size.height, 112)
+        let icon = try XCTUnwrap(button.superview as? DashboardAboutIconView)
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 680)
+        page.layoutSubtreeIfNeeded()
+        XCTAssertNotNil(icon.spinLayer.contents)
+        XCTAssertEqual(icon.bounds.size, NSSize(width: 140, height: 140))
+        XCTAssertEqual(icon.spinLayer.anchorPoint, CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(icon.spinLayer.position, CGPoint(x: icon.bounds.midX, y: icon.bounds.midY))
+        let frame = icon.spinLayer.frame
+        icon.spin(reduceMotion: true)
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+        icon.spin(reduceMotion: false)
+        XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+        icon.spin(reduceMotion: false)
+        XCTAssertEqual(icon.spinLayer.animationKeys(), ["spin"])
+        XCTAssertEqual(icon.spinLayer.frame, frame)
         XCTAssertEqual(button.accessibilityLabel(), "BalanceBar")
+    }
+
+    func testAboutCardsFollowTheirEffectiveAppearance() throws {
+        let page = makeAbout()
+        let cards = descendants(of: page).compactMap { $0 as? SettingsSectionCardView }
+        XCTAssertEqual(cards.count, 2)
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+            page.appearance = try XCTUnwrap(NSAppearance(named: appearanceName))
+            let expected = appearanceName == .darkAqua ? 0.065 : 0.94
+            for card in cards {
+                XCTAssertEqual(try XCTUnwrap(card.layer?.backgroundColor).alpha, expected, accuracy: 0.01)
+            }
+        }
     }
 
     func testAboutChannelsBuildRowsAndReleaseLinks() throws {
