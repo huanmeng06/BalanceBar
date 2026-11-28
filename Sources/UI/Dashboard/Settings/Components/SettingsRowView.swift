@@ -299,7 +299,8 @@ final class SettingsRowView: NSView {
     private let ownsTitleLabel: Bool
     private let ownsDetailLabel: Bool
     private let leadingAccessory: NSView?
-    private var leadingAccessoryInset: CGFloat { leadingAccessory == nil ? 0 : 34 }
+    private static let leadingAccessorySpacing: CGFloat = 10
+    private var leadingAccessoryInset: CGFloat { leadingAccessory == nil ? 0 : 26 + Self.leadingAccessorySpacing }
     private var stacksVertically = false
     private var detailWidthConstraint: NSLayoutConstraint?
     private var inlineContentConstraints: [NSLayoutConstraint] = []
@@ -858,7 +859,7 @@ final class SettingsRowView: NSView {
             addSubview(leadingAccessory)
             NSLayoutConstraint.activate([
                 leadingAccessory.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.horizontalPadding),
-                leadingAccessory.trailingAnchor.constraint(equalTo: contentStack.leadingAnchor, constant: -8),
+                leadingAccessory.trailingAnchor.constraint(equalTo: contentStack.leadingAnchor, constant: -Self.leadingAccessorySpacing),
                 leadingAccessory.centerYAnchor.constraint(equalTo: centerYAnchor)
             ])
         }

@@ -204,7 +204,9 @@ final class DashboardAboutPage {
                 let title = version.isDevBuild ? version.buildDescription
                     : tr(.keyDashboardAboutPageGithubActionsBuild, arguments: [version.releaseRunID ?? ""])
                 let help = tr(.keyDashboardAboutPageGithubActionsBuildHelp)
-                let button = DashboardAboutActionButton.link(title, help: help, arrow: true) { _ = openURL(destination) }
+                let button = DashboardAboutActionButton.link(title, font: .systemFont(ofSize: 13), help: help, arrow: true) {
+                    _ = openURL(destination)
+                }
                 button.identifier = .init("about.githubActionsRun")
                 return button
             }
@@ -348,16 +350,16 @@ final class DashboardAboutPage {
         let repository = Self.githubRepositoryURL
         return [
             makeLinkRow("github", title: tr(.keyDashboardAboutPageGithubRepository),
-                        detail: tr(.keyDashboardAboutPageGithubDetail), icon: github, tint: .darkGray,
+                        detail: tr(.keyDashboardAboutPageGithubDetail), icon: .github(github),
                         destination: repository, openURL: openURL),
             makeLinkRow("releases", title: tr(.keyDashboardAboutPageReleaseNotes),
-                        detail: releasesDetail, icon: symbol("doc.text"), tint: .systemBlue,
+                        detail: releasesDetail, icon: .releaseNotes,
                         destination: version.releaseNotesURL, openURL: openURL),
             makeLinkRow("feedback", title: tr(.keyDashboardAboutPageFeedback),
-                        detail: tr(.keyDashboardAboutPageFeedbackDetail), icon: symbol("exclamationmark.bubble"), tint: .systemOrange,
+                        detail: tr(.keyDashboardAboutPageFeedbackDetail), icon: .feedback,
                         destination: repository.appendingPathComponent("issues/new/choose"), openURL: openURL),
             makeLinkRow("ccSwitch", title: "CC Switch",
-                        detail: tr(.keyDashboardAboutPageCCSwitchDetail), icon: symbol("arrow.left.arrow.right"), tint: .systemTeal,
+                        detail: tr(.keyDashboardAboutPageCCSwitchDetail), icon: .ccSwitch,
                         destination: Self.ccSwitchRepositoryURL, openURL: openURL)
         ]
     }
@@ -368,21 +370,10 @@ final class DashboardAboutPage {
     }
 
     private func makeLinkRow(
-        _ identifier: String, title: String, detail: String, icon: NSImage?,
-        tint: NSColor, destination: URL, openURL: @escaping (URL) -> Bool
+        _ identifier: String, title: String, detail: String, icon: DashboardAboutLinkIconView.Icon,
+        destination: URL, openURL: @escaping (URL) -> Bool
     ) -> NSView {
-        let mark = NSImageView()
-        mark.image = icon?.copy() as? NSImage
-        mark.image?.isTemplate = true
-        mark.image?.size = NSSize(width: 14, height: 14)
-        mark.imageScaling = .scaleNone
-        mark.contentTintColor = .alternateSelectedControlTextColor
-        mark.wantsLayer = true
-        mark.layer?.cornerRadius = 6
-        mark.layer?.backgroundColor = tint.cgColor
-        mark.setAccessibilityElement(false)
-        mark.widthAnchor.constraint(equalToConstant: 26).isActive = true
-        mark.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        let mark = DashboardAboutLinkIconView(icon)
         let chevron = NSImageView(image: symbol("arrow.up.right") ?? NSImage())
         chevron.contentTintColor = .tertiaryLabelColor
         let row = SettingsRowView(title: title, detail: detail, accessoryView: chevron, leadingAccessory: mark)
@@ -392,7 +383,7 @@ final class DashboardAboutPage {
         row.detailLabel.setAccessibilityElement(false)
         row.titleLabel.setAccessibilityElement(false)
         chevron.setAccessibilityElement(false)
-        let button = DashboardAboutActionButton.link("", accessibilityTitle: title, help: detail) {
+        let button = DashboardAboutActionButton.link("", font: .systemFont(ofSize: 13), accessibilityTitle: title, help: detail) {
             _ = openURL(destination)
         }
         button.identifier = .init("about.\(identifier)Link")
@@ -412,8 +403,10 @@ final class DashboardAboutPage {
     }
 
     private func makeFooter(bundle: Bundle, forSearch: Bool, openURL: @escaping (URL) -> Bool) -> NSView {
+        let font = NSFont.systemFont(ofSize: 11.5)
         let license = DashboardAboutActionButton.link(
-            "MIT License", accessibilityTitle: tr(.keyDashboardAboutPageLicense) + ", MIT License"
+            "MIT License", font: font, muted: !forSearch,
+            accessibilityTitle: tr(.keyDashboardAboutPageLicense) + ", MIT License"
         ) {}
         license.identifier = .init("about.license")
         license.onActivate = { [weak license] in
@@ -424,7 +417,7 @@ final class DashboardAboutPage {
                 text: license.text, monospaced: true, referenceURL: license.referenceURL, openURL: openURL
             )
         }
-        let credits = DashboardAboutActionButton.link(tr(.keyDashboardAboutPageAcknowledgments)) {}
+        let credits = DashboardAboutActionButton.link(tr(.keyDashboardAboutPageAcknowledgments), font: font, muted: !forSearch) {}
         credits.identifier = .init("about.acknowledgments")
         credits.onActivate = { [weak credits] in
             guard let parent = credits?.window else { return }
@@ -443,16 +436,15 @@ final class DashboardAboutPage {
                 SettingsRowView(title: tr(.keyDashboardAboutPageAcknowledgments), accessoryView: credits)
             ])
         }
-        let copyright = NSTextField(labelWithString: "· \(Self.copyright) ·")
-        copyright.font = .systemFont(ofSize: 11.5)
-        copyright.textColor = .tertiaryLabelColor
-        for button in [license, credits] {
-            button.linkColor = .tertiaryLabelColor
-            button.font = .systemFont(ofSize: 11.5)
+        let labels = ["·", Self.copyright, "·"].map {
+            let label = DashboardAboutFooterLabel(labelWithString: $0)
+            label.font = font
+            label.textColor = .tertiaryLabelColor
+            return label
         }
-        let inner = NSStackView(views: [license, copyright, credits])
-        inner.alignment = .centerY
-        inner.spacing = 4
+        let inner = NSStackView(views: [license] + labels + [credits])
+        inner.alignment = .firstBaseline
+        inner.spacing = 6
         let footer = NSStackView(views: [inner])
         footer.orientation = .vertical
         footer.alignment = .centerX
@@ -506,7 +498,7 @@ final class DashboardAboutPage {
         controls.orientation = .horizontal
         controls.alignment = .centerY
         if let referenceURL {
-            controls.addArrangedSubview(DashboardAboutActionButton.link("MIT License", arrow: true) {
+            controls.addArrangedSubview(DashboardAboutActionButton.link("MIT License", font: .systemFont(ofSize: 13), arrow: true) {
                 _ = openURL(referenceURL)
             })
         }
@@ -531,13 +523,149 @@ final class DashboardAboutPage {
     }
 }
 
+private final class DashboardAboutFooterLabel: NSTextField {
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+}
+
+final class DashboardAboutLinkIconView: NSView {
+    enum Icon {
+        case github(NSImage?), releaseNotes, feedback, ccSwitch
+
+        var image: NSImage? {
+            let symbol: String
+            switch self {
+            case .github(let image): return image?.copy() as? NSImage
+            case .releaseNotes: symbol = "doc.text"
+            case .feedback: symbol = "exclamationmark.bubble"
+            case .ccSwitch: symbol = "arrow.left.arrow.right"
+            }
+            return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
+        }
+
+        func background(dark: Bool) -> NSColor {
+            let components: (CGFloat, CGFloat, CGFloat)
+            switch self {
+            case .github: components = dark ? (90, 94, 102) : (58, 61, 66)
+            case .releaseNotes: components = (10, 132, 255)
+            case .feedback: components = (249, 123, 28)
+            case .ccSwitch: components = (53, 173, 179)
+            }
+            return NSColor(srgbRed: components.0 / 255, green: components.1 / 255, blue: components.2 / 255, alpha: 1)
+        }
+    }
+
+    private let icon: Icon
+    private let face = CALayer()
+    private let sheen = CAGradientLayer()
+    private let topHighlight = CALayer()
+    private var optionsObserver: NSObjectProtocol?
+
+    init(_ icon: Icon) {
+        self.icon = icon
+        super.init(frame: .zero)
+        wantsLayer = true
+        clipsToBounds = false
+        setAccessibilityElement(false)
+        widthAnchor.constraint(equalToConstant: 26).isActive = true
+        heightAnchor.constraint(equalToConstant: 26).isActive = true
+        layer?.cornerRadius = 7
+        layer?.cornerCurve = .continuous
+        face.cornerRadius = 7
+        face.cornerCurve = .continuous
+        face.masksToBounds = true
+        sheen.colors = [NSColor.white.withAlphaComponent(0.22).cgColor, NSColor.white.withAlphaComponent(0).cgColor]
+        sheen.locations = [0, 0.6]
+        topHighlight.backgroundColor = NSColor.white.withAlphaComponent(0.35).cgColor
+        face.addSublayer(sheen)
+        face.addSublayer(topHighlight)
+        layer?.addSublayer(face)
+
+        let artwork = NSImageView()
+        artwork.image = icon.image
+        artwork.image?.isTemplate = true
+        artwork.contentTintColor = .white
+        artwork.imageScaling = .scaleProportionallyUpOrDown
+        artwork.setAccessibilityElement(false)
+        artwork.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(artwork)
+        NSLayoutConstraint.activate([
+            artwork.widthAnchor.constraint(equalToConstant: 15),
+            artwork.heightAnchor.constraint(equalToConstant: 15),
+            artwork.centerXAnchor.constraint(equalTo: centerXAnchor),
+            artwork.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        optionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.updateAppearance() }
+        updateAppearance()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    deinit {
+        if let optionsObserver { NSWorkspace.shared.notificationCenter.removeObserver(optionsObserver) }
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        face.frame = bounds
+        sheen.frame = face.bounds
+        let topIsMinY = face.isGeometryFlipped
+        sheen.startPoint = CGPoint(x: 0.5, y: topIsMinY ? 0 : 1)
+        sheen.endPoint = CGPoint(x: 0.5, y: topIsMinY ? 1 : 0)
+        topHighlight.frame = CGRect(x: 0, y: topIsMinY ? 0 : bounds.height - 0.5, width: bounds.width, height: 0.5)
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 7, cornerHeight: 7, transform: nil)
+        CATransaction.commit()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateAppearance()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let increasedContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let scale = window?.backingScaleFactor ?? 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            face.backgroundColor = icon.background(dark: dark).cgColor
+            face.borderColor = NSColor.separatorColor.cgColor
+        }
+        face.borderWidth = increasedContrast ? 1 : 0
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = increasedContrast ? 0 : 0.18
+        layer?.shadowOffset = CGSize(width: 0, height: -0.5)
+        layer?.shadowRadius = 1
+        face.contentsScale = scale
+        sheen.contentsScale = scale
+        topHighlight.contentsScale = scale
+        CATransaction.commit()
+    }
+}
+
 final class DashboardAboutActionButton: NSButton {
     var onActivate: () -> Void
     var copyConfirmation = false
     var highlightsRow = false { didSet { wantsLayer = highlightsRow } }
     var capsuleStyle = false
     var onHover: ((Bool) -> Void)?
-    var linkColor: NSColor = .secondaryLabelColor { didSet { updateLinkAppearance() } }
+    private var linkFont: NSFont?
+    private var mutedLink = false
     private var linkTitle: String?
     private var tracking: NSTrackingArea?
     private var hovered = false
@@ -558,11 +686,15 @@ final class DashboardAboutActionButton: NSButton {
     required init?(coder: NSCoder) { nil }
 
     static func link(
-        _ title: String, accessibilityTitle: String? = nil, help: String? = nil, arrow: Bool = false,
+        _ title: String, font: NSFont, muted: Bool = false,
+        accessibilityTitle: String? = nil, help: String? = nil, arrow: Bool = false,
         action: @escaping () -> Void
     ) -> DashboardAboutActionButton {
         let button = DashboardAboutActionButton(title: title, action: action)
         button.linkTitle = title + (arrow ? " ↗" : "")
+        button.linkFont = font
+        button.mutedLink = muted
+        button.font = font
         button.isBordered = false
         button.bezelStyle = .regularSquare
         button.setAccessibilityRole(.link)
@@ -635,7 +767,7 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     private func updateLinkAppearance() {
-        guard let linkTitle else { return }
+        guard let linkTitle, let linkFont else { return }
         if highlightsRow {
             guard let row = superview, let card = row.superview as? SettingsSectionCardView else { return }
             let rows = card.arrangedSubviews.filter { $0 is SettingsRowView && !$0.isHidden }
@@ -655,8 +787,10 @@ final class DashboardAboutActionButton: NSButton {
             }
         } else {
             attributedTitle = NSAttributedString(string: linkTitle, attributes: [
-                .font: font ?? NSFont.systemFont(ofSize: 13),
-                .foregroundColor: hovered ? NSColor.controlAccentColor : linkColor,
+                .font: linkFont,
+                .foregroundColor: hovered
+                    ? (mutedLink ? NSColor.secondaryLabelColor : .labelColor)
+                    : (mutedLink ? NSColor.tertiaryLabelColor : .secondaryLabelColor),
                 .underlineStyle: hovered ? NSUnderlineStyle.single.rawValue : 0
             ])
         }
@@ -666,7 +800,17 @@ final class DashboardAboutActionButton: NSButton {
 
     override var intrinsicContentSize: NSSize {
         let size = super.intrinsicContentSize
-        return capsuleStyle ? NSSize(width: size.width + 20, height: size.height) : size
+        if capsuleStyle { return NSSize(width: size.width + 20, height: size.height) }
+        if mutedLink { return NSSize(width: ceil(attributedTitle.size().width), height: size.height) }
+        return size
+    }
+
+    override var alignmentRectInsets: NSEdgeInsets {
+        guard mutedLink else { return super.alignmentRectInsets }
+        var insets = super.alignmentRectInsets
+        insets.left = 0
+        insets.right = 0
+        return insets
     }
 
     override var focusRingMaskBounds: NSRect { highlightsRow ? bounds.insetBy(dx: 2, dy: 2) : bounds }

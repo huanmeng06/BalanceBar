@@ -11084,6 +11084,71 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(openedURLs, links.map(\.1))
     }
 
+    func testAboutFooterHoverKeepsFontAndSpacing() throws {
+        let page = makeAbout()
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 850)
+        page.layoutSubtreeIfNeeded()
+        let license = try XCTUnwrap(descendant(withIdentifier: "about.license", in: page) as? NSButton)
+        let footer = try XCTUnwrap(license.superview as? NSStackView)
+        let views = footer.arrangedSubviews
+        XCTAssertEqual(views.count, 5)
+        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        let frames = views.map(\.frame)
+        for (left, right) in zip(frames, frames.dropFirst()) {
+            XCTAssertEqual(right.minX - left.maxX, 6, accuracy: 0.5)
+        }
+        for view in views {
+            if let label = view as? NSTextField {
+                XCTAssertEqual(label.font?.pointSize, 11.5)
+                XCTAssertEqual(label.textColor, .tertiaryLabelColor)
+            } else {
+                let button = try XCTUnwrap(view as? NSButton)
+                let normal = button.attributedTitle
+                let size = button.intrinsicContentSize
+                XCTAssertEqual((normal.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 11.5)
+                XCTAssertEqual(normal.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .tertiaryLabelColor)
+                button.mouseEntered(with: enter)
+                page.layoutSubtreeIfNeeded()
+                let hover = button.attributedTitle
+                XCTAssertEqual(normal.string, hover.string)
+                XCTAssertEqual(normal.attribute(.font, at: 0, effectiveRange: nil) as? NSFont,
+                               hover.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+                XCTAssertEqual(hover.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .secondaryLabelColor)
+                XCTAssertEqual(hover.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int, NSUnderlineStyle.single.rawValue)
+                XCTAssertEqual(button.intrinsicContentSize, size)
+                XCTAssertEqual(views.map(\.frame), frames)
+                button.mouseExited(with: enter)
+            }
+        }
+    }
+
+    func testAboutLinkIconsUseSpecifiedGeometryAndColors() throws {
+        let page = makeAbout()
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 850)
+        let rows = [("github", [58, 61, 66]), ("releases", [10, 132, 255]),
+                    ("feedback", [249, 123, 28]), ("ccSwitch", [53, 173, 179])]
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            page.appearance = try XCTUnwrap(NSAppearance(named: appearance))
+            page.layoutSubtreeIfNeeded()
+            for (identifier, light) in rows {
+                let row = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Row", in: page))
+                let icon = try XCTUnwrap(row.subviews.compactMap { $0 as? DashboardAboutLinkIconView }.first)
+                let face = try XCTUnwrap(icon.layer?.sublayers?.first)
+                XCTAssertEqual(icon.bounds.size, NSSize(width: 26, height: 26))
+                XCTAssertEqual(face.cornerRadius, 7)
+                XCTAssertEqual(face.cornerCurve, .continuous)
+                let color = try XCTUnwrap(face.backgroundColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(.sRGB))
+                let rgb = identifier == "github" && appearance == .darkAqua ? [90, 94, 102] : light
+                for (actual, expected) in zip([color.redComponent, color.greenComponent, color.blueComponent], rgb) {
+                    XCTAssertEqual(actual, CGFloat(expected) / 255, accuracy: 0.001)
+                }
+            }
+        }
+    }
+
     func testAboutLinkHoverFillsRowAndUsesCardCorners() throws {
         let page = makeAbout()
         page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
