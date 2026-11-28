@@ -11212,6 +11212,13 @@ final class DashboardPreferencePagesTests: XCTestCase {
         links[2].activate()
         XCTAssertFalse(links[2].hovered)
         XCTAssertNil(links[2].layer?.backgroundColor)
+
+        for notification in [NSWindow.didMoveNotification, NSWindow.willStartLiveResizeNotification, NSWindow.didResizeNotification] {
+            links[2].mouseEntered(with: enter)
+            XCTAssertNotNil(links[2].layer?.backgroundColor)
+            NotificationCenter.default.post(name: notification, object: window)
+            XCTAssertTrue(links.allSatisfy { !$0.hovered && $0.layer?.backgroundColor == nil }, notification.rawValue)
+        }
     }
 
     func testAboutLinkHoverFillsRowAndUsesCardCorners() throws {

@@ -815,6 +815,14 @@ final class DashboardAboutActionButton: NSButton {
                 [weak self] _ in self?.setHovered(false)
             })
         }
+        if highlightsRow {
+            // Window drags can consume mouse-exit events while the row remains visible.
+            for name in [NSWindow.didMoveNotification, NSWindow.willStartLiveResizeNotification, NSWindow.didResizeNotification] {
+                hoverObservers.append(center.addObserver(forName: name, object: window, queue: .main) {
+                    [weak self] _ in self?.setHovered(false)
+                })
+            }
+        }
         if let clip = enclosingScrollView?.contentView {
             clip.postsBoundsChangedNotifications = true
             hoverObservers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) {
@@ -833,6 +841,7 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     private func setHovered(_ value: Bool) {
+        let value = value && (!highlightsRow || (window?.inLiveResize != true && NSEvent.pressedMouseButtons == 0))
         if value, highlightsRow, let card = superview?.superview as? SettingsSectionCardView {
             for row in card.arrangedSubviews {
                 for case let button as DashboardAboutActionButton in row.subviews where button !== self && button.highlightsRow {
