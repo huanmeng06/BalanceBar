@@ -1133,6 +1133,33 @@ final class DashboardNativeUIBaselineTests: XCTestCase {
         )
     }
 
+    func testAboutContentDoesNotLimitWindowResizing() throws {
+        let app = AppDelegate(repository: CCSwitchRepository(
+            databaseURL: URL(fileURLWithPath: "/nonexistent/issue-743-resize.db")
+        ))
+        let composition = app.dashboardCompositionForTesting
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
+        let content = try XCTUnwrap(window.contentView)
+        let page = composition.currentHostedPageContentForTesting()
+        let stack = try XCTUnwrap(page.subviews.first { $0.identifier == DashboardPageSearch.aboutContentIdentifier })
+        let dragWidth = content.widthAnchor.constraint(equalToConstant: 1600)
+        dragWidth.priority = .dragThatCanResizeWindow
+        dragWidth.isActive = true
+        window.layoutIfNeeded()
+        XCTAssertEqual(content.bounds.width, 1600, accuracy: 1)
+        XCTAssertEqual(stack.bounds.width, 560, accuracy: 1)
+        XCTAssertEqual(stack.frame.midX, page.bounds.midX, accuracy: 1)
+
+        dragWidth.isActive = false
+        window.setContentSize(NSSize(width: 700, height: 540))
+        window.layoutIfNeeded()
+        XCTAssertEqual(content.bounds.width, 700, accuracy: 1)
+        XCTAssertGreaterThan(stack.bounds.width, 0)
+        XCTAssertLessThanOrEqual(stack.bounds.width, page.bounds.width + 1)
+        XCTAssertEqual(stack.frame.midX, page.bounds.midX, accuracy: 1)
+    }
+
     func testRepresentativePagesKeepCurrentScrollHostsAndAboutFocusContract() throws {
         let appDelegate = AppDelegate(
             repository: CCSwitchRepository(

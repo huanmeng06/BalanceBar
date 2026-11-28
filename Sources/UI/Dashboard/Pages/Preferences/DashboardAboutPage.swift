@@ -109,7 +109,7 @@ final class DashboardAboutPage {
             return values.compactMap { $0 }.joined(separator: " · ")
         }
 
-        var clipboardText: String {
+        static let environmentDescription: String = {
             let os = ProcessInfo.processInfo.operatingSystemVersion
             var build = [CChar](repeating: 0, count: 64)
             var size = build.count
@@ -120,21 +120,32 @@ final class DashboardAboutPage {
             var architectureSize = MemoryLayout.size(ofValue: arm64)
             sysctlbyname("hw.optional.arm64", &arm64, &architectureSize, nil, 0)
             let version = "\(os.majorVersion).\(os.minorVersion)"
-            return clipboardText(
+            return environmentDescription(
                 osVersion: os.patchVersion == 0 ? version : "\(version).\(os.patchVersion)",
-                osBuild: osBuild, architecture: arm64 == 1 ? "Apple Silicon" : "Intel",
-                language: AppLanguage.resolved.resourceLocalization
+                osBuild: osBuild, architecture: arm64 == 1 ? "Apple Silicon" : "Intel"
             )
+        }()
+
+        var clipboardText: String {
+            clipboardText(environment: Self.environmentDescription, language: AppLanguage.resolved.resourceLocalization)
         }
 
         func clipboardText(osVersion: String, osBuild: String?, architecture: String, language: String) -> String {
-            let channelName = (isDevBuild ? Channel.dev : channel).map { " (\($0.rawValue))" } ?? ""
+            clipboardText(environment: Self.environmentDescription(osVersion: osVersion, osBuild: osBuild, architecture: architecture), language: language)
+        }
+
+        private static func environmentDescription(osVersion: String, osBuild: String?, architecture: String) -> String {
             let osBuildLabel = osBuild.map { " (\($0))" } ?? ""
+            return "macOS \(osVersion)\(osBuildLabel) · \(architecture)"
+        }
+
+        private func clipboardText(environment: String, language: String) -> String {
+            let channelName = (isDevBuild ? Channel.dev : channel).map { " (\($0.rawValue))" } ?? ""
             let build = buildDescription.isEmpty ? "local" : (isDevBuild ? "Dev " : "") + buildDescription
             return """
             BalanceBar \(number)\(channelName)
             Build: \(build)
-            macOS \(osVersion)\(osBuildLabel) · \(architecture)
+            \(environment)
             Language: \(language)
             """
         }
@@ -181,8 +192,11 @@ final class DashboardAboutPage {
         versionLabel.textColor = .secondaryLabelColor
         let versionRow = SettingsRowView(
             title: tr(.keyDashboardAboutPageVersion),
+            detail: BuildVersion.environmentDescription,
             accessoryView: adaptiveControls([versionLabel, copy], stacksBesideLabel: true)
         )
+        versionRow.detailLabel.identifier = .init("about.environment")
+        versionRow.detailLabel.isSelectable = true
 
         var versionRows = [makeUpdateRow(relay: relay), versionRow]
         if version.isDevBuild || version.releaseRunID != nil {
@@ -218,7 +232,7 @@ final class DashboardAboutPage {
         root.clipsToBounds = false
         root.addSubview(stack)
         let fillWidth = stack.widthAnchor.constraint(equalTo: root.widthAnchor)
-        fillWidth.priority = .defaultHigh
+        fillWidth.priority = NSLayoutConstraint.Priority(490)
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: root.safeAreaLayoutGuide.centerXAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor),
@@ -288,7 +302,12 @@ final class DashboardAboutPage {
         let icon = DashboardAboutIconView()
         let name = NSTextField(labelWithString: "BalanceBar")
         name.font = .systemFont(ofSize: 30, weight: .bold)
-        name.setAccessibilityHelp(tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
+        let detail = NSTextField(wrappingLabelWithString: tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
+        detail.identifier = .init("about.description")
+        detail.font = .systemFont(ofSize: 13)
+        detail.textColor = .secondaryLabelColor
+        detail.alignment = .center
+        detail.preferredMaxLayoutWidth = 300
         let capsules = NSStackView(views: [DashboardAboutCapsule(title: version.number)])
         capsules.spacing = 6
         if let title = version.channelTitle {
@@ -302,12 +321,14 @@ final class DashboardAboutPage {
             }
             capsules.addArrangedSubview(capsule)
         }
-        let header = NSStackView(views: [icon, name, capsules])
+        let header = NSStackView(views: [icon, name, detail, capsules])
         header.orientation = .vertical
         header.alignment = .centerX
         header.clipsToBounds = false
         header.setCustomSpacing(-6, after: icon)
-        header.setCustomSpacing(10, after: name)
+        header.setCustomSpacing(4, after: name)
+        header.setCustomSpacing(10, after: detail)
+        detail.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
         let halo = DashboardAboutHaloView()
         halo.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(halo, positioned: .below, relativeTo: icon)
@@ -376,14 +397,16 @@ final class DashboardAboutPage {
         }
         button.identifier = .init("about.\(identifier)Link")
         button.highlightsRow = true
-        button.layer?.cornerRadius = 6
+        button.onHover = { [weak chevron] hovered in
+            chevron?.contentTintColor = hovered ? .secondaryLabelColor : .tertiaryLabelColor
+        }
         button.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(button)
         NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 2),
-            button.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -2),
-            button.topAnchor.constraint(equalTo: row.topAnchor, constant: 1),
-            button.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -1)
+            button.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            button.topAnchor.constraint(equalTo: row.topAnchor),
+            button.bottomAnchor.constraint(equalTo: row.bottomAnchor)
         ])
         return row
     }
@@ -512,11 +535,13 @@ final class DashboardAboutActionButton: NSButton {
     var onActivate: () -> Void
     var copyConfirmation = false
     var highlightsRow = false { didSet { wantsLayer = highlightsRow } }
+    var capsuleStyle = false
     var onHover: ((Bool) -> Void)?
     var linkColor: NSColor = .secondaryLabelColor { didSet { updateLinkAppearance() } }
     private var linkTitle: String?
     private var tracking: NSTrackingArea?
     private var hovered = false
+    private var pressed = false
     private var confirmationWork: DispatchWorkItem?
     private var originalTitle: String?
 
@@ -581,6 +606,17 @@ final class DashboardAboutActionButton: NSButton {
     override func mouseEntered(with event: NSEvent) { setHovered(true) }
     override func mouseExited(with event: NSEvent) { setHovered(false) }
 
+    override func mouseDown(with event: NSEvent) {
+        guard highlightsRow else { return super.mouseDown(with: event) }
+        pressed = true
+        updateLinkAppearance()
+        defer {
+            pressed = false
+            updateLinkAppearance()
+        }
+        super.mouseDown(with: event)
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         setHovered(false)
@@ -601,8 +637,21 @@ final class DashboardAboutActionButton: NSButton {
     private func updateLinkAppearance() {
         guard let linkTitle else { return }
         if highlightsRow {
+            guard let row = superview, let card = row.superview as? SettingsSectionCardView else { return }
+            let rows = card.arrangedSubviews.filter { $0 is SettingsRowView && !$0.isHidden }
+            let first = row === rows.first
+            let last = row === rows.last
+            let flipped = layer?.isGeometryFlipped == true
+            var corners: CACornerMask = []
+            if flipped ? first : last { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+            if flipped ? last : first { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
+            layer?.cornerRadius = corners.isEmpty ? 0 : SettingsSectionView.cornerRadius
+            layer?.maskedCorners = corners
+            layer?.cornerCurve = card.layer?.cornerCurve ?? .circular
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let opacity: CGFloat = pressed ? (dark ? 0.12 : 0.10) : (dark ? 0.07 : 0.05)
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                layer?.backgroundColor = hovered ? NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor : nil
+                layer?.backgroundColor = hovered || pressed ? NSColor.labelColor.withAlphaComponent(opacity).cgColor : nil
             }
         } else {
             attributedTitle = NSAttributedString(string: linkTitle, attributes: [
@@ -615,10 +664,17 @@ final class DashboardAboutActionButton: NSButton {
 
     override var acceptsFirstResponder: Bool { isEnabled }
 
+    override var intrinsicContentSize: NSSize {
+        let size = super.intrinsicContentSize
+        return capsuleStyle ? NSSize(width: size.width + 20, height: size.height) : size
+    }
+
     override var focusRingMaskBounds: NSRect { highlightsRow ? bounds.insetBy(dx: 2, dy: 2) : bounds }
 
     override func drawFocusRingMask() {
-        if highlightsRow {
+        if capsuleStyle {
+            NSBezierPath(roundedRect: bounds, xRadius: 11, yRadius: 11).fill()
+        } else if highlightsRow {
             NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 5, yRadius: 5).fill()
         } else {
             super.drawFocusRingMask()
@@ -651,6 +707,7 @@ private final class DashboardAboutCapsule: NSView {
         let value: NSView
         if destination != nil {
             button.isBordered = false
+            button.capsuleStyle = true
             button.setAccessibilityRole(.link)
             button.setAccessibilityLabel(title)
             button.onHover = { [weak self] hovering in self?.applyColors(hovering: hovering) }
@@ -663,12 +720,18 @@ private final class DashboardAboutCapsule: NSView {
         }
         value.translatesAutoresizingMaskIntoConstraints = false
         addSubview(value)
+        let padding: CGFloat = destination == nil ? 10 : 0
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 22),
-            value.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            value.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            value.centerYAnchor.constraint(equalTo: centerYAnchor)
+            value.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padding),
+            value.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padding)
         ])
+        if destination != nil {
+            value.topAnchor.constraint(equalTo: topAnchor).isActive = true
+            value.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
+        } else {
+            value.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
+        }
         optionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.applyColors() }

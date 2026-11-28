@@ -10358,8 +10358,25 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 XCTAssertEqual(capsuleLink != nil, pr != nil)
                 if let pr, let capsuleLink {
                     XCTAssertEqual(capsuleLink.accessibilityRole(), .link)
-                    capsuleLink.activate()
+                    let capsule = try XCTUnwrap(capsule)
+                    page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
+                    page.layoutSubtreeIfNeeded()
+                    XCTAssertEqual(capsuleLink.frame, capsule.bounds)
+                    for point in [
+                        NSPoint(x: 2, y: 2), NSPoint(x: capsule.bounds.maxX - 2, y: 2),
+                        NSPoint(x: 2, y: capsule.bounds.maxY - 2),
+                        NSPoint(x: capsule.bounds.maxX - 2, y: capsule.bounds.maxY - 2),
+                        NSPoint(x: capsule.bounds.midX, y: 1),
+                        NSPoint(x: capsule.bounds.midX, y: capsule.bounds.maxY - 1)
+                    ] {
+                        let button = try XCTUnwrap(capsule.hitTest(capsule.convert(point, to: capsule.superview)) as? NSButton)
+                        XCTAssertTrue(button === capsuleLink)
+                        button.performClick(nil)
+                    }
+                    XCTAssertEqual(opened.count, 6)
                     XCTAssertEqual(opened.removeLast(), DashboardAboutPage.githubRepositoryURL.appendingPathComponent("pull/\(pr)"))
+                    XCTAssertTrue(opened.allSatisfy { $0 == DashboardAboutPage.githubRepositoryURL.appendingPathComponent("pull/\(pr)") })
+                    opened.removeAll()
                 }
                 let link = descendant(withIdentifier: "about.githubActionsRun", in: page) as? DashboardAboutActionButton
                 XCTAssertEqual(link?.title, build.map { $0 + " ↗" })
@@ -10409,6 +10426,11 @@ final class DashboardPreferencePagesTests: XCTestCase {
             let originalTitle = copy.title
             copy.activate()
             XCTAssertEqual(clipboard, [version.clipboardText])
+            let environment = try XCTUnwrap(descendant(withIdentifier: "about.environment", in: page) as? NSTextField)
+            XCTAssertTrue(environment.isSelectable)
+            XCTAssertEqual(clipboard.first?.split(separator: "\n").dropFirst(2).first.map(String.init), environment.stringValue)
+            let description = try XCTUnwrap(descendant(withIdentifier: "about.description", in: page) as? NSTextField)
+            XCTAssertEqual(description.stringValue, tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
             XCTAssertEqual(copy.title, tr(.keyDashboardAboutPageCopied) + " ✓")
             let restored = expectation(description: "copy confirmation expires")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
@@ -11042,6 +11064,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
     func testAboutLinkRowsAreAccessibleAndOpenTheirDestinations() throws {
         var openedURLs: [URL] = []
         let page = makeAbout(openURL: { openedURLs.append($0); return true })
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
+        page.layoutSubtreeIfNeeded()
         let links = [
             ("github", DashboardAboutPage.githubRepositoryURL),
             ("feedback", DashboardAboutPage.githubRepositoryURL.appendingPathComponent("issues/new/choose")),
@@ -11058,6 +11082,36 @@ final class DashboardPreferencePagesTests: XCTestCase {
             link.activate()
         }
         XCTAssertEqual(openedURLs, links.map(\.1))
+    }
+
+    func testAboutLinkHoverFillsRowAndUsesCardCorners() throws {
+        let page = makeAbout()
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
+        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        let identifiers = ["github", "releases", "feedback", "ccSwitch"]
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            page.appearance = try XCTUnwrap(NSAppearance(named: appearance))
+            page.layoutSubtreeIfNeeded()
+            for (index, identifier) in identifiers.enumerated() {
+                let row = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Row", in: page) as? SettingsRowView)
+                let button = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Link", in: row) as? NSButton)
+                let arrow = try XCTUnwrap(row.accessoryView as? NSImageView)
+                XCTAssertEqual(button.frame, row.bounds)
+                button.mouseEntered(with: enter)
+                let layer = try XCTUnwrap(button.layer)
+                XCTAssertEqual(try XCTUnwrap(layer.backgroundColor).alpha, appearance == .darkAqua ? 0.07 : 0.05, accuracy: 0.001)
+                let isEnd = index == 0 || index == identifiers.count - 1
+                XCTAssertEqual(layer.cornerRadius, isEnd ? SettingsSectionView.cornerRadius : 0)
+                XCTAssertEqual(layer.maskedCorners.rawValue.nonzeroBitCount, isEnd ? 2 : 0)
+                XCTAssertEqual(arrow.contentTintColor, .secondaryLabelColor)
+                button.mouseExited(with: enter)
+                XCTAssertNil(layer.backgroundColor)
+                XCTAssertEqual(arrow.contentTintColor, .tertiaryLabelColor)
+            }
+        }
     }
 
     private func descendant(withIdentifier identifier: String, in view: NSView) -> NSView? {
