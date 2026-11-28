@@ -81,15 +81,25 @@ final class DashboardLogCellView: NSTableCellView {
     private let message = NSTextField(labelWithString: "")
     private let dot = NSView()
     private let chevron = NSImageView()
+    /// Fixed 14pt slot the chevron rotates inside; layout moves the slot, never the rotated image.
+    private let chevronSlot = DashboardLogFlippedView()
     private var panel: NSView?
     private var entry: DashboardLogEntry?
     private var filter = DashboardLogFilter()
     private var chevronExpanded = false
+    private var style: NSView.BackgroundStyle = .normal
 
     override var isFlipped: Bool { true }
 
+    /// Kept local on purpose: NSTableCellView would forward the emphasized style to every
+    /// descendant control, which turns the detail panel's text white on its light fill.
+    /// Header colors are applied explicitly in `updateColors()`.
     override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { updateColors() }
+        get { style }
+        set {
+            style = newValue
+            updateColors()
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -100,7 +110,7 @@ final class DashboardLogCellView: NSTableCellView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         addSubview(header)
-        for view in [time, level, category, message, dot, chevron] as [NSView] {
+        for view in [time, level, category, message, dot, chevronSlot] as [NSView] {
             header.addSubview(view)
         }
         for label in [time, level, category, message] {
@@ -116,7 +126,8 @@ final class DashboardLogCellView: NSTableCellView {
         chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
         chevron.imageScaling = .scaleNone
-        chevron.wantsLayer = true
+        chevron.frame = NSRect(x: 0, y: 0, width: 14, height: 14)
+        chevronSlot.addSubview(chevron)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -135,24 +146,24 @@ final class DashboardLogCellView: NSTableCellView {
         level.frame = NSRect(x: levelX + 10, y: 3, width: 46, height: 14)
         category.frame = NSRect(x: layout.categoryX, y: 3, width: 120, height: 14)
         message.frame = NSRect(x: layout.messageX, y: 3, width: layout.messageWidth, height: 14)
-        chevron.frame = NSRect(x: layout.chevronX, y: 3, width: 14, height: 14)
+        chevronSlot.frame = NSRect(x: layout.chevronX, y: 3, width: 14, height: 14)
         time.stringValue = timestamp
         level.stringValue = entry.level?.rawValue ?? ""
         dot.isHidden = entry.level == nil
-        chevron.isHidden = !expandable
+        chevronSlot.isHidden = !expandable
         if expanded != chevronExpanded {
             chevronExpanded = expanded
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            let rotation = expanded ? -CGFloat.pi / 2 : 0
-            chevron.layer?.setValue(rotation, forKeyPath: "transform.rotation.z")
-            CATransaction.commit()
+            // frameCenterRotation turns around the image's own center; in the flipped slot
+            // +90° is clockwise, so chevron.right points down when expanded.
+            let rotation: CGFloat = expanded ? 90 : 0
             if animate {
-                let animation = CABasicAnimation(keyPath: "transform.rotation.z")
-                animation.fromValue = expanded ? 0 : -CGFloat.pi / 2
-                animation.toValue = rotation
-                animation.duration = 0.15
-                chevron.layer?.add(animation, forKey: "disclosure")
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.15
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    chevron.animator().frameCenterRotation = rotation
+                }
+            } else {
+                chevron.frameCenterRotation = rotation
             }
         }
         updateColors()
@@ -206,6 +217,11 @@ final class DashboardLogCellView: NSTableCellView {
         }
         return result
     }
+}
+
+private final class DashboardLogFlippedView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private final class DashboardLogRowHeader: NSView {

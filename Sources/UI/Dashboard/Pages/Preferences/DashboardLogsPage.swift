@@ -68,18 +68,25 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let bar = NSStackView(views: [levelPicker, search, NSView(), count])
         bar.orientation = .horizontal
         bar.spacing = 8
-        bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+        bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 10)
+        bar.alignment = .centerY
+        // controlSize alone keeps the regular font, which props the controls back up to
+        // regular height; small controls need the small system font too.
+        let smallFont = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small))
         levelPicker.controlSize = .small
+        levelPicker.font = smallFont
         levelPicker.isEnabled = false
         levelPicker.target = self
         levelPicker.action = #selector(applyFilter)
         search.controlSize = .small
+        search.font = smallFont
         search.isEnabled = false
         search.sendsSearchStringImmediately = false
         search.delegate = self
         search.onClear = { [weak self] in self?.clearSearch() }
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         count.textColor = .secondaryLabelColor
+        count.alignment = .right
         count.isHidden = true
         count.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         let preferredSearchWidth = search.widthAnchor.constraint(equalToConstant: 220)
@@ -442,6 +449,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
         guard !changed.isEmpty else { return }
         let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Pin the clip origin while rows change height so the list never jumps on its own.
+        let origin = scroll.contentView.bounds.origin
         NSAnimationContext.runAnimationGroup { context in
             context.duration = animate ? 0.15 : 0
             table.noteHeightOfRows(withIndexesChanged: changed)
@@ -451,9 +460,40 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
                 }
             }
         }
-        if let row = changed.last, let entry = entry(at: row), expandedIDs.contains(entry.id),
-           table.rect(ofRow: row).maxY > scroll.contentView.bounds.maxY {
-            scrollTo(y: table.rect(ofRow: row).maxY - scroll.contentView.bounds.height)
+        scroll.contentView.setBoundsOrigin(origin)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        if let row = changed.last, let entry = entry(at: row), expandedIDs.contains(entry.id) {
+            revealExpanded(row: row, animate: animate)
+        }
+    }
+
+    /// Scrolls just enough to show an expanded panel, but never pushes its header out of the
+    /// top: a panel taller than the viewport stays anchored at its header row.
+    private func revealExpanded(row: Int, animate: Bool) {
+        let clip = scroll.contentView
+        let rect = table.rect(ofRow: row)
+        let visible = clip.bounds
+        let target: CGFloat
+        if rect.height >= visible.height || rect.minY < visible.minY {
+            target = rect.minY
+        } else if rect.maxY > visible.maxY {
+            target = rect.maxY - visible.height
+        } else {
+            return
+        }
+        let y = min(max(0, target), max(0, table.bounds.height - visible.height))
+        guard abs(y - visible.minY) > 0.5 else { return }
+        guard animate else {
+            scrollTo(y: y)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            clip.animator().setBoundsOrigin(NSPoint(x: 0, y: y))
+        } completionHandler: { [weak self] in
+            guard let self else { return }
+            self.scroll.reflectScrolledClipView(self.scroll.contentView)
         }
     }
 
