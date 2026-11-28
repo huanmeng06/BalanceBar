@@ -348,12 +348,6 @@ final class DashboardScrollablePageViewControllerTests: XCTestCase {
         window.setContentSize(NSSize(width: 800, height: 540))
         window.layoutIfNeeded()
         aboutPage.settleInitialLayout()
-        let aboutContent = try XCTUnwrap(aboutPage.hostedContent.subviews.first as? NSStackView)
-        XCTAssertLessThanOrEqual(aboutContent.bounds.width, 560)
-        XCTAssertEqual(
-            aboutContent.convert(NSPoint(x: aboutContent.bounds.midX, y: 0), to: aboutPage.hostedContent).x,
-            aboutPage.hostedContent.bounds.midX, accuracy: 1
-        )
         XCTAssertGreaterThan(aboutPage.pageScrollView.documentView?.bounds.height ?? 0, aboutPage.pageScrollView.contentView.bounds.height)
 
         composition.showSection(.menuBar)

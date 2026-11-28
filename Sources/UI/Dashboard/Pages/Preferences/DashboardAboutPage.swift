@@ -187,7 +187,6 @@ final class DashboardAboutPage {
         ).isActive = true
         let versionLabel = NSTextField(labelWithString: version.displayValue)
         versionLabel.identifier = .init("about.version")
-        versionLabel.isSelectable = true
         versionLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         versionLabel.textColor = .secondaryLabelColor
         let versionRow = SettingsRowView(
@@ -196,7 +195,6 @@ final class DashboardAboutPage {
             accessoryView: adaptiveControls([versionLabel, copy], stacksBesideLabel: true)
         )
         versionRow.detailLabel.identifier = .init("about.environment")
-        versionRow.detailLabel.isSelectable = true
 
         var versionRows = [makeUpdateRow(relay: relay), versionRow]
         if version.isDevBuild || version.releaseRunID != nil {
@@ -230,21 +228,8 @@ final class DashboardAboutPage {
         stack.identifier = DashboardPageSearch.aboutContentIdentifier
         versions.cardView.followsIncreasedContrast = true
         links.cardView.followsIncreasedContrast = true
-        let root = NSView()
-        root.clipsToBounds = false
-        root.addSubview(stack)
-        let fillWidth = stack.widthAnchor.constraint(equalTo: root.widthAnchor)
-        fillWidth.priority = NSLayoutConstraint.Priority(490)
-        NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: root.safeAreaLayoutGuide.centerXAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
-            fillWidth,
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor)
-        ])
         refresh(updateState: updateState)
-        return root
+        return stack
     }
 
     func refresh(updateState: UpdateCheckState) {
@@ -304,16 +289,12 @@ final class DashboardAboutPage {
         let icon = DashboardAboutIconView()
         let name = NSTextField(labelWithString: "BalanceBar")
         name.font = .systemFont(ofSize: 30, weight: .bold)
-        let detail = NSTextField(wrappingLabelWithString: tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
+        let detail = DashboardAboutDescription(tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
         detail.identifier = .init("about.description")
-        detail.font = .systemFont(ofSize: 13)
-        detail.textColor = .secondaryLabelColor
-        detail.alignment = .center
-        detail.preferredMaxLayoutWidth = 300
         let capsules = NSStackView(views: [DashboardAboutCapsule(title: version.number)])
         capsules.spacing = 6
         if let title = version.channelTitle {
-            let color: NSColor? = version.isDevBuild ? .systemOrange : version.channel == .beta ? .controlAccentColor : nil
+            let color: NSColor? = version.isDevBuild ? .systemOrange : version.channel == .beta ? .systemBlue : nil
             let capsule = DashboardAboutCapsule(title: title, color: color, destination: version.devPullRequest, openURL: openURL)
             capsule.identifier = .init("about.channel")
             if let number = version.pullRequestNumber {
@@ -327,10 +308,11 @@ final class DashboardAboutPage {
         header.orientation = .vertical
         header.alignment = .centerX
         header.clipsToBounds = false
+        header.edgeInsets = NSEdgeInsets(top: 22, left: 0, bottom: 0, right: 0)
         header.setCustomSpacing(-6, after: icon)
         header.setCustomSpacing(4, after: name)
         header.setCustomSpacing(10, after: detail)
-        detail.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
+        detail.widthAnchor.constraint(equalTo: header.widthAnchor).isActive = true
         let halo = DashboardAboutHaloView()
         halo.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(halo, positioned: .below, relativeTo: icon)
@@ -523,6 +505,49 @@ final class DashboardAboutPage {
     }
 }
 
+private final class DashboardAboutDescription: NSTextField {
+    private let descriptionText: String
+
+    init(_ text: String) {
+        descriptionText = text
+        super.init(frame: .zero)
+        stringValue = text
+        isEditable = false
+        isSelectable = false
+        isBordered = false
+        drawsBackground = false
+        font = .systemFont(ofSize: 13)
+        textColor = .secondaryLabelColor
+        alignment = .center
+        maximumNumberOfLines = 0
+        lineBreakMode = .byWordWrapping
+        cell?.wraps = true
+        setAccessibilityLabel(text)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: super.intrinsicContentSize.height)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard newSize.width > 0, newSize.width != preferredMaxLayoutWidth, let font else { return }
+        preferredMaxLayoutWidth = newSize.width
+        let width = NSAttributedString(string: descriptionText, attributes: [.font: font]).size().width
+        if width > newSize.width,
+           let comma = descriptionText.firstIndex(where: { $0 == "，" || $0 == "," }) {
+            let split = descriptionText.index(after: comma)
+            stringValue = String(descriptionText[..<split]) + "\n"
+                + descriptionText[split...].trimmingCharacters(in: .whitespaces)
+        } else {
+            stringValue = descriptionText
+        }
+        invalidateIntrinsicContentSize()
+    }
+}
+
 private final class DashboardAboutFooterLabel: NSTextField {
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
 }
@@ -664,12 +689,15 @@ final class DashboardAboutActionButton: NSButton {
     var highlightsRow = false { didSet { wantsLayer = highlightsRow } }
     var capsuleStyle = false
     var onHover: ((Bool) -> Void)?
+    var onPress: (() -> Void)?
     private var linkFont: NSFont?
     private var mutedLink = false
     private var linkTitle: String?
     private var tracking: NSTrackingArea?
-    private var hovered = false
-    private var pressed = false
+    private(set) var hovered = false
+    private(set) var pressed = false
+    private var hoverObservers: [NSObjectProtocol] = []
+    private var activatedDuringPress = false
     private var confirmationWork: DispatchWorkItem?
     private var originalTitle: String?
 
@@ -684,6 +712,10 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        hoverObservers.forEach(NotificationCenter.default.removeObserver)
+    }
 
     static func link(
         _ title: String, font: NSFont, muted: Bool = false,
@@ -706,6 +738,13 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     @objc func activate() {
+        if highlightsRow || capsuleStyle {
+            activatedDuringPress = pressed
+            pressed = false
+            setHovered(false)
+            updateLinkAppearance()
+            onPress?()
+        }
         onActivate()
         guard copyConfirmation else { return }
         if originalTitle == nil { originalTitle = title }
@@ -724,7 +763,7 @@ final class DashboardAboutActionButton: NSButton {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let tracking = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseEnteredAndExited],
+        let tracking = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseEnteredAndExited, .mouseMoved],
                                      owner: self, userInfo: nil)
         addTrackingArea(tracking)
         self.tracking = tracking
@@ -737,24 +776,70 @@ final class DashboardAboutActionButton: NSButton {
 
     override func mouseEntered(with event: NSEvent) { setHovered(true) }
     override func mouseExited(with event: NSEvent) { setHovered(false) }
+    override func mouseMoved(with event: NSEvent) { syncHoverWithPointer() }
 
     override func mouseDown(with event: NSEvent) {
-        guard highlightsRow else { return super.mouseDown(with: event) }
+        guard highlightsRow || capsuleStyle else { return super.mouseDown(with: event) }
+        activatedDuringPress = false
         pressed = true
         updateLinkAppearance()
+        onPress?()
+        let alreadyFocused = window?.firstResponder === self
+        if capsuleStyle { refusesFirstResponder = true }
         defer {
+            if capsuleStyle {
+                refusesFirstResponder = false
+                if !alreadyFocused, window?.firstResponder === self { window?.makeFirstResponder(nil) }
+            }
             pressed = false
             updateLinkAppearance()
+            onPress?()
+            if !activatedDuringPress { syncHoverWithPointer() }
         }
         super.mouseDown(with: event)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        hoverObservers.forEach(NotificationCenter.default.removeObserver)
+        hoverObservers.removeAll()
         setHovered(false)
+        guard let window else { return }
+        let center = NotificationCenter.default
+        hoverObservers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) {
+            [weak self] _ in self?.syncHoverWithPointer()
+        })
+        for (name, object) in [(NSWindow.didResignKeyNotification, window as AnyObject),
+                               (NSApplication.didResignActiveNotification, NSApp as AnyObject)] {
+            hoverObservers.append(center.addObserver(forName: name, object: object, queue: .main) {
+                [weak self] _ in self?.setHovered(false)
+            })
+        }
+        if let clip = enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            hoverObservers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) {
+                [weak self] _ in self?.syncHoverWithPointer()
+            })
+        }
+    }
+
+    private func syncHoverWithPointer() {
+        guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else {
+            setHovered(false)
+            return
+        }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        setHovered(visibleRect.contains(point))
     }
 
     private func setHovered(_ value: Bool) {
+        if value, highlightsRow, let card = superview?.superview as? SettingsSectionCardView {
+            for row in card.arrangedSubviews {
+                for case let button as DashboardAboutActionButton in row.subviews where button !== self && button.highlightsRow {
+                    button.setHovered(false)
+                }
+            }
+        }
         guard hovered != value else { return }
         hovered = value
         updateLinkAppearance()
@@ -797,6 +882,13 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     override var acceptsFirstResponder: Bool { isEnabled }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard capsuleStyle else { return super.draw(dirtyRect) }
+        let title = attributedTitle
+        let size = title.size()
+        title.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
 
     override var intrinsicContentSize: NSSize {
         let size = super.intrinsicContentSize
@@ -854,12 +946,13 @@ private final class DashboardAboutCapsule: NSView {
             button.capsuleStyle = true
             button.setAccessibilityRole(.link)
             button.setAccessibilityLabel(title)
-            button.onHover = { [weak self] hovering in self?.applyColors(hovering: hovering) }
+            button.onHover = { [weak self] _ in self?.applyColors() }
+            button.onPress = { [weak self] in self?.applyColors() }
             value = button
         } else {
             let label = NSTextField(labelWithString: title)
             label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-            label.textColor = tint == nil ? .labelColor : .alternateSelectedControlTextColor
+            label.textColor = tint == nil ? .labelColor : .white
             value = label
         }
         value.translatesAutoresizingMaskIntoConstraints = false
@@ -893,17 +986,18 @@ private final class DashboardAboutCapsule: NSView {
         applyColors()
     }
 
-    private func applyColors(hovering: Bool = false) {
+    private func applyColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             let background = tint ?? SettingsSectionCardView.fillColor(in: effectiveAppearance)
-            layer?.backgroundColor = (hovering ? background.highlight(withLevel: 0.12) ?? background : background).cgColor
+            let shade: CGFloat = button.pressed ? 0.16 : (button.hovered ? 0.08 : 0)
+            layer?.backgroundColor = (shade == 0 ? background : background.shadow(withLevel: shade) ?? background).cgColor
             layer?.borderWidth = contrast || tint == nil ? 1 : 0
             layer?.borderColor = NSColor.separatorColor.cgColor
             if button.superview != nil {
                 button.attributedTitle = NSAttributedString(string: button.title, attributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
-                    .foregroundColor: NSColor.alternateSelectedControlTextColor
+                    .foregroundColor: NSColor.white
                 ])
             }
         }

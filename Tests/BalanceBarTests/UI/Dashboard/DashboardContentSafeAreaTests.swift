@@ -61,7 +61,7 @@ final class DashboardContentSafeAreaTests: XCTestCase {
         XCTAssertFalse(hostSource.contains("safeAreaLayoutGuide"))
         XCTAssertFalse(hostSource.contains("NSBackgroundExtensionView"))
 
-        XCTAssertTrue(aboutSource.contains("root.safeAreaLayoutGuide.centerXAnchor"))
+        XCTAssertTrue(aboutSource.contains("DashboardSettingsComponents.makeSettingsPageContent"))
         XCTAssertFalse(aboutSource.contains("automaticallyAdjustsSafeAreaInsets"))
         XCTAssertFalse(aboutSource.contains("preferredSidebarThickness"))
         XCTAssertFalse(aboutSource.contains("NSBackgroundExtensionView"))

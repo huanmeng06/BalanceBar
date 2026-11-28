@@ -1141,23 +1141,27 @@ final class DashboardNativeUIBaselineTests: XCTestCase {
         defer { composition.teardownForTesting() }
         let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
         let content = try XCTUnwrap(window.contentView)
-        let page = composition.currentHostedPageContentForTesting()
-        let stack = try XCTUnwrap(page.subviews.first { $0.identifier == DashboardPageSearch.aboutContentIdentifier })
         let dragWidth = content.widthAnchor.constraint(equalToConstant: 1600)
         dragWidth.priority = .dragThatCanResizeWindow
         dragWidth.isActive = true
         window.layoutIfNeeded()
         XCTAssertEqual(content.bounds.width, 1600, accuracy: 1)
-        XCTAssertEqual(stack.bounds.width, 560, accuracy: 1)
-        XCTAssertEqual(stack.frame.midX, page.bounds.midX, accuracy: 1)
-
         dragWidth.isActive = false
-        window.setContentSize(NSSize(width: 700, height: 540))
-        window.layoutIfNeeded()
-        XCTAssertEqual(content.bounds.width, 700, accuracy: 1)
-        XCTAssertGreaterThan(stack.bounds.width, 0)
-        XCTAssertLessThanOrEqual(stack.bounds.width, page.bounds.width + 1)
-        XCTAssertEqual(stack.frame.midX, page.bounds.midX, accuracy: 1)
+        for width: CGFloat in [800, 1100, 1500] {
+            window.setContentSize(NSSize(width: width, height: 640))
+            func cardFrame(for section: DashboardSection) throws -> NSRect {
+                composition.showSection(section)
+                window.layoutIfNeeded()
+                let page = composition.currentHostedPageContentForTesting()
+                let card = try XCTUnwrap(firstDescendant(of: page, as: SettingsSectionCardView.self))
+                XCTAssertEqual(content.bounds.width, width, accuracy: 0.5)
+                return card.convert(card.bounds, to: nil)
+            }
+            let general = try cardFrame(for: .general)
+            let about = try cardFrame(for: .about)
+            XCTAssertEqual(about.minX, general.minX, accuracy: 0.5)
+            XCTAssertEqual(about.maxX, general.maxX, accuracy: 0.5)
+        }
     }
 
     func testRepresentativePagesKeepCurrentScrollHostsAndAboutFocusContract() throws {

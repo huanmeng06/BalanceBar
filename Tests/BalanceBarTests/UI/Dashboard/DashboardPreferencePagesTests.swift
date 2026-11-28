@@ -10390,7 +10390,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 releases.activate()
                 XCTAssertEqual(opened, [DashboardAboutPage.githubRepositoryURL.appendingPathComponent(releasePath)])
                 let version = try XCTUnwrap(descendant(withIdentifier: "about.version", in: page) as? NSTextField)
-                XCTAssertTrue(version.isSelectable)
+                XCTAssertFalse(version.isSelectable)
                 let displayedChannel = channel?.replacingOccurrences(of: " ↗", with: "")
                 XCTAssertEqual(version.stringValue, displayedChannel.map { "\(number) (\($0))" } ?? number)
             }
@@ -10427,10 +10427,11 @@ final class DashboardPreferencePagesTests: XCTestCase {
             copy.activate()
             XCTAssertEqual(clipboard, [version.clipboardText])
             let environment = try XCTUnwrap(descendant(withIdentifier: "about.environment", in: page) as? NSTextField)
-            XCTAssertTrue(environment.isSelectable)
+            XCTAssertFalse(environment.isSelectable)
             XCTAssertEqual(clipboard.first?.split(separator: "\n").dropFirst(2).first.map(String.init), environment.stringValue)
             let description = try XCTUnwrap(descendant(withIdentifier: "about.description", in: page) as? NSTextField)
             XCTAssertEqual(description.stringValue, tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
+            XCTAssertFalse(description.isSelectable)
             XCTAssertEqual(copy.title, tr(.keyDashboardAboutPageCopied) + " ✓")
             let restored = expectation(description: "copy confirmation expires")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
@@ -11147,6 +11148,70 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testAboutDescriptionWrapsAfterCommaOnlyAtNarrowWidth() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        AppLanguage.selected = .simplifiedChinese
+        let page = makeAbout()
+        let description = try XCTUnwrap(descendant(withIdentifier: "about.description", in: page) as? NSTextField)
+        for width: CGFloat in [600, 300, 600] {
+            page.frame = NSRect(x: 0, y: 0, width: width, height: 900)
+            page.layoutSubtreeIfNeeded()
+            let lines = description.stringValue.split(separator: "\n")
+            XCTAssertEqual(lines.count, width == 300 ? 2 : 1)
+            if width == 300 { XCTAssertTrue(lines.first?.hasSuffix("，") == true) }
+            XCTAssertFalse(description.isSelectable)
+        }
+    }
+
+    func testAboutDevCapsuleRendersWhiteText() throws {
+        try withAboutBundle(version: "1.8.10", dev: true, pr: "749") { bundle in
+            let page = makeAbout(bundle: bundle)
+            page.frame = NSRect(x: 0, y: 0, width: 600, height: 900)
+            page.layoutSubtreeIfNeeded()
+            let capsule = try XCTUnwrap(descendant(withIdentifier: "about.channel", in: page))
+            let bitmap = try XCTUnwrap(capsule.bitmapImageRepForCachingDisplay(in: capsule.bounds))
+            capsule.cacheDisplay(in: capsule.bounds, to: bitmap)
+            var whitePixels = 0
+            for y in (bitmap.pixelsHigh / 4)..<(bitmap.pixelsHigh * 3 / 4) {
+                for x in (bitmap.pixelsWide / 4)..<(bitmap.pixelsWide * 3 / 4) {
+                    if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       color.redComponent >= 0.9, color.greenComponent >= 0.9, color.blueComponent >= 0.9,
+                       color.alphaComponent >= 0.9 {
+                        whitePixels += 1
+                    }
+                }
+            }
+            XCTAssertGreaterThan(whitePixels, 2)
+        }
+    }
+
+    func testAboutLinkHoverClearsOnOtherRowFocusLossAndActivation() throws {
+        let page = makeAbout()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 850),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = page
+        window.layoutIfNeeded()
+        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        let links = try ["github", "releases", "feedback", "ccSwitch"].map {
+            try XCTUnwrap(descendant(withIdentifier: "about.\($0)Link", in: page) as? DashboardAboutActionButton)
+        }
+        links[0].mouseEntered(with: enter)
+        links[1].mouseEntered(with: enter)
+        XCTAssertEqual(links.map(\.hovered), [false, true, false, false])
+        XCTAssertNil(links[0].layer?.backgroundColor)
+        XCTAssertNotNil(links[1].layer?.backgroundColor)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertTrue(links.allSatisfy { !$0.hovered && $0.layer?.backgroundColor == nil })
+        links[2].mouseEntered(with: enter)
+        links[2].activate()
+        XCTAssertFalse(links[2].hovered)
+        XCTAssertNil(links[2].layer?.backgroundColor)
     }
 
     func testAboutLinkHoverFillsRowAndUsesCardCorners() throws {
