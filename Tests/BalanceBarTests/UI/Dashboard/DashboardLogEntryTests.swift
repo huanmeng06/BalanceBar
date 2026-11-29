@@ -586,14 +586,13 @@ final class DashboardLogEntryTests: XCTestCase {
         let table = try XCTUnwrap(descendant(DashboardLogTableView.self, in: viewer))
         let scroll = try XCTUnwrap(table.enclosingScrollView)
         let clip = scroll.contentView
-        let split = try XCTUnwrap(descendant(NSSplitView.self, in: viewer))
-        let detailPane = split.arrangedSubviews[1]
-        let bodyScroll = try XCTUnwrap(descendant(NSScrollView.self, in: detailPane))
-        let placeholder = try XCTUnwrap(descendant(NSTextField.self, in: detailPane))
+        let placeholder = try XCTUnwrap(descendant(NSTextField.self, in: viewer, where: {
+            $0.stringValue == "Select a log entry to view its details"
+        }))
         let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
         waitUntil { table.numberOfRows == rows.count }
         XCTAssertEqual(placeholder.stringValue, "Select a log entry to view its details")
-        XCTAssertTrue(bodyScroll.isHidden)
+        XCTAssertNil(descendant(DashboardLogDetailDocument.self, in: viewer))
 
         let row = 61
         let oldY = table.rect(ofRow: row - 2).minY + 3
@@ -606,14 +605,14 @@ final class DashboardLogEntryTests: XCTestCase {
         }
         XCTAssertIdentical(window.firstResponder, table)
         XCTAssertFalse(page.followsTail)
-        let document = try XCTUnwrap(bodyScroll.documentView as? DashboardLogDetailDocument)
+        let document = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
         let text = try XCTUnwrap(document.subviews.first as? DashboardLogDetailTextView)
         XCTAssertEqual(text.string, "Message 61\nreason\tfixture\nvalue\texample")
         XCTAssertTrue(window.makeFirstResponder(text))
         XCTAssertIdentical(window.firstResponder, text)
         let range = NSRange(location: 2, length: 5)
         text.setSelectedRange(range)
-        let detailOrigin = bodyScroll.contentView.bounds.origin
+        let detailHeight = document.frame.height
 
         source.set(Array(rows.dropFirst(30)) + (95..<125).map { prefix + "Message \($0); reason=fixture" }, truncated: false)
         time = 1
@@ -622,15 +621,16 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertEqual(table.numberOfRows, 95)
         XCTAssertTrue((0..<table.numberOfRows).allSatisfy { table.rect(ofRow: $0).height == 20 })
         XCTAssertEqual(clip.bounds.minY, oldY - 30 * 20)
-        XCTAssertIdentical(bodyScroll.documentView, document)
+        XCTAssertIdentical(descendant(DashboardLogDetailDocument.self, in: viewer), document)
         XCTAssertIdentical(window.firstResponder, text)
         XCTAssertEqual(text.selectedRange(), range)
-        XCTAssertEqual(bodyScroll.contentView.bounds.origin, detailOrigin)
+        XCTAssertEqual(document.frame.height, detailHeight)
+        XCTAssertEqual(scroll.frame.height, 260)
         XCTAssertFalse(button.isHidden)
 
         table.selectRowIndexes(IndexSet([35, 36]), byExtendingSelection: false)
         XCTAssertEqual(placeholder.stringValue, "2 selected. Press ⌘C to copy.")
-        XCTAssertTrue(bodyScroll.isHidden)
+        XCTAssertNil(descendant(DashboardLogDetailDocument.self, in: viewer))
         XCTAssertIdentical(window.firstResponder, table)
         table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         source.set(Array(rows.dropFirst(31)) + (95..<125).map { prefix + "Message \($0); reason=fixture" })
@@ -638,71 +638,80 @@ final class DashboardLogEntryTests: XCTestCase {
         postLogAppend()
         waitUntil { table.selectedRow == -1 }
         XCTAssertEqual(placeholder.stringValue, "Select a log entry to view its details")
-        XCTAssertTrue(bodyScroll.isHidden)
+        XCTAssertNil(descendant(DashboardLogDetailDocument.self, in: viewer))
     }
 
     @MainActor
-    func testDetailSplitKeepsHeightAndConstrainsDividerWhilePreservingTail() throws {
-        let rows = (0..<70).map { prefix + "Sample \($0)" }.joined(separator: "\n")
-        let page = DashboardLogsPage(visibility: { _ in true }) { .data(rows, truncated: false, warnings: []) }
+    func testDetailHeightFollowsContentAndWidthWhileListHeightStaysFixed() throws {
+        let shortFields = (1...5).map { "field_\($0)=short" }
+        let longFields = (1...20).map { "field_\($0)=" + String(repeating: "long value ", count: 15) }
+        let rows = [prefix + (["Five fields"] + shortFields).joined(separator: "; "),
+                    prefix + (["Twenty fields"] + longFields).joined(separator: "; ")]
+        let page = DashboardLogsPage(visibility: { _ in true }) {
+            .data(rows.joined(separator: "\n"), truncated: false, warnings: [])
+        }
         let viewer = page.makeViewer()
-        viewer.frame.size = NSSize(width: 640, height: 440)
-        viewer.layoutSubtreeIfNeeded()
-        let split = try XCTUnwrap(descendant(NSSplitView.self, in: viewer))
+        let host = DashboardAdvancedPage.makePinnedLogViewer(viewer)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 650, height: 1200))
+        container.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.topAnchor.constraint(equalTo: container.topAnchor),
+            host.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: container.trailingAnchor)
+        ])
+        func layout() {
+            container.layoutSubtreeIfNeeded()
+            container.layoutSubtreeIfNeeded()
+        }
+        layout()
         let table = try XCTUnwrap(descendantTable(in: viewer))
-        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
-        let listPane = split.arrangedSubviews[0]
-        let detailPane = split.arrangedSubviews[1]
-        waitUntil { table.numberOfRows == 70 }
-        XCTAssertEqual(detailPane.frame.height, 120, accuracy: 1)
-        XCTAssertEqual(listPane.frame.maxY + split.dividerThickness, detailPane.frame.minY, accuracy: 1)
-        XCTAssertEqual(clip.bounds.maxY, table.bounds.maxY, accuracy: 1)
+        let list = try XCTUnwrap(table.enclosingScrollView)
+        waitUntil { table.numberOfRows == 2 }
+        func assertHeights(_ detail: CGFloat, line: UInt = #line) {
+            let total = DashboardAdvancedPage.logViewerFixedHeight + detail
+            XCTAssertEqual(viewer.intrinsicContentSize.height, total, accuracy: 0.5, line: line)
+            XCTAssertEqual(host.frame.height, total, accuracy: 0.5, line: line)
+            XCTAssertEqual(list.frame.height, 260, accuracy: 0.5, line: line)
+        }
+        assertHeights(40)
 
-        split.setPosition(split.maxPossiblePositionOfDivider(at: 0), ofDividerAt: 0)
-        viewer.layoutSubtreeIfNeeded()
-        XCTAssertEqual(detailPane.frame.height, 72, accuracy: 1)
-        split.setPosition(split.minPossiblePositionOfDivider(at: 0), ofDividerAt: 0)
-        viewer.layoutSubtreeIfNeeded()
-        XCTAssertEqual(detailPane.frame.height, split.bounds.height * 0.6, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(listPane.frame.height, 100)
-        XCTAssertEqual(clip.bounds.maxY, table.bounds.maxY, accuracy: 1)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        layout()
+        let short = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
+        let text = try XCTUnwrap(short.subviews.first as? DashboardLogDetailTextView)
+        let textContainer = try XCTUnwrap(text.textContainer)
+        let manager = try XCTUnwrap(text.layoutManager)
+        manager.ensureLayout(for: textContainer)
+        XCTAssertLessThanOrEqual(manager.usedRect(for: textContainer).maxY, text.frame.height)
+        XCTAssertEqual(text.string.split(separator: "\n").count, 6)
+        XCTAssertNil(short.enclosingScrollView)
+        XCTAssertEqual(short.superview?.frame.height, short.frame.height)
+        assertHeights(short.frame.height)
 
-        let preferred = detailPane.frame.height
-        let oldListHeight = listPane.frame.height
-        viewer.frame.size.height += 55
-        viewer.layoutSubtreeIfNeeded()
-        XCTAssertEqual(detailPane.frame.height, preferred, accuracy: 1)
-        XCTAssertEqual(listPane.frame.height, oldListHeight + 55, accuracy: 1)
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        layout()
+        let long = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
+        let wideHeight = long.frame.height
+        XCTAssertGreaterThan(wideHeight, 300)
+        assertHeights(wideHeight)
 
-        table.selectRowIndexes(IndexSet(integer: 25), byExtendingSelection: false)
-        let origin = table.rect(ofRow: 23).minY + 3
-        clip.scroll(to: .init(x: 0, y: origin))
-        let available = split.bounds.height - split.dividerThickness
-        split.setPosition(available - 120, ofDividerAt: 0)
-        XCTAssertFalse(page.followsTail)
-        XCTAssertEqual(clip.bounds.minY, origin)
-    }
+        container.frame.size.width = 470
+        layout()
+        XCTAssertIdentical(descendant(DashboardLogDetailDocument.self, in: viewer), long)
+        XCTAssertGreaterThan(long.frame.height, wideHeight)
+        let narrowHeight = long.frame.height
+        assertHeights(narrowHeight)
+        viewer.needsLayout = true
+        layout()
+        XCTAssertEqual(long.frame.height, narrowHeight)
 
-    @MainActor
-    func testDetailDividerRestoresItsSavedPosition() throws {
-        let page = DashboardLogsPage(visibility: { _ in true }) { .empty }
-        let viewer = page.makeViewer()
-        let size = NSSize(width: 640, height: 440)
-        viewer.frame.size = size
-        viewer.layoutSubtreeIfNeeded()
-        let split = try XCTUnwrap(descendant(NSSplitView.self, in: viewer))
-        XCTAssertEqual(split.autosaveName, "BalanceBar.DiagnosticLogs.Split")
-        let height = split.bounds.height - split.dividerThickness
-        split.setPosition(height - 155, ofDividerAt: 0)
-        XCTAssertEqual(split.arrangedSubviews[1].frame.height, 155, accuracy: 1)
-
-        let reopened = DashboardLogsPage(visibility: { _ in true }) { .empty }
-        let reopenedViewer = reopened.makeViewer()
-        reopenedViewer.frame.size = size
-        reopenedViewer.layoutSubtreeIfNeeded()
-        let reopenedSplit = try XCTUnwrap(descendant(NSSplitView.self, in: reopenedViewer))
-        XCTAssertEqual(reopenedSplit.arrangedSubviews[1].frame.height, 155, accuracy: 1)
-        reopenedSplit.setPosition(height - 120, ofDividerAt: 0)
+        table.selectAll(nil)
+        layout()
+        XCTAssertNil(descendant(DashboardLogDetailDocument.self, in: viewer))
+        assertHeights(40)
+        table.deselectAll(nil)
+        layout()
+        assertHeights(40)
     }
 
     private func renderAt2x(_ view: NSView) throws -> NSBitmapImageRep {

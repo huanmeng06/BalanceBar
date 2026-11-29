@@ -94,7 +94,7 @@ Section row 的字体与 SF Symbol tint 由 `.sourceList` + `NSTableCellView` �
 - 第一个 settings section 与 scroll document 顶部之间固定一档公开 Auto Layout system spacing（`equalToSystemSpacingBelow` × 1），任何窗口高度都一样，与「系统设置」分组表单一致：内容顶部到 toolbar 有呼吸空间且不随窗口高度变化，拖动窗口时第一个分组标题不移动（#690 移除了旧的 760pt `spaciousViewportHeight` 分档：低于 760 为零、以上为一档 spacing，会在断点附近让标题上下跳）。该间距属于 scroll document，随内容滚入 toolbar / Scroll-Edge 下方并消失；不看 `window.isZoomed` / 全屏，不写 `contentInsets`、`viewportTopInset` 或 `additionalSafeAreaInsets`。水平 34pt 与底部 34pt document inset 不变；
 - 卡片圆角 18，可见行高度至少 62pt（个别行另有更高最小值）。
 
-About **不**走这套 scroll host，而是顶部 92pt 起居中堆叠。Advanced 页内日志查看器另有内部结构化日志列表滚动，与页面滚动独立。
+About **不**走这套 scroll host，而是顶部 92pt 起居中堆叠。Advanced 页的诊断日志列表固定高 260pt，列表内部滚动与页面滚动独立。下方详情按内容增高，由设置页滚动查看。
 
 ## 代表页面内容（当前分组）
 

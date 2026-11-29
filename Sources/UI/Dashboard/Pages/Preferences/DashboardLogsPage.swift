@@ -1,17 +1,15 @@
 import AppKit
 
-final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSSplitViewDelegate {
+final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     private let viewer = DashboardLogViewer()
     private let table = DashboardLogTableView()
     private let scroll = DashboardLogScrollView()
-    private let split = NSSplitView()
     private let listPane = NSView()
-    private let detailPane = NSView()
-    private static let defaultDetailHeight: CGFloat = 120
-    private let detailScroll = NSScrollView()
+    private let detailPane = DashboardLogDetailPane()
     private let detailPlaceholder = NSTextField(labelWithString: "")
     private var detailKey: DetailSelection?
-    private var splitScrollPosition: ScrollPosition?
+    private var detailDocument: DashboardLogDetailDocument?
+    private lazy var detailHeight = detailPane.heightAnchor.constraint(equalToConstant: DashboardLogViewer.placeholderHeight)
 
     private enum DetailSelection: Equatable {
         case none
@@ -211,43 +209,21 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         newLogsButton.acceptsPointer = false
         newLogsButton.alphaValue = 0
 
-        split.isVertical = false
-        split.dividerStyle = .thin
-        // Give AppKit a valid divider position before it restores a saved layout.
-        let splitHeight = DashboardAdvancedPage.logViewerHeight - 24 - 36 - 3
-        split.frame.size = NSSize(width: 600, height: splitHeight)
-        let listHeight = splitHeight - split.dividerThickness - Self.defaultDetailHeight
-        listPane.frame = NSRect(x: 0, y: 0, width: split.frame.width, height: listHeight)
-        detailPane.frame = NSRect(x: 0, y: listHeight + split.dividerThickness,
-                                  width: split.frame.width, height: Self.defaultDetailHeight)
-        split.addArrangedSubview(listPane)
-        split.addArrangedSubview(detailPane)
-        split.delegate = self
-        split.setHoldingPriority(.init(249), forSubviewAt: 0)
-        split.setHoldingPriority(.init(251), forSubviewAt: 1)
-        split.autosaveName = "BalanceBar.DiagnosticLogs.Split"
-
-        detailScroll.hasVerticalScroller = true
-        detailScroll.autohidesScrollers = true
-        detailScroll.drawsBackground = false
-        detailScroll.verticalScrollElasticity = .none
-        detailScroll.automaticallyAdjustsContentInsets = false
+        let detailDivider = NSBox()
+        detailDivider.boxType = .separator
         detailPlaceholder.textColor = .secondaryLabelColor
         detailPlaceholder.font = .systemFont(ofSize: 12)
         detailPlaceholder.alignment = .center
-        for view in [detailScroll, detailPlaceholder] as [NSView] {
-            detailPane.addSubview(view)
-            view.translatesAutoresizingMaskIntoConstraints = false
-        }
+        detailPane.addSubview(detailPlaceholder)
+        detailPlaceholder.translatesAutoresizingMaskIntoConstraints = false
+        viewer.layoutDetails = { [weak self] in self?.layoutDetails() }
+
         for view in [scroll, statusStack, newLogsButton] {
             listPane.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
         NSLayoutConstraint.activate([
-            detailScroll.topAnchor.constraint(equalTo: detailPane.topAnchor),
-            detailScroll.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor),
-            detailScroll.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor),
-            detailScroll.bottomAnchor.constraint(equalTo: detailPane.bottomAnchor),
+            detailHeight,
             detailPlaceholder.centerYAnchor.constraint(equalTo: detailPane.centerYAnchor),
             detailPlaceholder.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor, constant: 12),
             detailPlaceholder.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor, constant: -12)
@@ -255,7 +231,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
         viewer.addSubview(box)
         box.translatesAutoresizingMaskIntoConstraints = false
-        for view in [bar, divider, split] {
+        for view in [bar, divider, listPane, detailDivider, detailPane] {
             background.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -264,7 +240,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             box.leadingAnchor.constraint(equalTo: viewer.leadingAnchor, constant: 16),
             box.trailingAnchor.constraint(equalTo: viewer.trailingAnchor, constant: -16),
             box.bottomAnchor.constraint(equalTo: viewer.bottomAnchor, constant: -12),
-            bar.topAnchor.constraint(equalTo: background.topAnchor, constant: 1),
+            bar.topAnchor.constraint(equalTo: background.topAnchor),
             bar.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 1),
             bar.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -1),
             bar.heightAnchor.constraint(equalToConstant: 36),
@@ -272,10 +248,17 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             divider.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             divider.heightAnchor.constraint(equalToConstant: 1),
-            split.topAnchor.constraint(equalTo: divider.bottomAnchor),
-            split.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-            split.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            split.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -1),
+            listPane.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            listPane.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            listPane.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            listPane.heightAnchor.constraint(equalToConstant: DashboardAdvancedPage.logListHeight),
+            detailDivider.topAnchor.constraint(equalTo: listPane.bottomAnchor),
+            detailDivider.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            detailDivider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            detailDivider.heightAnchor.constraint(equalToConstant: 1),
+            detailPane.topAnchor.constraint(equalTo: detailDivider.bottomAnchor),
+            detailPane.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            detailPane.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: listPane.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: listPane.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: listPane.trailingAnchor),
@@ -503,7 +486,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func updateTailFromUserScroll() {
-        guard !updatingRows, splitScrollPosition == nil else { return }
+        guard !updatingRows else { return }
         let clip = scroll.contentView.bounds
         followsTail = clip.maxY + 2 >= table.bounds.maxY
         clearNewLogsIfFollowing()
@@ -769,64 +752,39 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         guard key != detailKey else { return }
         detailKey = key
 
-        if let focused = viewer.window?.firstResponder as? NSView, focused.isDescendant(of: detailScroll) {
+        if let focused = viewer.window?.firstResponder as? NSView, focused.isDescendant(of: detailPane) {
             viewer.window?.makeFirstResponder(table)
         }
-        detailScroll.isHidden = selected == nil
+        detailDocument?.removeFromSuperview()
+        detailDocument = nil
         detailPlaceholder.isHidden = selected != nil
         if let selected {
             let document = DashboardLogDetailDocument(details: detailLines(for: selected), filter: filter,
-                                                      width: detailScroll.contentSize.width)
-            document.autoresizingMask = [.width]
-            detailScroll.documentView = document
-            detailScroll.contentView.scroll(to: .zero)
-            detailScroll.reflectScrolledClipView(detailScroll.contentView)
+                                                      width: detailPane.bounds.width)
+            detailPane.addSubview(document)
+            detailDocument = document
+            setDetailHeight(document.frame.height)
+            viewer.needsLayout = true
         } else {
-            detailScroll.documentView = nil
             detailPlaceholder.stringValue = selection.count > 1
                 ? tr(.keyDashboardLogsPageMultipleSelection, arguments: [selection.count.formatted()])
                 : tr(.keyDashboardLogsPageSelectEntry)
+            setDetailHeight(DashboardLogViewer.placeholderHeight)
         }
     }
 
-    private func detailHeightLimits(in splitView: NSSplitView) -> ClosedRange<CGFloat> {
-        let available = max(0, splitView.bounds.height - splitView.dividerThickness)
-        let maximum = max(0, min(splitView.bounds.height * 0.6, available - 100))
-        return min(72, maximum)...maximum
+    private func layoutDetails() {
+        guard let document = detailDocument else { return }
+        let width = detailPane.bounds.width
+        guard abs(document.frame.width - width) > 0.5 else { return }
+        document.setFrameSize(NSSize(width: width, height: document.frame.height))
+        setDetailHeight(document.frame.height)
     }
 
-    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        max(proposed, splitView.bounds.height - splitView.dividerThickness - detailHeightLimits(in: splitView).upperBound)
-    }
-
-    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        min(proposed, splitView.bounds.height - splitView.dividerThickness - detailHeightLimits(in: splitView).lowerBound)
-    }
-
-    func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
-        let limits = detailHeightLimits(in: splitView)
-        let preferred = detailPane.frame.height > 0 ? detailPane.frame.height : Self.defaultDetailHeight
-        let detailHeight = min(max(limits.lowerBound, preferred), limits.upperBound)
-        let listHeight = max(0, splitView.bounds.height - splitView.dividerThickness - detailHeight)
-        listPane.frame = NSRect(x: 0, y: 0, width: splitView.bounds.width, height: listHeight)
-        detailPane.frame = NSRect(x: 0, y: listHeight + splitView.dividerThickness,
-                                  width: splitView.bounds.width, height: detailHeight)
-    }
-
-    func splitViewWillResizeSubviews(_ notification: Notification) {
-        splitScrollPosition = scrollPosition()
-    }
-
-    func splitViewDidResizeSubviews(_ notification: Notification) {
-        guard let position = splitScrollPosition else { return }
-        listPane.layoutSubtreeIfNeeded()
-        detailPane.layoutSubtreeIfNeeded()
-        if followsTail {
-            scrollToBottom()
-        } else if let id = position.id, let row = row(forID: id) {
-            scrollTo(y: table.rect(ofRow: row).minY + position.offset)
-        }
-        splitScrollPosition = nil
+    private func setDetailHeight(_ height: CGFloat) {
+        guard detailHeight.constant != height else { return }
+        detailHeight.constant = height
+        viewer.detailHeight = height
     }
 
     private func contextMenu(row: Int) -> NSMenu? {
@@ -915,10 +873,24 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 }
 
 private final class DashboardLogViewer: NSView {
+    static let placeholderHeight: CGFloat = 40
+    var detailHeight = placeholderHeight {
+        didSet { invalidateIntrinsicContentSize() }
+    }
+    var layoutDetails: (() -> Void)?
     var visibilityDidChange: (() -> Void)?
     #if DEBUG
     var windowDidChange: (() -> Void)?
     #endif
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: DashboardAdvancedPage.logViewerFixedHeight + detailHeight)
+    }
+
+    override func layout() {
+        super.layout()
+        layoutDetails?()
+    }
 
     var isOnScreen: Bool {
         guard let window else { return false }
@@ -943,6 +915,10 @@ private final class DashboardLogViewer: NSView {
         super.viewDidUnhide()
         visibilityDidChange?()
     }
+}
+
+private final class DashboardLogDetailPane: NSView {
+    override var isFlipped: Bool { true }
 }
 
 private final class DashboardLogScrollView: NSScrollView {

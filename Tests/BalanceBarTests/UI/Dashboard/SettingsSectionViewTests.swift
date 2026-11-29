@@ -239,7 +239,7 @@ final class SettingsSectionViewTests: XCTestCase {
         DashboardSettingsLayoutMetrics.reset()
         let logViewer = NSView()
         logViewer.translatesAutoresizingMaskIntoConstraints = false
-        logViewer.heightAnchor.constraint(equalToConstant: DashboardAdvancedPage.logViewerHeight).isActive = true
+        logViewer.heightAnchor.constraint(equalToConstant: DashboardAdvancedPage.logViewerFixedHeight + 40).isActive = true
         let page = DashboardAdvancedPage().make(.init(
             relay: DashboardPreferencePageRelay(),
             logViewer: logViewer
@@ -279,7 +279,7 @@ final class SettingsSectionViewTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(debugLogRow.frame.height, SettingsRowView.minimumHeight)
         XCTAssertEqual(
             logHost.frame.height,
-            DashboardAdvancedPage.logViewerHeight,
+            DashboardAdvancedPage.logViewerFixedHeight + 40,
             accuracy: 0.5
         )
         let expectedHeight = debugLogRow.frame.height
@@ -302,7 +302,7 @@ final class SettingsSectionViewTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(debugLogRow.frame.height, SettingsRowView.minimumHeight)
         XCTAssertEqual(
             logHost.frame.height,
-            DashboardAdvancedPage.logViewerHeight,
+            DashboardAdvancedPage.logViewerFixedHeight + 40,
             accuracy: 0.5
         )
         let narrowHeight = debugLogRow.frame.height
@@ -362,7 +362,7 @@ final class SettingsSectionViewTests: XCTestCase {
 
         XCTAssertEqual(
             logHost.frame.height,
-            DashboardAdvancedPage.logViewerHeight,
+            DashboardAdvancedPage.logViewerFixedHeight + 40,
             accuracy: 0.5
         )
         XCTAssertEqual(logViewer.frame.height, logHost.frame.height, accuracy: 0.5)
@@ -382,7 +382,7 @@ final class SettingsSectionViewTests: XCTestCase {
         )
         XCTAssertLessThan(
             diagnostics.cardView.frame.height,
-            DashboardAdvancedPage.logViewerHeight + 80,
+            DashboardAdvancedPage.logViewerFixedHeight + 40 + 80,
             "Diagnostics card must stay a compact card, not expand to the log document or page; card=\(diagnostics.cardView.frame.height) row=\(debugLogRow.frame.height) host=\(logHost.frame.height) page=\(host.bounds.height)"
         )
         XCTAssertGreaterThan(
@@ -393,8 +393,15 @@ final class SettingsSectionViewTests: XCTestCase {
         XCTAssertGreaterThan(
             table.frame.height,
             logHost.frame.height,
-            "extra log rows scroll inside the fixed-height viewer"
+            "extra log rows scroll inside the fixed-height list"
         )
+        let originalHeight = logHost.frame.height
+        let originalListHeight = try XCTUnwrap(table.enclosingScrollView).frame.height
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(logHost.frame.height, originalHeight)
+        XCTAssertEqual(logHost.frame.height, logViewer.intrinsicContentSize.height, accuracy: 0.5)
+        XCTAssertEqual(table.enclosingScrollView?.frame.height, originalListHeight)
     }
 
     func testLongNativeRowGrowsSectionHeightAtNarrowWidth() throws {

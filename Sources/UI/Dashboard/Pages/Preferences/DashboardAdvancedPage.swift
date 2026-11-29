@@ -1,7 +1,8 @@
 import AppKit
 
 final class DashboardAdvancedPage {
-    static let logViewerHeight: CGFloat = 440
+    static let logListHeight: CGFloat = 260
+    static let logViewerFixedHeight = 12 + 36 + 1 + logListHeight + 1 + 12
     static let logViewerHostIdentifier = NSUserInterfaceItemIdentifier(
         "dashboard.advanced.logViewer"
     )
@@ -222,7 +223,7 @@ final class DashboardAdvancedPage {
             footerView: timeline)
     }
 
-    /// Pins the viewer so its table scrolls inside the Diagnostics card.
+    /// Keeps the Diagnostics card fitted to the viewer as its details grow.
     static func makePinnedLogViewer(_ viewer: NSView) -> NSView {
         let host = NSView()
         host.identifier = logViewerHostIdentifier
@@ -230,13 +231,13 @@ final class DashboardAdvancedPage {
         host.clipsToBounds = true
         host.setContentHuggingPriority(.required, for: .vertical)
         host.setContentCompressionResistancePriority(.required, for: .vertical)
-        host.heightAnchor.constraint(equalToConstant: logViewerHeight).isActive = true
 
         if viewer.superview != nil {
             viewer.removeFromSuperview()
         }
         viewer.translatesAutoresizingMaskIntoConstraints = false
-        suppressVerticalIntrinsicGrowth(viewer)
+        viewer.setContentHuggingPriority(.required, for: .vertical)
+        viewer.setContentCompressionResistancePriority(.required, for: .vertical)
         host.addSubview(viewer)
         NSLayoutConstraint.activate([
             viewer.topAnchor.constraint(equalTo: host.topAnchor),
@@ -247,18 +248,6 @@ final class DashboardAdvancedPage {
         return host
     }
 
-    private static func suppressVerticalIntrinsicGrowth(_ view: NSView) {
-        view.setContentHuggingPriority(.fittingSizeCompression, for: .vertical)
-        view.setContentCompressionResistancePriority(.fittingSizeCompression, for: .vertical)
-        for subview in view.subviews {
-            // Leave the clip view and document frame-based so extra log text
-            // can scroll inside the fixed-height viewer instead of being compressed.
-            if subview is NSClipView {
-                continue
-            }
-            suppressVerticalIntrinsicGrowth(subview)
-        }
-    }
 }
 
 /// Callbacks for the Claude egress guard section (Issue #686). The switch itself goes through
