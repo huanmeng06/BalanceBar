@@ -404,6 +404,85 @@ final class SettingsSectionViewTests: XCTestCase {
         XCTAssertEqual(table.enclosingScrollView?.frame.height, originalListHeight)
     }
 
+    func testDiagnosticsCardTracksAsyncLogHeightAndViewport() throws {
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+        AppLanguage.selected = .english
+        let prefix = "[2026-11-28T14:51:41.995Z] [INFO] [test] [session=pending] "
+        let fields = (0..<40).map { "field_\($0)=Long diagnostic detail" }.joined(separator: "; ")
+        let snapshot = (0..<757).map { prefix + ($0 == 755 ? "Long entry; " + fields : "Entry \($0)") }
+            .joined(separator: "\n")
+        var visible = false
+        let logs = DashboardLogsPage(visibility: { _ in visible }) {
+            .data(snapshot, truncated: true, warnings: [])
+        }
+        let viewer = logs.makeViewer()
+        let page = DashboardAdvancedPage().make(.init(relay: DashboardPreferencePageRelay(), logViewer: viewer))
+        let window = makeTestWindow(width: 760, height: 760)
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 760, height: 760))
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 760, height: 1200))
+        window.contentView = scroll
+        let document = try XCTUnwrap(scroll.documentView)
+        document.addSubview(page)
+        page.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            page.topAnchor.constraint(equalTo: document.topAnchor),
+            page.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: document.trailingAnchor)
+        ])
+        func layout() {
+            window.layoutIfNeeded()
+            document.layoutSubtreeIfNeeded()
+        }
+        layout()
+        let host = try XCTUnwrap(viewer.superview)
+        let diagnostics = try XCTUnwrap(SettingsSectionView.enclosing(viewer))
+        let table = try XCTUnwrap(descendants(of: viewer).compactMap { $0 as? NSTableView }.first)
+        let box = try XCTUnwrap(viewer.subviews.first as? NSBox)
+        let background = try XCTUnwrap(box.contentView)
+        let detail = try XCTUnwrap(descendants(of: viewer).compactMap { $0 as? DashboardLogDetailScrollView }.first)
+
+        func check(_ height: CGFloat, line: UInt = #line) {
+            layout()
+            XCTAssertEqual(viewer.intrinsicContentSize.height, height, accuracy: 0.5, line: line)
+            XCTAssertEqual(host.frame.height, height, accuracy: 0.5, line: line)
+            XCTAssertEqual(viewer.frame.height, height, accuracy: 0.5, line: line)
+            XCTAssertEqual(diagnostics.frame.height, diagnostics.contentStack.fittingSize.height, accuracy: 0.5, line: line)
+            XCTAssertEqual(box.frame.height, height - 24, accuracy: 0.5, line: line)
+            let detailBounds = background.convert(detail.bounds, from: detail)
+            XCTAssertGreaterThanOrEqual(detailBounds.minY, background.bounds.minY - 0.5, line: line)
+            XCTAssertLessThanOrEqual(detailBounds.maxY, background.bounds.maxY + 0.5, line: line)
+            let managedViews = [viewer, box, detail] + background.subviews
+            XCTAssertFalse(managedViews.contains(where: \.hasAmbiguousLayout), line: line)
+        }
+
+        check(157)
+        visible = true
+        logs.updateVisibility()
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 758 }, object: nil)
+        wait(for: [loaded], timeout: 3)
+        check(736)
+        for selection in [IndexSet(integer: 757), IndexSet(integer: 756), IndexSet([756, 757]), IndexSet()] {
+            table.selectRowIndexes(selection, byExtendingSelection: false)
+            check(736)
+        }
+        let heights = background.subviews.map { $0.constraints.filter { $0.firstAttribute == .height }.map(\.constant) }
+        viewer.layout()
+        XCTAssertEqual(background.subviews.map { $0.constraints.filter { $0.firstAttribute == .height }.map(\.constant) }, heights)
+
+        window.setContentSize(NSSize(width: 760, height: 600))
+        check(576)
+        let picker = try XCTUnwrap(descendants(of: viewer).compactMap { $0 as? NSPopUpButton }.first)
+        picker.selectItem(at: 3)
+        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        check(153)
+        let clear = try XCTUnwrap(descendants(of: viewer).compactMap { $0 as? NSButton }
+            .first { $0.title == tr(.keyDashboardLogsPageClearFilters) })
+        clear.performClick(nil)
+        check(576)
+    }
+
     func testLongNativeRowGrowsSectionHeightAtNarrowWidth() throws {
         let longDetail = "This native settings description must wrap onto additional lines when the dashboard content column is narrow so the section height follows the row instead of a cached card measurement."
         let row = SettingsRowView(

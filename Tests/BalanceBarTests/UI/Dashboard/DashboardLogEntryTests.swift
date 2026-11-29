@@ -713,6 +713,8 @@ final class DashboardLogEntryTests: XCTestCase {
         let pageScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 650, height: 760))
         pageScroll.automaticallyAdjustsContentInsets = false
         pageScroll.documentView = container
+        let window = NSWindow(contentRect: pageScroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = pageScroll
         container.addSubview(host)
         NSLayoutConstraint.activate([
             host.topAnchor.constraint(equalTo: container.topAnchor),
@@ -762,6 +764,7 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertEqual(details.contentView.bounds.minY, 0)
         assertHeights(634)
 
+        window.setContentSize(NSSize(width: 470, height: 760))
         container.frame.size.width = 470
         layout()
         let resized = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
@@ -777,8 +780,7 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertNil(descendant(DashboardLogDetailDocument.self, in: viewer))
         assertHeights(634)
         table.deselectAll(nil)
-        pageScroll.frame.size.height = 600
-        viewer.needsLayout = true
+        window.setContentSize(NSSize(width: 470, height: 600))
         layout()
         assertHeights(474)
         layout()

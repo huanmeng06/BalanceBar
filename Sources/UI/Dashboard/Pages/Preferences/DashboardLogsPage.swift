@@ -118,11 +118,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func configureViewer() {
-        let box = NSBox()
+        let box = DashboardLogBorderBox()
         box.boxType = .custom
         box.cornerRadius = 8
-        box.borderWidth = 1
-        box.borderColor = .separatorColor
+        box.borderWidth = 0
         box.fillColor = .textBackgroundColor
         box.contentViewMargins = .zero
         let background = NSView()
@@ -239,7 +238,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         detailScroll.translatesAutoresizingMaskIntoConstraints = false
         detailPane.addSubview(detailPlaceholder)
         detailPlaceholder.translatesAutoresizingMaskIntoConstraints = false
-        viewer.layoutDetails = { [weak self] in self?.layoutDetails() }
+        detailScroll.layoutDetails = { [weak self] in self?.layoutDetails() }
+        viewer.viewportDidChange = { [weak self] in self?.measureViewport() }
 
         for view in [scroll, statusStack, newLogsButton] {
             listPane.addSubview(view)
@@ -284,6 +284,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             detailDivider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             detailDividerHeight,
             detailPane.topAnchor.constraint(equalTo: detailDivider.bottomAnchor),
+            detailPane.bottomAnchor.constraint(equalTo: background.bottomAnchor),
             detailPane.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             detailPane.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: listPane.topAnchor),
@@ -688,11 +689,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         detailDivider.isHidden = !hasEntries
         detailPane.isHidden = !hasEntries
         detailDividerHeight.constant = hasEntries ? 1 : 0
+        let changed = listHeight.constant != height
         resizeDetailPane(listHeight: height)
-        guard listHeight.constant != height else { return false }
-        listHeight.constant = height
-        viewer.listHeight = height
-        return true
+        return changed
     }
 
     private func selectionIndexes(for selected: Set<Int>) -> IndexSet {
@@ -845,7 +844,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
-    private func layoutDetails() {
+    private func measureViewport() {
         let viewport = viewer.enclosingScrollView
         let visibleHeight = viewport.map { $0.contentView.bounds.height - $0.contentInsets.top - $0.contentInsets.bottom }
             .flatMap { $0 > 0 ? $0 : nil }
@@ -853,6 +852,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             measuredViewportHeight = visibleHeight
             resizeDetailPane(listHeight: listHeight.constant)
         }
+    }
+
+    private func layoutDetails() {
         guard let document = detailDocument else { return }
         let width = detailScroll.contentSize.width
         guard abs(document.frame.width - width) > 0.5 else { return }
@@ -864,9 +866,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             DashboardAdvancedPage.logDetailPaneHeight(visibleHeight: $0, listHeight: listHeight)
         } ?? 240
 
-        guard viewer.detailHeight != height else { return }
-        detailHeight.constant = height ?? 0
-        viewer.detailHeight = height
+        if listHeight != self.listHeight.constant { self.listHeight.constant = listHeight }
+        if detailHeight.constant != (height ?? 0) { detailHeight.constant = height ?? 0 }
+        viewer.updateHeights(list: listHeight, detail: height)
     }
 
     private func contextMenu(row: Int) -> NSMenu? {
@@ -954,14 +956,40 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
 }
 
+// Draw the border without NSBox subtracting it from the content height.
+private final class DashboardLogBorderBox: NSBox {
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        NSColor.separatorColor.setStroke()
+        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                                  xRadius: cornerRadius, yRadius: cornerRadius)
+        border.lineWidth = 1
+        border.stroke()
+    }
+}
+
 private final class DashboardLogViewer: NSView {
-    var listHeight: CGFloat = 96 {
-        didSet { invalidateIntrinsicContentSize() }
+    private var listHeight: CGFloat = 96
+    private var detailHeight: CGFloat?
+    var viewportDidChange: (() -> Void)?
+
+    func updateHeights(list: CGFloat, detail: CGFloat?) {
+        guard listHeight != list || detailHeight != detail else { return }
+        let previousHeight = intrinsicContentSize.height
+        listHeight = list
+        detailHeight = detail
+        guard intrinsicContentSize.height != previousHeight else { return }
+        heightDidChange()
     }
-    var detailHeight: CGFloat? {
-        didSet { invalidateIntrinsicContentSize() }
+
+    private func heightDidChange() {
+        invalidateIntrinsicContentSize()
+        if let section = SettingsSectionView.enclosing(self) {
+            section.invalidateIntrinsicContentSize()
+            section.needsLayout = true
+        }
     }
-    var layoutDetails: (() -> Void)?
+
     private var viewportObservation: NSObjectProtocol?
     var visibilityDidChange: (() -> Void)?
     #if DEBUG
@@ -970,11 +998,6 @@ private final class DashboardLogViewer: NSView {
 
     override var intrinsicContentSize: NSSize {
         NSSize(width: NSView.noIntrinsicMetric, height: DashboardAdvancedPage.logViewerHeight(listHeight: listHeight, detailHeight: detailHeight))
-    }
-
-    override func layout() {
-        super.layout()
-        layoutDetails?()
     }
 
     var isOnScreen: Bool {
@@ -987,19 +1010,28 @@ private final class DashboardLogViewer: NSView {
         if let viewportObservation { NotificationCenter.default.removeObserver(viewportObservation) }
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        observeViewport()
+    }
+
+    private func observeViewport() {
         if let viewportObservation { NotificationCenter.default.removeObserver(viewportObservation) }
         viewportObservation = nil
-        if window != nil, let clip = enclosingScrollView?.contentView {
+        if let clip = enclosingScrollView?.contentView {
             clip.postsFrameChangedNotifications = true
             viewportObservation = NotificationCenter.default.addObserver(
                 forName: NSView.frameDidChangeNotification, object: clip, queue: nil
             ) { [weak self] _ in
-                self?.needsLayout = true
+                self?.viewportDidChange?()
             }
         }
-        needsLayout = true
+        viewportDidChange?()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observeViewport()
         #if DEBUG
         windowDidChange?()
         #endif
@@ -1018,6 +1050,13 @@ private final class DashboardLogViewer: NSView {
 }
 
 final class DashboardLogDetailScrollView: NSScrollView {
+    var layoutDetails: (() -> Void)?
+
+    override func layout() {
+        super.layout()
+        layoutDetails?()
+    }
+
     override func scrollWheel(with event: NSEvent) {
         if let documentView, documentView.frame.height > contentView.bounds.height {
             super.scrollWheel(with: event)
