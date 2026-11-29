@@ -578,6 +578,7 @@
 "codex.banked_reset.expired_value" = "Scaduto il %1$@";
 
 "dashboard.logs.page.export" = "Esporta registri";
+"dashboard.logs.page.export_full" = "Esporta i log completi";
 "dashboard.logs.page.filter_all" = "Tutti";
 "dashboard.logs.page.filter_info" = "Da INFO in su";
 "dashboard.logs.page.filter_warning" = "Da WARN in su";

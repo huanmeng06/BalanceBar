@@ -25,7 +25,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
     private let levelPicker = NSPopUpButton()
     private let search = DashboardLogSearchField()
-    private let count = NSTextField(labelWithString: "")
+    private let count = DashboardLogCountLabel(labelWithString: "")
+    private let truncationButton = DashboardLogTruncationButton()
+    private lazy var countTrailing = count.trailingAnchor.constraint(equalTo: truncationButton.trailingAnchor)
+    private let exportOverride: (() -> Void)?
     private let newLogsButton = DashboardLogNewEntriesButton()
     private let statusIcon = NSImageView()
     private let status = NSTextField(wrappingLabelWithString: "")
@@ -83,9 +86,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         },
         visibility: ((NSView) -> Bool)? = nil,
+        exportOverride: (() -> Void)? = nil,
         readSnapshot: @escaping () -> SwitchLog.ReadResult = SwitchLog.readSnapshot
     ) {
         self.readSnapshot = readSnapshot
+        self.exportOverride = exportOverride
         self.now = now
         self.schedule = schedule
         visibilityOverride = visibility
@@ -112,6 +117,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         search.setAccessibilityLabel(search.placeholderString)
         clearFiltersButton.title = tr(.keyDashboardLogsPageClearFilters)
         clearFiltersButton.setAccessibilityLabel(clearFiltersButton.title)
+        let truncationHint = tr(.keyDashboardLogsPagePreviewTruncated) + " " + tr(.keyDashboardLogsPageUseExport)
+        truncationButton.toolTip = truncationHint
+        truncationButton.setAccessibilityLabel(truncationHint)
+        truncationButton.setAccessibilityHelp(tr(.keyDashboardLogsPageExportFull))
         updateDetail()
         updateVisibility()
         return viewer
@@ -128,7 +137,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         box.contentView = background
 
         let bar = NSView()
-        for control in [levelPicker, search, count] as [NSView] {
+        for control in [levelPicker, search, count, truncationButton] as [NSView] {
             bar.addSubview(control)
             control.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -151,6 +160,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         count.alignment = .right
         count.isHidden = true
         count.setContentCompressionResistancePriority(toolbarLabelPriority, for: .horizontal)
+        truncationButton.target = self
+        truncationButton.action = #selector(export)
+        truncationButton.isHidden = true
         let preferredSearchWidth = search.widthAnchor.constraint(equalToConstant: 220)
         preferredSearchWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -161,7 +173,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             preferredSearchWidth,
             search.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
             count.leadingAnchor.constraint(greaterThanOrEqualTo: search.trailingAnchor, constant: 12),
-            count.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
+            countTrailing,
+            truncationButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
+            truncationButton.centerYAnchor.constraint(equalTo: count.centerYAnchor),
+            truncationButton.widthAnchor.constraint(equalToConstant: 16),
+            truncationButton.heightAnchor.constraint(equalToConstant: 16),
             count.centerYAnchor.constraint(equalTo: bar.centerYAnchor)
         ])
 
@@ -485,12 +501,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func updateStatus(snapshot: SwitchLog.ReadResult) {
         notices = []
+        var showsTruncation = false
         switch snapshot {
         case .data(_, let truncated, let warnings):
-            if truncated {
-                let text = tr(.keyDashboardLogsPagePreviewTruncated) + " " + tr(.keyDashboardLogsPageUseExport)
-                notices.append(Notice(symbol: "info.circle", text: text))
-            }
+            showsTruncation = truncated && !entries.isEmpty
             if !warnings.isEmpty {
                 let text = tr(.keyDashboardLogsPageReadWarning) + " · " + warnings.joined(separator: " | ")
                 notices.append(Notice(symbol: "exclamationmark.triangle", text: text))
@@ -501,6 +515,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         case .failure(let message):
             showStatus(message, symbol: "exclamationmark.triangle")
         }
+        if !showsTruncation, viewer.window?.firstResponder === truncationButton {
+            viewer.window?.makeFirstResponder(entries.isEmpty ? table : search)
+        }
+        truncationButton.isHidden = !showsTruncation
+        countTrailing.constant = showsTruncation ? -20 : 0
         levelPicker.isEnabled = !entries.isEmpty
         search.isEnabled = !entries.isEmpty
     }
@@ -951,7 +970,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         NSWorkspace.shared.open(SwitchLog.directoryURL)
     }
 
-    func export() {
+    @objc func export() {
+        if let exportOverride {
+            exportOverride()
+            return
+        }
         guard !exportInProgress else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "BalanceBar-Diagnostics.log"
@@ -1473,6 +1496,54 @@ final class DashboardLogNewEntriesButton: NSControl {
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled, acceptsPointer, let action else { return false }
         return sendAction(action, to: target)
+    }
+}
+
+private final class DashboardLogCountLabel: NSTextField {
+    override func alignmentRect(forFrame frame: NSRect) -> NSRect { frame }
+    override func frame(forAlignmentRect alignmentRect: NSRect) -> NSRect { alignmentRect }
+}
+
+final class DashboardLogTruncationButton: NSButton {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isBordered = false
+        imagePosition = .imageOnly
+        image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+        contentTintColor = .secondaryLabelColor
+        focusRingType = .exterior
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    // Size and align the symbol using the full click target.
+    override func alignmentRect(forFrame frame: NSRect) -> NSRect { frame }
+    override func frame(forAlignmentRect alignmentRect: NSRect) -> NSRect { alignmentRect }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self))
+        let overButton = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
+        contentTintColor = overButton ? .labelColor : .secondaryLabelColor
+    }
+
+    override func mouseEntered(with event: NSEvent) { contentTintColor = .labelColor }
+    override func mouseExited(with event: NSEvent) { contentTintColor = .secondaryLabelColor }
+
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}" {
+            performClick(nil)
+        } else {
+            super.keyDown(with: event)
+        }
     }
 }
 

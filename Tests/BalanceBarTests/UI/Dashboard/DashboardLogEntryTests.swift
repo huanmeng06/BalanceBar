@@ -94,20 +94,22 @@ final class DashboardLogEntryTests: XCTestCase {
         let table = try XCTUnwrap(descendantTable(in: viewer))
         let search = try XCTUnwrap(descendant(NSSearchField.self, in: viewer))
 
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 5 }, object: nil)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 4 }, object: nil)
         wait(for: [loaded], timeout: 3)
+        let info = try XCTUnwrap(descendant(DashboardLogTruncationButton.self, in: viewer))
+        XCTAssertFalse(info.isHidden)
         table.selectAll(nil)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(2..<5))
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(1..<4))
         search.stringValue = "category:refresh timeout"
         let edit = Notification(name: NSControl.textDidChangeNotification, object: search)
         search.delegate?.controlTextDidChange?(edit)
-        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 3 }, object: nil)
+        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 2 }, object: nil)
         wait(for: [filtered], timeout: 3)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 2))
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 1))
         search.cancelOperation(nil)
         XCTAssertEqual(search.stringValue, "")
-        XCTAssertEqual(table.numberOfRows, 5)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 3))
+        XCTAssertEqual(table.numberOfRows, 4)
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 2))
         XCTAssertEqual(table.rowHeight, 20)
         XCTAssertTrue((0..<table.numberOfRows).allSatisfy { table.rect(ofRow: $0).height == 20 })
     }
@@ -336,16 +338,16 @@ final class DashboardLogEntryTests: XCTestCase {
         waitUntil { !button.isHidden }
         XCTAssertEqual(table.numberOfRows, 41)
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        waitUntil { table.numberOfRows == 40 }
-        // Three entries were trimmed, then one nonselectable notice was added.
-        XCTAssertEqual(scroll.contentView.bounds.minY, table.rect(ofRow: 12).minY + 3, accuracy: 0.5)
+        waitUntil { table.numberOfRows == 39 }
+        // Three entries were trimmed. Truncation lives in the toolbar.
+        XCTAssertEqual(scroll.contentView.bounds.minY, table.rect(ofRow: 11).minY + 3, accuracy: 0.5)
         XCTAssertEqual(button.title, "1 new log entries")
         XCTAssertTrue(NSEdgeInsetsEqual(scroll.contentInsets, insets))
         search.stringValue = "category:refresh Row"
         search.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: search))
         waitUntil { button.isHidden }
         XCTAssertTrue(NSEdgeInsetsEqual(scroll.contentInsets, insets))
-        XCTAssertEqual(scroll.contentView.bounds.minY, table.rect(ofRow: 12).minY + 3, accuracy: 0.5)
+        XCTAssertEqual(scroll.contentView.bounds.minY, table.rect(ofRow: 11).minY + 3, accuracy: 0.5)
 
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: table.bounds.maxY - scroll.contentView.bounds.height))
@@ -894,6 +896,63 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
+    func testTruncationMovesToToolbarWithoutMovingTheListAndUsesSharedExport() throws {
+        let rows = (0..<40).map { prefix + "Event \($0)" }
+        let source = LiveLogSource(rows)
+        var time: TimeInterval = 0
+        var exports = 0
+        let page = DashboardLogsPage(now: { time }, visibility: { _ in true },
+                                     exportOverride: { exports += 1 }, readSnapshot: source.read)
+        let viewer = page.makeViewer()
+        viewer.frame.size = NSSize(width: 620, height: 562)
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+        let info = try XCTUnwrap(descendant(DashboardLogTruncationButton.self, in: viewer))
+        let toolbar = try XCTUnwrap(info.superview)
+        let count = try XCTUnwrap(toolbar.subviews.compactMap { $0 as? NSTextField }.first { !($0 is NSSearchField) })
+        waitUntil { table.numberOfRows == 40 }
+        viewer.layoutSubtreeIfNeeded()
+        XCTAssertTrue(info.isHidden)
+        XCTAssertEqual(count.frame.maxX, toolbar.bounds.maxX - 12, accuracy: 0.5)
+        table.selectRowIndexes(IndexSet(integer: 12), byExtendingSelection: false)
+        let y = table.rect(ofRow: 9).minY + 3
+        clip.scroll(to: NSPoint(x: 0, y: y))
+        source.set(rows + [prefix + "Appended"], truncated: true)
+        time = 1
+        postLogAppend()
+        waitUntil { table.numberOfRows == 41 }
+        viewer.layoutSubtreeIfNeeded()
+        XCTAssertFalse(info.isHidden)
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
+        XCTAssertEqual(table.selectedRow, 12)
+        XCTAssertEqual(count.frame.maxX, info.frame.minX - 4, accuracy: 0.5)
+        XCTAssertEqual(info.frame.size, NSSize(width: 16, height: 16))
+        let hint = tr(.keyDashboardLogsPagePreviewTruncated) + " " + tr(.keyDashboardLogsPageUseExport)
+        XCTAssertEqual(info.toolTip, hint)
+        XCTAssertEqual(info.accessibilityLabel(), hint)
+        XCTAssertEqual(info.accessibilityHelp(), tr(.keyDashboardLogsPageExportFull))
+
+        let relay = DashboardPreferencePageRelay()
+        relay.onExportLog = { page.export() }
+        let advanced = DashboardAdvancedPage().make(.init(relay: relay, logViewer: nil))
+        let export = try XCTUnwrap(descendant(NSButton.self, in: advanced, where: {
+            $0.action == #selector(DashboardPreferencePageRelay.exportLog(_:))
+        }))
+        info.performClick(nil)
+        XCTAssertEqual(exports, 1)
+        XCTAssertTrue(export.sendAction(export.action, to: export.target))
+        XCTAssertEqual(exports, 2)
+
+        source.set(rows + [prefix + "Appended"])
+        time = 2
+        postLogAppend()
+        waitUntil { info.isHidden }
+        viewer.layoutSubtreeIfNeeded()
+        XCTAssertEqual(count.frame.maxX, toolbar.bounds.maxX - 12, accuracy: 0.5)
+    }
+
+    @MainActor
     func testCompactFilterStatusGrowsWithLiveErrorsAndCanClearFilters() throws {
         let language = AppLanguage.selected
         AppLanguage.selected = .english
@@ -911,18 +970,18 @@ final class DashboardLogEntryTests: XCTestCase {
         let picker = try XCTUnwrap(descendant(NSPopUpButton.self, in: viewer))
         let search = try XCTUnwrap(descendant(NSSearchField.self, in: viewer))
         let clear = try XCTUnwrap(descendant(NSButton.self, in: viewer, where: { $0.title == tr(.keyDashboardLogsPageClearFilters) }))
-        waitUntil { table.numberOfRows == 31 }
+        waitUntil { table.numberOfRows == 30 }
 
         picker.selectItem(at: 3)
         XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
-        XCTAssertEqual(table.numberOfRows, 1)
+        XCTAssertEqual(table.numberOfRows, 0)
         viewer.layoutSubtreeIfNeeded()
-        XCTAssertEqual(scroll.frame.height, 92)
-        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 92, detailHeight: nil))
+        XCTAssertEqual(scroll.frame.height, 72)
+        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 72, detailHeight: nil))
         XCTAssertFalse(clear.isHidden)
         let stack = try XCTUnwrap(clear.superview)
         let center = scroll.convert(NSPoint(x: stack.bounds.midX, y: stack.bounds.midY), from: stack)
-        XCTAssertEqual(center.y, scroll.isFlipped ? 56 : 36, accuracy: 1)
+        XCTAssertEqual(center.y, 36, accuracy: 1)
 
         func error(_ index: Int) -> String {
             "[2026-11-28T14:51:41.995Z] [ERROR] [refresh] [session=pending] Error \(index)"
@@ -930,16 +989,16 @@ final class DashboardLogEntryTests: XCTestCase {
         source.set(lines + [error(0)], truncated: true)
         time = 1
         postLogAppend()
-        waitUntil { table.numberOfRows == 2 }
-        XCTAssertEqual(scroll.frame.height, 40)
-        XCTAssertLessThanOrEqual(table.rect(ofRow: 1).maxY, scroll.contentView.bounds.maxY)
-        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 40, detailHeight: 240))
+        waitUntil { table.numberOfRows == 1 }
+        XCTAssertEqual(scroll.frame.height, 20)
+        XCTAssertLessThanOrEqual(table.rect(ofRow: 0).maxY, scroll.contentView.bounds.maxY)
+        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 20, detailHeight: 240))
         XCTAssertTrue(clear.isHidden)
 
         source.set(lines + (0..<14).map(error), truncated: true)
         time = 2
         postLogAppend()
-        waitUntil { table.numberOfRows == 15 }
+        waitUntil { table.numberOfRows == 14 }
         XCTAssertEqual(scroll.frame.height, 260)
         search.stringValue = "impossible"
         search.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: search))

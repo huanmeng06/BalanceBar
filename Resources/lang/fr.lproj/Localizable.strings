@@ -578,6 +578,7 @@
 "codex.banked_reset.expired_value" = "Expiré le %1$@";
 
 "dashboard.logs.page.export" = "Exporter les journaux";
+"dashboard.logs.page.export_full" = "Exporter les journaux complets";
 "dashboard.logs.page.filter_all" = "Tous";
 "dashboard.logs.page.filter_info" = "INFO et plus";
 "dashboard.logs.page.filter_warning" = "WARN et plus";

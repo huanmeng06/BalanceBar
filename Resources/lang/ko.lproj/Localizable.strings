@@ -578,6 +578,7 @@
 "codex.banked_reset.expired_value" = "%1$@에 만료됨";
 
 "dashboard.logs.page.export" = "로그 내보내기";
+"dashboard.logs.page.export_full" = "전체 로그 내보내기";
 "dashboard.logs.page.filter_all" = "모두";
 "dashboard.logs.page.filter_info" = "INFO 이상";
 "dashboard.logs.page.filter_warning" = "WARN 이상";

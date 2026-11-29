@@ -578,6 +578,7 @@
 "codex.banked_reset.expired_value" = "%1$@ 已过期";
 
 "dashboard.logs.page.export" = "导出日志";
+"dashboard.logs.page.export_full" = "导出完整日志";
 "dashboard.logs.page.filter_all" = "全部";
 "dashboard.logs.page.filter_info" = "INFO 及以上";
 "dashboard.logs.page.filter_warning" = "WARN 及以上";

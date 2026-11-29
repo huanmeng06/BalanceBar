@@ -578,6 +578,7 @@
 "codex.banked_reset.expired_value" = "Abgelaufen am %1$@";
 
 "dashboard.logs.page.export" = "Protokolle exportieren";
+"dashboard.logs.page.export_full" = "Vollständige Protokolle exportieren";
 "dashboard.logs.page.filter_all" = "Alle";
 "dashboard.logs.page.filter_info" = "Ab INFO";
 "dashboard.logs.page.filter_warning" = "Ab WARN";

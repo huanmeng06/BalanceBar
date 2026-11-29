@@ -578,6 +578,7 @@
 "codex.banked_reset.expired_value" = "%1$@ に期限切れ";
 
 "dashboard.logs.page.export" = "ログを書き出す";
+"dashboard.logs.page.export_full" = "完全なログを書き出す";
 "dashboard.logs.page.filter_all" = "すべて";
 "dashboard.logs.page.filter_info" = "INFO 以上";
 "dashboard.logs.page.filter_warning" = "WARN 以上";

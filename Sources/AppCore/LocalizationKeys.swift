@@ -440,6 +440,7 @@
     case keyDashboardGeneralAndRefreshPagesProviderChangesAreStillTriggeredImmediatelyByCcSwitchDatabaseEventsThisIntervalIsOnlyTheFallbackCheckFrequency = "dashboard.general.and.refresh.pages.provider_changes_are_still_triggered_immediately_by_cc_switch_database_events_this_interval_is_only_the_fallback_check_frequency"
     case keyDashboardLogsPageNoLogsYet = "dashboard.logs.page.no_logs_yet"
     case keyDashboardLogsPageExport = "dashboard.logs.page.export"
+    case keyDashboardLogsPageExportFull = "dashboard.logs.page.export_full"
     case keyDashboardLogsPageFilterAll = "dashboard.logs.page.filter_all"
     case keyDashboardLogsPageFilterInfo = "dashboard.logs.page.filter_info"
     case keyDashboardLogsPageFilterWarning = "dashboard.logs.page.filter_warning"

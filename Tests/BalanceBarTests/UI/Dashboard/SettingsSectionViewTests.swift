@@ -460,10 +460,10 @@ final class SettingsSectionViewTests: XCTestCase {
         check(157)
         visible = true
         logs.updateVisibility()
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 758 }, object: nil)
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 757 }, object: nil)
         wait(for: [loaded], timeout: 3)
         check(736)
-        for selection in [IndexSet(integer: 757), IndexSet(integer: 756), IndexSet([756, 757]), IndexSet()] {
+        for selection in [IndexSet(integer: 756), IndexSet(integer: 755), IndexSet([755, 756]), IndexSet()] {
             table.selectRowIndexes(selection, byExtendingSelection: false)
             check(736)
         }
@@ -476,7 +476,7 @@ final class SettingsSectionViewTests: XCTestCase {
         let picker = try XCTUnwrap(descendants(of: viewer).compactMap { $0 as? NSPopUpButton }.first)
         picker.selectItem(at: 3)
         XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
-        check(153)
+        check(133)
         let clear = try XCTUnwrap(descendants(of: viewer).compactMap { $0 as? NSButton }
             .first { $0.title == tr(.keyDashboardLogsPageClearFilters) })
         clear.performClick(nil)
