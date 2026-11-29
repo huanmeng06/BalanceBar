@@ -10410,13 +10410,18 @@ final class DashboardPreferencePagesTests: XCTestCase {
             XCTAssertNil(view(withIdentifier: "openCodexManualPortRow", in: page))
             XCTAssertNil(view(withIdentifier: "openCodexDashboardRow", in: page))
 
-            let reloadButton = try XCTUnwrap(
+            let revealButton = try XCTUnwrap(
                 descendants(of: page)
                     .compactMap { $0 as? NSButton }
-                    .first { $0.title == tr(.keyDashboardAdvancedPageReload, language: language) }
+                    .first { $0.title == tr(.keyDashboardAdvancedPageShowInFinder, language: language) }
             )
-            XCTAssertNotNil(SettingsRowView.enclosing(reloadButton))
-            XCTAssertNotNil(SettingsSectionView.enclosing(reloadButton))
+            let row = try XCTUnwrap(SettingsRowView.enclosing(revealButton))
+            let controls = try XCTUnwrap(row.accessoryView as? NSStackView)
+            XCTAssertEqual(controls.arrangedSubviews.compactMap { ($0 as? NSButton)?.action }, [
+                #selector(DashboardPreferencePageRelay.revealLog(_:)),
+                #selector(DashboardPreferencePageRelay.exportLog(_:))
+            ])
+            XCTAssertNotNil(SettingsSectionView.enclosing(revealButton))
         }
     }
 

@@ -1,12 +1,13 @@
 import AppKit
 
 final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
-    private let viewer = NSView()
+    private let viewer = DashboardLogViewer()
     private let table = DashboardLogTableView()
     private let scroll = NSScrollView()
     private let levelPicker = NSPopUpButton()
     private let search = DashboardLogSearchField()
     private let count = NSTextField(labelWithString: "")
+    private let newLogsButton = NSButton(title: "", target: nil, action: nil)
     private let statusIcon = NSImageView()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let statusStack = NSStackView()
@@ -18,9 +19,29 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private var visibleEntries: [DashboardLogEntry] = []
     private var expandedIDs: Set<Int> = []
     private var timestamps: [String] = []
-    private var notices: [(symbol: String, text: String)] = []
+    private struct Notice: Equatable {
+        let symbol: String
+        let text: String
+    }
+
+    private var notices: [Notice] = []
     private var columnWidth: CGFloat = 0
     private let readSnapshot: () -> SwitchLog.ReadResult
+    private let now: () -> TimeInterval
+    private let schedule: (TimeInterval, DispatchWorkItem) -> Void
+    private let visibilityOverride: ((NSView) -> Bool)?
+    private var isVisible = false
+    private var reading = false
+    private var dirty = true
+    private var lastRefreshStart: TimeInterval?
+    private var scheduledRefresh: DispatchWorkItem?
+    private var pendingUpdate: (result: SwitchLog.ReadResult, entries: [DashboardLogEntry])?
+    private var latestEntries: [DashboardLogEntry]?
+    private var nextLogID = 0
+    private var unseenEntries: [DashboardLogEntry] = []
+    private var updatingRows = false
+    private var showingNewLogs = false
+    private var announcedNewLogs = false
 
     private struct ScrollPosition {
         let atBottom: Bool
@@ -33,10 +54,26 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let datedClock = timestampFormatter("MM-dd HH:mm:ss.SSS")
     private let utcClock = timestampFormatter("HH:mm:ss.SSS'Z'", timeZone: TimeZone(secondsFromGMT: 0)!)
 
-    init(readSnapshot: @escaping () -> SwitchLog.ReadResult = SwitchLog.readSnapshot) {
+    init(
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        schedule: @escaping (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        },
+        visibility: ((NSView) -> Bool)? = nil,
+        readSnapshot: @escaping () -> SwitchLog.ReadResult = SwitchLog.readSnapshot
+    ) {
         self.readSnapshot = readSnapshot
+        self.now = now
+        self.schedule = schedule
+        visibilityOverride = visibility
         super.init()
         configureViewer()
+        observeLiveUpdates()
+    }
+
+    deinit {
+        scheduledRefresh?.cancel()
+        NotificationCenter.default.removeObserver(self)
     }
 
     func makeViewer() -> NSView {
@@ -50,7 +87,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         levelPicker.setAccessibilityLabel(tr(.keyDashboardLogsPageFilterAccessibility))
         search.placeholderString = tr(.keyDashboardLogsPageSearch)
         search.setAccessibilityLabel(search.placeholderString)
-        refresh()
+        updateVisibility()
         return viewer
     }
 
@@ -152,9 +189,19 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         statusStack.addArrangedSubview(status)
         statusStack.isHidden = true
 
+        newLogsButton.bezelStyle = .push
+        newLogsButton.controlSize = .small
+        newLogsButton.font = .systemFont(ofSize: 11)
+        newLogsButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
+        newLogsButton.imagePosition = .imageLeading
+        newLogsButton.target = self
+        newLogsButton.action = #selector(jumpToNewLogs)
+        newLogsButton.isHidden = true
+        newLogsButton.alphaValue = 0
+
         viewer.addSubview(box)
         box.translatesAutoresizingMaskIntoConstraints = false
-        for view in [bar, divider, scroll, statusStack] {
+        for view in [bar, divider, scroll, statusStack, newLogsButton] {
             background.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -175,6 +222,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             scroll.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -1),
+            newLogsButton.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            newLogsButton.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -8),
             statusStack.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             statusStack.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             statusStack.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -48),
@@ -183,11 +232,79 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         ])
     }
 
-    func refresh() {
+    private func observeLiveUpdates() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(logDidAppend), name: SwitchLog.didAppendNotification, object: nil)
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                     NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification] {
+            center.addObserver(self, selector: #selector(windowVisibilityDidChange(_:)), name: name, object: nil)
+        }
+        center.addObserver(self, selector: #selector(windowFocusDidChange(_:)),
+                           name: DashboardSearchWindow.didChangeFirstResponder, object: nil)
+        center.addObserver(self, selector: #selector(clipDidScroll),
+                           name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        viewer.visibilityDidChange = { [weak self] in self?.updateVisibility() }
+    }
+
+    @objc private func logDidAppend() {
+        dirty = true
+        scheduleRefresh()
+    }
+
+    @objc private func windowVisibilityDidChange(_ notification: Notification) {
+        guard notification.object as? NSWindow === viewer.window else { return }
+        if notification.name == NSWindow.willCloseNotification {
+            setVisible(false)
+        } else {
+            updateVisibility()
+        }
+    }
+
+    @objc private func windowFocusDidChange(_ notification: Notification) {
+        guard notification.object as? NSWindow === viewer.window, pendingUpdate != nil else { return }
+        // Finish the field-editor handoff before mutating the table.
+        DispatchQueue.main.async { [weak self] in self?.applyPendingUpdate() }
+    }
+
+    func updateVisibility() {
+        setVisible(visibilityOverride?(viewer) ?? viewer.isOnScreen)
+    }
+
+    private func setVisible(_ visible: Bool) {
+        guard visible != isVisible else { return }
+        isVisible = visible
         refreshGeneration += 1
+        scheduledRefresh?.cancel()
+        scheduledRefresh = nil
+        lastRefreshStart = nil
+        reading = false
+        dirty = true
+        if visible { scheduleRefresh() }
+    }
+
+    private func scheduleRefresh() {
+        guard isVisible, dirty, !reading, scheduledRefresh == nil else { return }
+        let delay = lastRefreshStart.map { 1 - (now() - $0) } ?? 0
+        if delay <= 0 {
+            refresh()
+        } else {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.scheduledRefresh = nil
+                self.scheduleRefresh()
+            }
+            scheduledRefresh = work
+            schedule(delay, work)
+        }
+    }
+
+    private func refresh() {
+        reading = true
+        dirty = false
+        lastRefreshStart = now()
         let generation = refreshGeneration
         let readSnapshot = self.readSnapshot
-        let position = scrollPosition()
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let snapshot = readSnapshot()
             let parsed: [DashboardLogEntry]
@@ -195,28 +312,114 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             else { parsed = [] }
             DispatchQueue.main.async {
                 guard let self, generation == self.refreshGeneration else { return }
-                self.apply(snapshot: snapshot, entries: parsed, position: position)
+                self.reading = false
+                self.stage(snapshot: snapshot, parsed: parsed)
+                self.scheduleRefresh()
             }
         }
     }
 
-    private func apply(snapshot: SwitchLog.ReadResult, entries: [DashboardLogEntry], position: ScrollPosition) {
-        let previous = self.entries
-        let selected = DashboardLogEntry.restoredIDs(selectedIDs(), from: previous, to: entries)
-        expandedIDs = DashboardLogEntry.restoredIDs(expandedIDs, from: previous, to: entries)
-        let anchor = position.id.flatMap { DashboardLogEntry.restoredIDs([$0], from: previous, to: entries).first }
-        self.entries = entries
+    private var isSelectingDetailText: Bool {
+        guard let responder = viewer.window?.firstResponder else { return false }
+        if let field = responder as? DashboardLogDetailTextField {
+            return field.isSelectable && field.isDescendant(of: table)
+        }
+        if let editor = responder as? NSTextView, editor.isFieldEditor,
+           let field = editor.delegate as? DashboardLogDetailTextField {
+            return field.isDescendant(of: table)
+        }
+        return false
+    }
 
+    private func stage(snapshot: SwitchLog.ReadResult, parsed: [DashboardLogEntry]) {
+        let previous = latestEntries ?? []
+        let next = DashboardLogEntry.align(parsed, after: previous, nextID: &nextLogID)
+        if case .data = snapshot {
+            if latestEntries != nil, !scrollPosition().atBottom || isSelectingDetailText {
+                let previousIDs = Set(previous.map(\.id))
+                unseenEntries.append(contentsOf: next.filter { !previousIDs.contains($0.id) })
+            }
+            latestEntries = next
+        } else if case .empty = snapshot {
+            latestEntries = []
+        }
+        pendingUpdate = (snapshot, next)
+        applyPendingUpdate()
+        updateNewLogsButton()
+    }
+
+    private func applyPendingUpdate() {
+        guard isVisible, !isSelectingDetailText, let update = pendingUpdate else { return }
+        pendingUpdate = nil
+        let position = scrollPosition()
+        let oldEntries = entries
+        let oldVisible = visibleEntries
+        let oldTimestamps = timestamps
+        let oldNotices = notices
+        let selected = selectedIDs()
+        let overlap = DashboardLogEntry.overlap(from: oldEntries, to: update.entries)
+        let retained = Set(oldEntries.suffix(overlap).map(\.id))
+        let hasStableOverlap = overlap > 0 && oldEntries.suffix(overlap).map(\.id) == update.entries.prefix(overlap).map(\.id)
+        entries = update.entries
+        expandedIDs.formIntersection(entries.map(\.id))
+        updateStatus(snapshot: update.result)
+        updateDisplayedEntries()
+
+        updatingRows = true
+        if hasStableOverlap || oldEntries.isEmpty || entries.isEmpty {
+            let replaceNotices = oldNotices != notices
+            var removed = IndexSet(oldVisible.indices.filter { !retained.contains(oldVisible[$0].id) }
+                .map { $0 + oldNotices.count })
+            var inserted = IndexSet(visibleEntries.indices.filter { !retained.contains(visibleEntries[$0].id) }
+                .map { $0 + notices.count })
+            if replaceNotices {
+                removed.insert(integersIn: 0..<oldNotices.count)
+                inserted.insert(integersIn: 0..<notices.count)
+            }
+            if !removed.isEmpty || !inserted.isEmpty {
+                table.beginUpdates()
+                if !removed.isEmpty { table.removeRows(at: removed, withAnimation: []) }
+                if !inserted.isEmpty { table.insertRows(at: inserted, withAnimation: []) }
+                table.endUpdates()
+            }
+            if let first = visibleEntries.first, retained.contains(first.id),
+               let oldIndex = oldVisible.firstIndex(where: { $0.id == first.id }),
+               oldTimestamps[oldIndex] != timestamps.first {
+                let row = notices.count
+                table.noteHeightOfRows(withIndexesChanged: IndexSet(integer: row))
+                if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
+                    configure(cell, row: row, animate: false)
+                }
+            }
+        } else {
+            table.reloadData()
+        }
+        let selection = selectionIndexes(for: selected)
+        if table.selectedRowIndexes != selection { table.selectRowIndexes(selection, byExtendingSelection: false) }
+        if position.atBottom {
+            scrollToBottom()
+        } else if let anchor = position.id, let row = row(forID: anchor) {
+            scrollTo(y: table.rect(ofRow: row).minY + position.offset)
+        } else if hasStableOverlap, !visibleEntries.isEmpty {
+            scrollTo(y: table.rect(ofRow: notices.count).minY)
+        } else {
+            scrollToBottom()
+        }
+        updatingRows = false
+        clearNewLogsAtBottom()
+    }
+
+    private func updateStatus(snapshot: SwitchLog.ReadResult) {
         notices = []
         switch snapshot {
         case .data(_, let truncated, let warnings):
             if truncated {
                 let text = tr(.keyDashboardLogsPagePreviewTruncated) + " " + tr(.keyDashboardLogsPageUseExport)
-                notices.append(("info.circle", text))
+                notices.append(Notice(symbol: "info.circle", text: text))
             }
             if !warnings.isEmpty {
                 let text = tr(.keyDashboardLogsPageReadWarning) + " · " + warnings.joined(separator: " | ")
-                notices.append(("exclamationmark.triangle", text))
+                notices.append(Notice(symbol: "exclamationmark.triangle", text: text))
             }
             showStatus(tr(.keyDashboardLogsPageNoMatches))
         case .empty:
@@ -226,12 +429,53 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
         levelPicker.isEnabled = !entries.isEmpty
         search.isEnabled = !entries.isEmpty
-        reload(selected: selected)
+    }
 
-        if !position.atBottom, let anchor, let row = row(forID: anchor) {
-            scrollTo(y: table.rect(ofRow: row).minY + position.offset)
-        } else {
-            scrollToBottom()
+    @objc private func clipDidScroll() {
+        guard !updatingRows, !unseenEntries.isEmpty else { return }
+        clearNewLogsAtBottom()
+    }
+
+    private func clearNewLogsAtBottom() {
+        if scrollPosition().atBottom && !isSelectingDetailText {
+            unseenEntries.removeAll()
+            announcedNewLogs = false
+        }
+        updateNewLogsButton()
+    }
+
+    @objc private func jumpToNewLogs() {
+        viewer.window?.makeFirstResponder(table)
+        applyPendingUpdate()
+        scrollToBottom()
+        clearNewLogsAtBottom()
+    }
+
+    private func updateNewLogsButton() {
+        let count = unseenEntries.lazy.filter(filter.matches).count
+        let show = count > 0
+        if show {
+            newLogsButton.isHidden = false
+            let number = count.formatted()
+            let title = tr(.keyDashboardLogsPageNewLogs, arguments: [number])
+            newLogsButton.title = title
+            newLogsButton.setAccessibilityLabel(title)
+            if !announcedNewLogs {
+                announcedNewLogs = true
+                NSAccessibility.post(element: newLogsButton, notification: .announcementRequested, userInfo: [
+                    .announcement: tr(.keyDashboardLogsPageNewLogsAnnouncement, arguments: [number]),
+                    .priority: NSAccessibilityPriorityLevel.medium.rawValue
+                ])
+            }
+        }
+        guard show != showingNewLogs else { return }
+        showingNewLogs = show
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.15
+            newLogsButton.animator().alphaValue = show ? 1 : 0
+        } completionHandler: { [weak self] in
+            guard let self, !self.showingNewLogs else { return }
+            self.newLogsButton.isHidden = true
         }
     }
 
@@ -285,12 +529,17 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let selected = selectedIDs()
         filter = next
         if !entries.isEmpty { showStatus(tr(.keyDashboardLogsPageNoMatches)) }
-        reload(selected: selected)
+        updatingRows = true
+        updateDisplayedEntries()
+        table.reloadData()
+        table.selectRowIndexes(selectionIndexes(for: selected), byExtendingSelection: false)
         if followTail { scrollToBottom() }
         else if let row = table.selectedRowIndexes.first { table.scrollRowToVisible(row) }
+        updatingRows = false
+        clearNewLogsAtBottom()
     }
 
-    private func reload(selected: Set<Int>) {
+    private func updateDisplayedEntries() {
         visibleEntries = entries.filter(filter.matches)
         var previous: Date?
         timestamps = visibleEntries.map { entry in
@@ -311,10 +560,12 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             ? tr(.keyDashboardLogsPageFilteredCount, arguments: [visible, total])
             : tr(.keyDashboardLogsPageCount, arguments: [total])
         statusStack.isHidden = !visibleEntries.isEmpty
-        table.reloadData()
-        table.selectRowIndexes(IndexSet(visibleEntries.indices.compactMap { index in
+    }
+
+    private func selectionIndexes(for selected: Set<Int>) -> IndexSet {
+        IndexSet(visibleEntries.indices.compactMap { index in
             selected.contains(visibleEntries[index].id) ? index + notices.count : nil
-        }), byExtendingSelection: false)
+        })
     }
 
     private func selectedIDs() -> Set<Int> {
@@ -326,7 +577,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let row = max(notices.count, table.rows(in: clip).location)
         let id = entry(at: row)?.id
         let offset = id == nil ? 0 : clip.minY - table.rect(ofRow: row).minY
-        return ScrollPosition(atBottom: clip.maxY + 1 >= table.bounds.maxY, id: id, offset: offset)
+        return ScrollPosition(atBottom: clip.maxY + 2 >= table.bounds.maxY, id: id, offset: offset)
     }
 
     private func scrollTo(y: CGFloat) {
@@ -376,7 +627,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         guard expandedIDs.contains(entry.id) else { return DashboardLogRowView.headerHeight }
         let layout = cellLayout(row: row)
         let details = detailLines(for: entry, showMessage: messageNeedsDetail(entry, layout: layout))
-        return DashboardLogRowView.headerHeight + 7 + DashboardLogCellView.detailHeight(details, width: layout.panelWidth)
+        return DashboardLogRowView.headerHeight + 2 * DashboardLogCellView.panelGap + DashboardLogCellView.detailHeight(details, width: layout.panelWidth)
     }
 
     private func cellLayout(row: Int) -> DashboardLogCellView.Layout {
@@ -595,6 +846,31 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
+}
+
+private final class DashboardLogViewer: NSView {
+    var visibilityDidChange: (() -> Void)?
+
+    var isOnScreen: Bool {
+        guard let window else { return false }
+        return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+            && !isHiddenOrHasHiddenAncestor
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        visibilityDidChange?()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        visibilityDidChange?()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        visibilityDidChange?()
+    }
 }
 
 final class DashboardLogTableView: NSTableView {

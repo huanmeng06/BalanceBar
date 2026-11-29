@@ -312,6 +312,7 @@ final class DashboardToolbarController: NSObject, NSToolbarDelegate, NSSearchFie
 
 /// Window-scoped shortcut without a global event monitor or menu dependency.
 final class DashboardSearchWindow: NSWindow {
+    static let didChangeFirstResponder = Notification.Name("BalanceBar.Dashboard.didChangeFirstResponder")
     weak var searchController: DashboardToolbarController?
     /// A shell rebuild can change page and sidebar selection. Keep the live
     /// sidebar field editor and its marked text through those changes.
@@ -330,7 +331,12 @@ final class DashboardSearchWindow: NSWindow {
            searchController?.hostsSearchResponder(responder) != true {
             return true
         }
-        return super.makeFirstResponder(responder)
+        let previous = firstResponder
+        let changed = super.makeFirstResponder(responder)
+        if changed, previous !== firstResponder {
+            NotificationCenter.default.post(name: Self.didChangeFirstResponder, object: self)
+        }
+        return changed
     }
 
     override func cancelOperation(_ sender: Any?) {

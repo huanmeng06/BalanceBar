@@ -10,7 +10,7 @@ struct DashboardLogEntry: Equatable {
         var value: String
     }
 
-    let id: Int
+    var id: Int
     var date: Date?
     var rawTimestamp: String
     var level: Level?
@@ -80,14 +80,44 @@ struct DashboardLogEntry: Equatable {
         return result
     }
 
-    /// Match occurrences from the end so a trimmed prefix can drop duplicate records too.
-    static func restoredIDs(_ ids: Set<Int>, from previous: [Self], to current: [Self]) -> Set<Int> {
-        var candidates = Dictionary(grouping: current, by: \.rawLine)
-        var restored: Set<Int> = []
-        for entry in previous.reversed() {
-            guard let match = candidates[entry.rawLine]?.popLast() else { continue }
-            if ids.contains(entry.id) { restored.insert(match.id) }
+    /// Length of the longest old suffix that is also the new prefix.
+    static func overlap(from old: [Self], to new: [Self]) -> Int {
+        guard !new.isEmpty else { return 0 }
+        let pattern = new.map(\.rawLine)
+        var borders = Array(repeating: 0, count: pattern.count)
+        var length = 0
+        for index in pattern.indices.dropFirst() {
+            while length > 0 && pattern[index] != pattern[length] { length = borders[length - 1] }
+            if pattern[index] == pattern[length] { length += 1 }
+            borders[index] = length
         }
-        return restored
+        length = 0
+        for entry in old {
+            while length > 0 && (length == pattern.count || entry.rawLine != pattern[length]) {
+                length = borders[length - 1]
+            }
+            if entry.rawLine == pattern[length] { length += 1 }
+        }
+        return length
+    }
+
+    static func align(_ parsed: [Self], after previous: [Self], nextID: inout Int) -> [Self] {
+        let count = overlap(from: previous, to: parsed)
+        let retained = previous.suffix(count)
+        var entries = parsed
+        if count > 0 {
+            for (index, old) in retained.enumerated() { entries[index].id = old.id }
+        } else {
+            // A replacement snapshot can still contain exact matches out of sequence.
+            var candidates = Dictionary(grouping: previous, by: \.rawLine)
+            for index in entries.indices.reversed() {
+                entries[index].id = candidates[entries[index].rawLine]?.popLast()?.id ?? -1
+            }
+        }
+        for index in entries.indices where count > 0 ? index >= count : entries[index].id == -1 {
+            entries[index].id = nextID
+            nextID += 1
+        }
+        return entries
     }
 }

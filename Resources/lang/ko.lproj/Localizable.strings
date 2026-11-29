@@ -145,7 +145,6 @@
 "dashboard.about.page.github_actions_build_help" = "이 버전은 GitHub Actions가 오픈 소스 코드로 빌드했습니다. 클릭하여 실행 기록을 확인하세요.";
 "dashboard.about.page.a_cc_switch_based_menu_bar_balance_viewer" = "메뉴 막대에서 공식 할당량 보기, CC Switch와 함께 사용하면 타사 잔액도 확인";
 "dashboard.about.page.open_the_balancebar_github_repository" = "BalanceBar GitHub 저장소 열기";
-"dashboard.advanced.page.reload" = "다시 불러오기";
 "dashboard.advanced.page.show_in_finder" = "Finder에서 보기";
 "dashboard.advanced.page.diagnostics" = "진단";
 "dashboard.advanced.page.debug_log" = "디버그 로그";
@@ -562,6 +561,8 @@
 "dashboard.logs.page.no_matches" = "조건에 맞는 로그가 없습니다";
 "dashboard.logs.page.preview_truncated" = "최근 160KB만 표시합니다.";
 "dashboard.logs.page.use_export" = "전체 로그는 로그 내보내기를 사용하세요.";
+"dashboard.logs.page.new_logs" = "새 로그 %1$@개";
+"dashboard.logs.page.new_logs_announcement" = "새 로그가 %1$@개 있습니다";
 "dashboard.logs.page.copy_line" = "이 줄 복사";
 "dashboard.logs.page.copy_lines" = "%1$@줄 복사";
 "dashboard.logs.page.copy_message" = "메시지 복사";

@@ -145,7 +145,6 @@
 "dashboard.about.page.github_actions_build_help" = "此版本由 GitHub Actions 從開源程式碼建置，點擊查看建置記錄。";
 "dashboard.about.page.a_cc_switch_based_menu_bar_balance_viewer" = "在選單列檢視官方配額，配合 CC Switch 亦可檢視第三方餘額";
 "dashboard.about.page.open_the_balancebar_github_repository" = "開啟 BalanceBar GitHub 儲存庫";
-"dashboard.advanced.page.reload" = "重新載入";
 "dashboard.advanced.page.show_in_finder" = "在 Finder 中顯示";
 "dashboard.advanced.page.diagnostics" = "診斷";
 "dashboard.advanced.page.debug_log" = "偵錯日誌";
@@ -562,6 +561,8 @@
 "dashboard.logs.page.no_matches" = "沒有符合條件的日誌";
 "dashboard.logs.page.preview_truncated" = "只顯示最近 160 KB。";
 "dashboard.logs.page.use_export" = "完整日誌請用「匯出」。";
+"dashboard.logs.page.new_logs" = "%1$@ 筆新日誌";
+"dashboard.logs.page.new_logs_announcement" = "有 %1$@ 筆新日誌";
 "dashboard.logs.page.copy_line" = "複製這一行";
 "dashboard.logs.page.copy_lines" = "複製 %1$@ 行";
 "dashboard.logs.page.copy_message" = "複製訊息";

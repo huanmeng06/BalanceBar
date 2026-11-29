@@ -145,7 +145,6 @@
 "dashboard.about.page.github_actions_build_help" = "Diese Version wurde von GitHub Actions aus dem Open-Source-Code erstellt. Klicken, um den Build-Auftrag anzusehen.";
 "dashboard.about.page.a_cc_switch_based_menu_bar_balance_viewer" = "Offizielle Kontingente in der Menüleiste anzeigen – mit CC Switch auch Guthaben von Drittanbietern";
 "dashboard.about.page.open_the_balancebar_github_repository" = "BalanceBar-GitHub-Repository öffnen";
-"dashboard.advanced.page.reload" = "Neu laden";
 "dashboard.advanced.page.show_in_finder" = "Im Finder anzeigen";
 "dashboard.advanced.page.diagnostics" = "Diagnose";
 "dashboard.advanced.page.debug_log" = "Debug-Protokoll";
@@ -562,6 +561,8 @@
 "dashboard.logs.page.no_matches" = "Keine passenden Protokolleinträge";
 "dashboard.logs.page.preview_truncated" = "Nur die letzten 160 KB werden angezeigt.";
 "dashboard.logs.page.use_export" = "Für das vollständige Protokoll „Protokolle exportieren“ verwenden.";
+"dashboard.logs.page.new_logs" = "%1$@ neue Protokolleinträge";
+"dashboard.logs.page.new_logs_announcement" = "%1$@ neue Protokolleinträge verfügbar";
 "dashboard.logs.page.copy_line" = "Diese Zeile kopieren";
 "dashboard.logs.page.copy_lines" = "%1$@ Zeilen kopieren";
 "dashboard.logs.page.copy_message" = "Meldung kopieren";

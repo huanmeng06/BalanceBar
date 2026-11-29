@@ -119,11 +119,6 @@ final class DashboardAdvancedPage {
     }
 
     func make(_ input: Input) -> NSView {
-        let refreshLog = NSButton(
-            title: tr(.keyDashboardAdvancedPageReload),
-            target: input.relay,
-            action: #selector(DashboardPreferencePageRelay.refreshLog(_:))
-        )
         let revealLog = NSButton(
             title: tr(.keyDashboardAdvancedPageShowInFinder),
             target: input.relay,
@@ -134,7 +129,7 @@ final class DashboardAdvancedPage {
             target: input.relay,
             action: #selector(DashboardPreferencePageRelay.exportLog(_:))
         )
-        let logButtons = NSStackView(views: [refreshLog, revealLog, exportLog])
+        let logButtons = NSStackView(views: [revealLog, exportLog])
         logButtons.orientation = .horizontal
         logButtons.spacing = 8
         logButtons.setHuggingPriority(.required, for: .horizontal)

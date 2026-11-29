@@ -145,7 +145,6 @@
 "dashboard.about.page.github_actions_build_help" = "このバージョンは GitHub Actions がオープンソースコードからビルドしました。クリックして実行記録を表示します。";
 "dashboard.about.page.a_cc_switch_based_menu_bar_balance_viewer" = "メニューバーで公式クォータを確認。CC Switch を併用するとサードパーティの残高も確認できます";
 "dashboard.about.page.open_the_balancebar_github_repository" = "BalanceBar の GitHub リポジトリを開く";
-"dashboard.advanced.page.reload" = "再読み込み";
 "dashboard.advanced.page.show_in_finder" = "Finder に表示";
 "dashboard.advanced.page.diagnostics" = "診断";
 "dashboard.advanced.page.debug_log" = "デバッグログ";
@@ -562,6 +561,8 @@
 "dashboard.logs.page.no_matches" = "条件に一致するログがありません";
 "dashboard.logs.page.preview_truncated" = "直近の 160 KB のみ表示しています。";
 "dashboard.logs.page.use_export" = "完全なログは「ログを書き出す」を使用してください。";
+"dashboard.logs.page.new_logs" = "新しいログ %1$@ 件";
+"dashboard.logs.page.new_logs_announcement" = "新しいログが %1$@ 件あります";
 "dashboard.logs.page.copy_line" = "この行をコピー";
 "dashboard.logs.page.copy_lines" = "%1$@ 行をコピー";
 "dashboard.logs.page.copy_message" = "メッセージをコピー";

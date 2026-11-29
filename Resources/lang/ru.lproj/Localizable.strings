@@ -145,7 +145,6 @@
 "dashboard.about.page.github_actions_build_help" = "Эта версия собрана GitHub Actions из исходного открытого кода. Нажмите, чтобы открыть запись запуска.";
 "dashboard.about.page.a_cc_switch_based_menu_bar_balance_viewer" = "Официальные квоты в строке меню, а с CC Switch — и балансы сторонних провайдеров";
 "dashboard.about.page.open_the_balancebar_github_repository" = "Открыть репозиторий BalanceBar на GitHub";
-"dashboard.advanced.page.reload" = "Перезагрузить";
 "dashboard.advanced.page.show_in_finder" = "Показать в Finder";
 "dashboard.advanced.page.diagnostics" = "Диагностика";
 "dashboard.advanced.page.debug_log" = "Журнал отладки";
@@ -562,6 +561,8 @@
 "dashboard.logs.page.no_matches" = "Совпадений в журнале нет";
 "dashboard.logs.page.preview_truncated" = "Показаны только последние 160 КБ.";
 "dashboard.logs.page.use_export" = "Для полного журнала используйте экспорт.";
+"dashboard.logs.page.new_logs" = "Новые записи: %1$@";
+"dashboard.logs.page.new_logs_announcement" = "Количество новых записей: %1$@";
 "dashboard.logs.page.copy_line" = "Копировать эту строку";
 "dashboard.logs.page.copy_lines" = "Копировать строки (%1$@)";
 "dashboard.logs.page.copy_message" = "Копировать сообщение";

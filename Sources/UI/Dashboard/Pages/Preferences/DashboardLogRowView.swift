@@ -79,6 +79,7 @@ final class DashboardLogCellView: NSTableCellView {
     static let messageFont = NSFont.systemFont(ofSize: 11.5)
     static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     static let categoryWidth: CGFloat = 150
+    static let panelGap: CGFloat = 6
     static let disclosureDuration: TimeInterval = 0.2
     static let disclosureTiming = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
     private static let valueFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -200,7 +201,7 @@ final class DashboardLogCellView: NSTableCellView {
         panel = nil
         if expanded {
             let detailPanel = DashboardLogDetailPanel(details: details, filter: filter, width: layout.panelWidth)
-            detailPanel.frame.origin = NSPoint(x: layout.categoryX, y: DashboardLogRowView.headerHeight + 1)
+            detailPanel.frame.origin = NSPoint(x: layout.categoryX, y: DashboardLogRowView.headerHeight + Self.panelGap)
             addSubview(detailPanel)
             panel = detailPanel
         }
@@ -318,12 +319,12 @@ final class DashboardLogCellView: NSTableCellView {
     fileprivate static func highlighted(
         _ text: String, font: NSFont, color: NSColor, filter: DashboardLogFilter,
         emphasized: Bool = false, wrapping: NSLineBreakMode = .byTruncatingTail,
-        paragraph: NSParagraphStyle? = nil
+        paragraph: NSParagraphStyle? = nil, baselineOffset: CGFloat = 0
     ) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = wrapping
         let result = NSMutableAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: color, .paragraphStyle: paragraph ?? style
+            .font: font, .foregroundColor: color, .paragraphStyle: paragraph ?? style, .baselineOffset: baselineOffset
         ])
         let highlight = emphasized ? NSColor.white.withAlphaComponent(0.28) : NSColor.systemYellow.withAlphaComponent(0.30)
         for range in filter.highlightRanges(in: text) {
@@ -393,6 +394,10 @@ struct DashboardLogDetailLine {
 
     static let lineHeight: CGFloat = 15
 
+    var baselineOffset: CGFloat {
+        (Self.lineHeight - (font.ascender - font.descender)) / 2 - 0.5
+    }
+
     func paragraph(wrapping: NSLineBreakMode? = nil) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = wrapping ?? lineBreak
@@ -433,10 +438,22 @@ struct DashboardLogDetailLayout {
         }.max() ?? 0
         keyWidth = min(180, max(40, ceil(widestKey)))
         let fieldValueOffset = keyWidth + 12
-        var y: CGFloat = 8
+        // NSTextField's glyphs sit inside the 15pt line box. These insets
+        // account for that space and the separator's native stroke.
+        let topInset: CGFloat = 6
+        let bottomInset: CGFloat = 5
+        var y = topInset
         var frames: [Row] = []
         for (index, line) in details.enumerated() {
-            if index > 0 { y += details[index - 1].kind == line.kind ? 2 : 6 }
+            if index > 0 {
+                let previous = details[index - 1].kind
+                switch (previous, line.kind) {
+                case (_, .separator): y += 5
+                case (.separator, _): y += 4
+                case let (before, after) where before == after: y += 2
+                default: y += 6
+                }
+            }
             let offset = line.kind == .field ? fieldValueOffset : 0
             let valueWidth = max(1, contentWidth - offset)
             let lineHeight = line.height(valueWidth: valueWidth)
@@ -448,11 +465,11 @@ struct DashboardLogDetailLayout {
             y += lineHeight
         }
         rows = frames
-        height = y + 8
+        height = y + bottomInset
     }
 }
 
-private final class DashboardLogDetailTextField: NSTextField {
+final class DashboardLogDetailTextField: NSTextField {
     override class var cellClass: AnyClass? {
         get { DashboardLogDetailTextCell.self }
         set {}
@@ -484,7 +501,8 @@ private final class DashboardLogDetailPanel: NSView {
                 key.lineBreakMode = .byTruncatingTail
                 key.maximumNumberOfLines = 1
                 key.attributedStringValue = NSAttributedString(string: line.key, attributes: [
-                    .font: line.font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: line.paragraph(wrapping: .byTruncatingTail)
+                    .font: line.font, .foregroundColor: NSColor.secondaryLabelColor,
+                    .paragraphStyle: line.paragraph(wrapping: .byTruncatingTail), .baselineOffset: line.baselineOffset
                 ])
                 key.toolTip = line.key
                 key.setAccessibilityElement(false)
@@ -492,7 +510,12 @@ private final class DashboardLogDetailPanel: NSView {
                 addSubview(key)
             }
             let value = DashboardLogDetailTextField(wrappingLabelWithString: "")
+            let color: NSColor = line.kind == .metadata ? .tertiaryLabelColor : .labelColor
             value.isSelectable = true
+            value.isEditable = false
+            value.allowsEditingTextAttributes = true
+            value.font = line.font
+            value.textColor = color
             value.maximumNumberOfLines = line.kind == .metadata ? 1 : 0
             value.lineBreakMode = line.lineBreak
             if let cell = value.cell as? NSTextFieldCell {
@@ -501,8 +524,9 @@ private final class DashboardLogDetailPanel: NSView {
                 cell.isScrollable = false
             }
             value.attributedStringValue = DashboardLogCellView.highlighted(
-                line.value, font: line.font, color: line.kind == .metadata ? .tertiaryLabelColor : .labelColor,
-                filter: line.kind == .metadata ? DashboardLogFilter() : filter, paragraph: line.paragraph()
+                line.value, font: line.font, color: color,
+                filter: line.kind == .metadata ? DashboardLogFilter() : filter,
+                paragraph: line.paragraph(), baselineOffset: line.baselineOffset
             )
             if !line.key.isEmpty { value.setAccessibilityLabel("\(line.key): \(line.value)") }
             value.toolTip = line.tooltip

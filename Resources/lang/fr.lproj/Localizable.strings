@@ -145,7 +145,6 @@
 "dashboard.about.page.github_actions_build_help" = "Cette version a été compilée à partir du code open source par GitHub Actions. Cliquez pour voir l’exécution.";
 "dashboard.about.page.a_cc_switch_based_menu_bar_balance_viewer" = "Consulter les quotas officiels dans la barre des menus et, avec CC Switch, les soldes tiers";
 "dashboard.about.page.open_the_balancebar_github_repository" = "Ouvrir le dépôt GitHub de BalanceBar";
-"dashboard.advanced.page.reload" = "Recharger";
 "dashboard.advanced.page.show_in_finder" = "Afficher dans le Finder";
 "dashboard.advanced.page.diagnostics" = "Diagnostics";
 "dashboard.advanced.page.debug_log" = "Journal de débogage";
@@ -562,6 +561,8 @@
 "dashboard.logs.page.no_matches" = "Aucune entrée correspondante";
 "dashboard.logs.page.preview_truncated" = "Seuls les 160 derniers Ko sont affichés.";
 "dashboard.logs.page.use_export" = "Exportez les journaux pour en obtenir la totalité.";
+"dashboard.logs.page.new_logs" = "%1$@ nouvelles entrées";
+"dashboard.logs.page.new_logs_announcement" = "%1$@ nouvelles entrées sont disponibles";
 "dashboard.logs.page.copy_line" = "Copier cette ligne";
 "dashboard.logs.page.copy_lines" = "Copier %1$@ lignes";
 "dashboard.logs.page.copy_message" = "Copier le message";

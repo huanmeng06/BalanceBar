@@ -244,12 +244,18 @@ final class SettingsSectionViewTests: XCTestCase {
             relay: DashboardPreferencePageRelay(),
             logViewer: logViewer
         ))
-        let reloadButton = try XCTUnwrap(
+        let revealButton = try XCTUnwrap(
             descendants(of: page)
                 .compactMap { $0 as? NSButton }
-                .first { $0.title == tr(.keyDashboardAdvancedPageReload) }
+                .first { $0.title == tr(.keyDashboardAdvancedPageShowInFinder) }
         )
-        let diagnostics = try XCTUnwrap(SettingsSectionView.enclosing(reloadButton))
+        let diagnostics = try XCTUnwrap(SettingsSectionView.enclosing(revealButton))
+        let logActions = (SettingsRowView.enclosing(revealButton)?.accessoryView as? NSStackView)?
+            .arrangedSubviews.compactMap { ($0 as? NSButton)?.action }
+        XCTAssertEqual(logActions, [
+            #selector(DashboardPreferencePageRelay.revealLog(_:)),
+            #selector(DashboardPreferencePageRelay.exportLog(_:))
+        ])
         XCTAssertEqual(
             diagnostics.headingLabel.stringValue,
             tr(.keyDashboardAdvancedPageDiagnostics)
@@ -261,7 +267,7 @@ final class SettingsSectionViewTests: XCTestCase {
             DashboardAdvancedPage.logViewerHostIdentifier
         )
         XCTAssertTrue(logViewer.isDescendant(of: logHost))
-        XCTAssertNotNil(SettingsRowView.enclosing(reloadButton))
+        XCTAssertNotNil(SettingsRowView.enclosing(revealButton))
         XCTAssertIdentical(SettingsSectionView.enclosing(logViewer), diagnostics)
         XCTAssertEqual(diagnostics.separators.count, 1)
 
@@ -269,7 +275,7 @@ final class SettingsSectionViewTests: XCTestCase {
         let host = pinningHost(for: page, in: window, width: 880)
         defer { window.orderOut(nil) }
 
-        let debugLogRow = try XCTUnwrap(SettingsRowView.enclosing(reloadButton))
+        let debugLogRow = try XCTUnwrap(SettingsRowView.enclosing(revealButton))
         XCTAssertGreaterThanOrEqual(debugLogRow.frame.height, SettingsRowView.minimumHeight)
         XCTAssertEqual(
             logHost.frame.height,
@@ -314,7 +320,7 @@ final class SettingsSectionViewTests: XCTestCase {
         let longLog = (0..<120).map { index in
             "[2026-11-28T14:51:41.995Z] [INFO] [test] [session=pending] line \(index) " + String(repeating: "x", count: 48)
         }.joined(separator: "\n")
-        let logsPage = DashboardLogsPage { .data(longLog, truncated: false, warnings: []) }
+        let logsPage = DashboardLogsPage(visibility: { _ in true }) { .data(longLog, truncated: false, warnings: []) }
         let logViewer = logsPage.makeViewer()
         let table = try XCTUnwrap(descendants(of: logViewer).compactMap { $0 as? NSTableView }.first)
         let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 120 }, object: nil)
@@ -335,18 +341,24 @@ final class SettingsSectionViewTests: XCTestCase {
         page.layoutSubtreeIfNeeded()
         defer { window.orderOut(nil) }
 
-        let reloadButton = try XCTUnwrap(
+        let revealButton = try XCTUnwrap(
             descendants(of: page)
                 .compactMap { $0 as? NSButton }
-                .first { $0.title == tr(.keyDashboardAdvancedPageReload) }
+                .first { $0.title == tr(.keyDashboardAdvancedPageShowInFinder) }
         )
-        let diagnostics = try XCTUnwrap(SettingsSectionView.enclosing(reloadButton))
+        let diagnostics = try XCTUnwrap(SettingsSectionView.enclosing(revealButton))
+        let logActions = (SettingsRowView.enclosing(revealButton)?.accessoryView as? NSStackView)?
+            .arrangedSubviews.compactMap { ($0 as? NSButton)?.action }
+        XCTAssertEqual(logActions, [
+            #selector(DashboardPreferencePageRelay.revealLog(_:)),
+            #selector(DashboardPreferencePageRelay.exportLog(_:))
+        ])
         let logHost = try XCTUnwrap(
             descendants(of: diagnostics).first {
                 $0.identifier == DashboardAdvancedPage.logViewerHostIdentifier
             }
         )
-        let debugLogRow = try XCTUnwrap(SettingsRowView.enclosing(reloadButton))
+        let debugLogRow = try XCTUnwrap(SettingsRowView.enclosing(revealButton))
 
         XCTAssertEqual(
             logHost.frame.height,

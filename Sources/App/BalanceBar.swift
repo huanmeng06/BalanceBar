@@ -22,6 +22,8 @@ enum DashboardLogging {
 }
 
 enum SwitchLog {
+    static let didAppendNotification = Notification.Name("BalanceBar.SwitchLog.didAppend")
+
     enum Level: String { case debug = "DEBUG", info = "INFO", warning = "WARN", error = "ERROR" }
 
     enum ReadResult: Equatable {
@@ -250,10 +252,17 @@ enum SwitchLog {
     private static func appendRecord(_ data: Data) throws {
         let size = ((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         if size + data.count > maximumSize, FileManager.default.fileExists(atPath: fileURL.path) { try rotate() }
-        if !FileManager.default.fileExists(atPath: fileURL.path) { try data.write(to: fileURL, options: .atomic); return }
-        let handle = try FileHandle(forWritingTo: fileURL)
-        defer { try? handle.close() }
-        try handle.seekToEnd(); try handle.write(contentsOf: data)
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            let handle = try FileHandle(forWritingTo: fileURL)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        } else {
+            try data.write(to: fileURL, options: .atomic)
+        }
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: didAppendNotification, object: nil)
+        }
     }
 
     private static func rotate() throws {
