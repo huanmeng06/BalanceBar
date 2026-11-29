@@ -26,8 +26,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let levelPicker = NSPopUpButton()
     private let search = DashboardLogSearchField()
     private let count = DashboardLogCountLabel(labelWithString: "")
-    private let truncationButton = DashboardLogTruncationButton()
-    private lazy var countTrailing = count.trailingAnchor.constraint(equalTo: truncationButton.trailingAnchor)
+    private let infoBadge = DashboardLogInfoBadge()
+    private lazy var countTrailing = count.trailingAnchor.constraint(equalTo: infoBadge.trailingAnchor)
     private let exportOverride: (() -> Void)?
     private let newLogsButton = DashboardLogNewEntriesButton()
     private let statusIcon = NSImageView()
@@ -126,7 +126,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         search.setAccessibilityLabel(search.placeholderString)
         clearFiltersButton.title = tr(.keyDashboardLogsPageClearFilters)
         clearFiltersButton.setAccessibilityLabel(clearFiltersButton.title)
-        truncationButton.setAccessibilityHelp(tr(.keyDashboardLogsPageExportFull))
         updateDetail()
         updateVisibility()
         return viewer
@@ -143,7 +142,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         box.contentView = background
 
         let bar = NSView()
-        for control in [levelPicker, search, count, truncationButton] as [NSView] {
+        for control in [levelPicker, search, count, infoBadge] as [NSView] {
             bar.addSubview(control)
             control.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -166,9 +165,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         count.alignment = .right
         count.isHidden = true
         count.setContentCompressionResistancePriority(toolbarLabelPriority, for: .horizontal)
-        truncationButton.target = self
-        truncationButton.action = #selector(export)
-        truncationButton.isHidden = true
+        infoBadge.isHidden = true
         let preferredSearchWidth = search.widthAnchor.constraint(equalToConstant: 220)
         preferredSearchWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -180,10 +177,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             search.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
             count.leadingAnchor.constraint(greaterThanOrEqualTo: search.trailingAnchor, constant: 12),
             countTrailing,
-            truncationButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
-            truncationButton.centerYAnchor.constraint(equalTo: count.centerYAnchor),
-            truncationButton.widthAnchor.constraint(equalToConstant: 16),
-            truncationButton.heightAnchor.constraint(equalToConstant: 16),
+            infoBadge.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
+            infoBadge.centerYAnchor.constraint(equalTo: count.centerYAnchor),
+            infoBadge.widthAnchor.constraint(equalToConstant: 16),
+            infoBadge.heightAnchor.constraint(equalToConstant: 16),
             count.centerYAnchor.constraint(equalTo: bar.centerYAnchor)
         ])
 
@@ -774,6 +771,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func updateCountAndHint() {
         var hint: String?
+        let exportTitle = tr(.keyDashboardLogsPageExport)
+        let limit = SwitchLog.viewerEntryLimit.formatted(.number.locale(Locale(identifier: AppLanguage.resolved.resourceLocalization)))
         var warns = false
         count.isHidden = entries.isEmpty && appliedHistory == nil && !searching
         if searching {
@@ -782,8 +781,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             let key: LocalizationKey = result.limited ? .keyDashboardLogsPageRecentMatches : .keyDashboardLogsPageMatches
             count.stringValue = tr(key, arguments: [visibleEntries.count.formatted()])
             hint = result.limited
-                ? tr(.keyDashboardLogsPageHistoryLimited)
-                : tr(.keyDashboardLogsPageHistoryScanned, arguments: [historyPeriod(result)])
+                ? tr(.keyDashboardLogsPageHistoryLimited, arguments: [limit, exportTitle])
+                : tr(.keyDashboardLogsPageHistoryScanned, arguments: [historyPeriod(result), exportTitle])
             warns = !result.warnings.isEmpty
             if warns {
                 hint = (hint ?? "") + " " + tr(.keyDashboardLogsPageHistoryWarnings, arguments: [result.warnings.count.formatted()])
@@ -796,17 +795,12 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             count.stringValue = tr(.keyDashboardLogsPageCount, arguments: [entries.count.formatted()])
         }
         if hint == nil, appliedHistory == nil, tailLimited, !count.isHidden, !searching {
-            hint = tr(.keyDashboardLogsPagePreviewTruncated)
+            hint = tr(.keyDashboardLogsPageRecentLimit, arguments: [limit, exportTitle])
         }
         let showsTruncation = hint != nil
-        if !showsTruncation, viewer.window?.firstResponder === truncationButton {
-            viewer.window?.makeFirstResponder(search.isEnabled ? search : table)
-        }
-        truncationButton.setWarning(warns)
-        let tooltip = hint.map { $0 + " " + tr(.keyDashboardLogsPageUseExport) }
-        truncationButton.toolTip = tooltip
-        truncationButton.setAccessibilityLabel(tooltip)
-        truncationButton.isHidden = !showsTruncation
+        infoBadge.setWarning(warns)
+        infoBadge.hint = hint
+        infoBadge.isHidden = !showsTruncation
         countTrailing.constant = showsTruncation ? -20 : 0
     }
 
@@ -1606,59 +1600,87 @@ private final class DashboardLogCountLabel: NSTextField {
     override func frame(forAlignmentRect alignmentRect: NSRect) -> NSRect { alignmentRect }
 }
 
-final class DashboardLogTruncationButton: NSButton {
+final class DashboardLogInfoBadge: NSView {
+    private let icon = NSImageView()
+    var makePresenter: (NSView) -> DashboardHoverTooltipPresenter = { DashboardHoverTooltipPresenter(owner: $0) }
+    private lazy var presenter = makePresenter(self)
     private var warns = false
+    private var hoverArea: NSTrackingArea?
 
-    func setWarning(_ warning: Bool) {
-        let symbol = warning ? "exclamationmark.triangle" : "info.circle"
-        if image == nil || warns != warning {
-            image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
-            warns = warning
-            contentTintColor = warning ? .systemOrange : .secondaryLabelColor
+    var hint: String? {
+        didSet {
+            guard hint != oldValue else { return }
+            presenter.dismiss()
+            setAccessibilityLabel(hint)
         }
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        isBordered = false
-        imagePosition = .imageOnly
-        image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
-        contentTintColor = .secondaryLabelColor
-        focusRingType = .exterior
+        icon.frame = bounds
+        icon.autoresizingMask = [.width, .height]
+        icon.setAccessibilityElement(false)
+        addSubview(icon)
+        setWarning(false)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    // Size and align the symbol using the full click target.
-    override func alignmentRect(forFrame frame: NSRect) -> NSRect { frame }
-    override func frame(forAlignmentRect alignmentRect: NSRect) -> NSRect { alignmentRect }
-
-    override func resetCursorRects() {
-        super.resetCursorRects()
-        addCursorRect(bounds, cursor: .pointingHand)
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
+
+    func setWarning(_ warning: Bool) {
+        guard icon.image == nil || warns != warning else { return }
+        warns = warning
+        icon.image = NSImage(systemSymbolName: warning ? "exclamationmark.triangle" : "info.circle", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+        icon.contentTintColor = warning ? .systemOrange : .secondaryLabelColor
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
-                                       owner: self))
-        let overButton = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
-        contentTintColor = warns ? .systemOrange : (overButton ? .labelColor : .secondaryLabelColor)
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
     }
 
-    override func mouseEntered(with event: NSEvent) { contentTintColor = warns ? .systemOrange : .labelColor }
-    override func mouseExited(with event: NSEvent) { contentTintColor = warns ? .systemOrange : .secondaryLabelColor }
+    override func mouseEntered(with event: NSEvent) {
+        if let hint { presenter.scheduleShow(text: hint, relativeTo: bounds, preferredEdge: .minY) }
+    }
 
-    override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}" {
-            performClick(nil)
-        } else {
-            super.keyDown(with: event)
+    override func mouseExited(with event: NSEvent) { presenter.dismiss() }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        presenter.dismiss()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        presenter.dismiss()
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        if let window {
+            center.addObserver(self, selector: #selector(dismissHint),
+                               name: NSWindow.didResignKeyNotification, object: window)
+            if let clip = enclosingScrollView?.contentView {
+                clip.postsBoundsChangedNotifications = true
+                center.addObserver(self, selector: #selector(dismissHint),
+                                   name: NSView.boundsDidChangeNotification, object: clip)
+            }
         }
     }
+
+    @objc private func dismissHint() { presenter.dismiss() }
 }
 
 private final class DashboardLogClearFiltersButton: NSButton {

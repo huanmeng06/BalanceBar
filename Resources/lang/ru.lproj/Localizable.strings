@@ -578,7 +578,6 @@
 "codex.banked_reset.expired_value" = "Истекло %1$@";
 
 "dashboard.logs.page.export" = "Экспорт журналов";
-"dashboard.logs.page.export_full" = "Экспортировать полный журнал";
 "dashboard.logs.page.filter_all" = "Все";
 "dashboard.logs.page.filter_info" = "INFO и выше";
 "dashboard.logs.page.filter_warning" = "WARN и выше";
@@ -590,14 +589,13 @@
 "dashboard.logs.page.matches" = "Найдено записей: %1$@";
 "dashboard.logs.page.recent_matches" = "Последние совпадения: %1$@";
 "dashboard.logs.page.searching" = "Поиск…";
-"dashboard.logs.page.history_scanned" = "Поиск по всем сохранённым журналам за последние %1$@.";
-"dashboard.logs.page.history_limited" = "Более 1000 совпадений. Показаны последние 1000.";
+"dashboard.logs.page.history_scanned" = "Поиск по всем сохранённым журналам за последние %1$@. Чтобы получить полный журнал, используйте «%2$@».";
+"dashboard.logs.page.history_limited" = "Более %1$@ совпадений. Показаны последние %1$@. Чтобы получить полный журнал, используйте «%2$@».";
 "dashboard.logs.page.history_warnings" = "Не удалось прочитать файлы журналов (%1$@).";
 "dashboard.logs.page.history_empty" = "Нет совпадений за последние %1$@";
 "dashboard.logs.page.no_matches" = "Совпадений в журнале нет";
 "dashboard.logs.page.clear_filters" = "Сбросить фильтры";
-"dashboard.logs.page.preview_truncated" = "Показаны последние 1000 записей.";
-"dashboard.logs.page.use_export" = "Для полного журнала используйте экспорт.";
+"dashboard.logs.page.recent_limit" = "Показаны только последние %1$@ записей журнала. Чтобы получить полный журнал, используйте «%2$@».";
 "dashboard.logs.page.new_logs" = "Новые записи: %1$@";
 "dashboard.logs.page.new_logs_announcement" = "Количество новых записей: %1$@";
 "dashboard.logs.page.select_entry" = "Выберите запись журнала, чтобы увидеть подробности";

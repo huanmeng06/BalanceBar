@@ -578,7 +578,6 @@
 "codex.banked_reset.expired_value" = "Expirou em %1$@";
 
 "dashboard.logs.page.export" = "Exportar logs";
-"dashboard.logs.page.export_full" = "Exportar logs completos";
 "dashboard.logs.page.filter_all" = "Todos";
 "dashboard.logs.page.filter_info" = "INFO e superiores";
 "dashboard.logs.page.filter_warning" = "WARN e superiores";
@@ -590,14 +589,13 @@
 "dashboard.logs.page.matches" = "%1$@ entradas encontradas";
 "dashboard.logs.page.recent_matches" = "Últimos %1$@ resultados";
 "dashboard.logs.page.searching" = "Pesquisando…";
-"dashboard.logs.page.history_scanned" = "Pesquisa em todos os registros mantidos dos últimos %1$@.";
-"dashboard.logs.page.history_limited" = "Mais de 1.000 resultados. São exibidos os 1.000 mais recentes.";
+"dashboard.logs.page.history_scanned" = "Pesquisa em todos os registros mantidos dos últimos %1$@. Use “%2$@” para obter o registro completo.";
+"dashboard.logs.page.history_limited" = "Mais de %1$@ resultados. São exibidos os %1$@ mais recentes. Use “%2$@” para obter o registro completo.";
 "dashboard.logs.page.history_warnings" = "Não foi possível ler %1$@ arquivos de registro.";
 "dashboard.logs.page.history_empty" = "Nenhum resultado nos últimos %1$@";
 "dashboard.logs.page.no_matches" = "Nenhum registro correspondente";
 "dashboard.logs.page.clear_filters" = "Limpar filtros";
-"dashboard.logs.page.preview_truncated" = "São exibidas as últimas 1.000 entradas.";
-"dashboard.logs.page.use_export" = "Use Exportar registros para obter o registro completo.";
+"dashboard.logs.page.recent_limit" = "São exibidos apenas os %1$@ registros mais recentes. Use “%2$@” para obter o registro completo.";
 "dashboard.logs.page.new_logs" = "%1$@ novas entradas";
 "dashboard.logs.page.new_logs_announcement" = "Há %1$@ novas entradas";
 "dashboard.logs.page.select_entry" = "Selecione uma entrada para ver os detalhes";

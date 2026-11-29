@@ -96,7 +96,7 @@ final class DashboardLogEntryTests: XCTestCase {
 
         let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 4 }, object: nil)
         wait(for: [loaded], timeout: 3)
-        let info = try XCTUnwrap(descendant(DashboardLogTruncationButton.self, in: viewer))
+        let info = try XCTUnwrap(descendant(DashboardLogInfoBadge.self, in: viewer))
         XCTAssertFalse(info.isHidden)
         table.selectAll(nil)
         XCTAssertEqual(table.selectedRowIndexes, IndexSet(1..<4))
@@ -896,7 +896,7 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testTruncationMovesToToolbarWithoutMovingTheListAndUsesSharedExport() throws {
+    func testTruncationMovesToToolbarWithoutMovingTheListOrExporting() throws {
         let rows = (0..<40).map { prefix + "Event \($0)" }
         let source = LiveLogSource(rows)
         var time: TimeInterval = 0
@@ -908,7 +908,7 @@ final class DashboardLogEntryTests: XCTestCase {
         viewer.layoutSubtreeIfNeeded()
         let table = try XCTUnwrap(descendantTable(in: viewer))
         let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
-        let info = try XCTUnwrap(descendant(DashboardLogTruncationButton.self, in: viewer))
+        let info = try XCTUnwrap(descendant(DashboardLogInfoBadge.self, in: viewer))
         let toolbar = try XCTUnwrap(info.superview)
         let count = try XCTUnwrap(toolbar.subviews.compactMap { $0 as? NSTextField }.first { !($0 is NSSearchField) })
         waitUntil { table.numberOfRows == 40 }
@@ -928,10 +928,15 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertEqual(table.selectedRow, 12)
         XCTAssertEqual(count.frame.maxX, info.frame.minX - 4, accuracy: 0.5)
         XCTAssertEqual(info.frame.size, NSSize(width: 16, height: 16))
-        let hint = tr(.keyDashboardLogsPagePreviewTruncated) + " " + tr(.keyDashboardLogsPageUseExport)
-        XCTAssertEqual(info.toolTip, hint)
+        let hint = tr(.keyDashboardLogsPageRecentLimit, arguments: [
+            SwitchLog.viewerEntryLimit.formatted(.number.locale(Locale(identifier: AppLanguage.resolved.resourceLocalization))),
+            tr(.keyDashboardLogsPageExport)
+        ])
+        XCTAssertNil(info.toolTip)
         XCTAssertEqual(info.accessibilityLabel(), hint)
-        XCTAssertEqual(info.accessibilityHelp(), tr(.keyDashboardLogsPageExportFull))
+        XCTAssertEqual(info.accessibilityRole(), .staticText)
+        XCTAssertFalse(info.acceptsFirstResponder)
+        XCTAssertFalse((info as NSView) is NSControl)
 
         let relay = DashboardPreferencePageRelay()
         relay.onExportLog = { page.export() }
@@ -939,10 +944,15 @@ final class DashboardLogEntryTests: XCTestCase {
         let export = try XCTUnwrap(descendant(NSButton.self, in: advanced, where: {
             $0.action == #selector(DashboardPreferencePageRelay.exportLog(_:))
         }))
-        info.performClick(nil)
-        XCTAssertEqual(exports, 1)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            if type == .leftMouseDown { info.mouseDown(with: event) }
+            else { info.mouseUp(with: event) }
+        }
+        XCTAssertEqual(exports, 0)
         XCTAssertTrue(export.sendAction(export.action, to: export.target))
-        XCTAssertEqual(exports, 2)
+        XCTAssertEqual(exports, 1)
 
         source.set(rows + [prefix + "Appended"])
         time = 2
@@ -950,6 +960,76 @@ final class DashboardLogEntryTests: XCTestCase {
         waitUntil { info.isHidden }
         viewer.layoutSubtreeIfNeeded()
         XCTAssertEqual(count.frame.maxX, toolbar.bounds.maxX - 12, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testInfoBadgeSchedulesAndDismissesSharedHoverTooltip() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let scroll = NSScrollView(frame: window.contentView!.bounds)
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 480))
+        scroll.documentView = document
+        window.contentView = scroll
+        let badge = DashboardLogInfoBadge(frame: NSRect(x: 10, y: 10, width: 16, height: 16))
+        let probe = DiagnosticHintPopoverProbe()
+        var reduceMotion = false
+        var presenter: DashboardHoverTooltipPresenter?
+        badge.makePresenter = { owner in
+            let result = DashboardHoverTooltipPresenter(owner: owner, reduceMotion: { reduceMotion }, makePopover: { probe })
+            presenter = result
+            return result
+        }
+        badge.hint = "Diagnostic history hint"
+        document.addSubview(badge)
+        let hover = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+
+        badge.mouseEntered(with: hover)
+        badge.mouseExited(with: hover)
+        let delayElapsed = expectation(description: "hover delay elapsed")
+        DispatchQueue.main.asyncAfter(deadline: .now() + DashboardTextTooltip.hoverDelay + 0.05) {
+            delayElapsed.fulfill()
+        }
+        wait(for: [delayElapsed], timeout: 2)
+        XCTAssertFalse(probe.isShown)
+
+        badge.mouseEntered(with: hover)
+        XCTAssertFalse(probe.isShown)
+        waitUntil { probe.isShown }
+        XCTAssertEqual(presenter?.isShown, true)
+        XCTAssertTrue(probe.animates)
+        XCTAssertEqual(probe.edge, .minY)
+        let controller = try XCTUnwrap(probe.contentViewController as? DashboardTextTooltipViewController)
+        XCTAssertNotNil(descendant(NSTextField.self, in: controller.view, where: { $0.stringValue == badge.hint }))
+        badge.mouseDown(with: hover)
+        badge.mouseUp(with: hover)
+        XCTAssertTrue(probe.isShown)
+        badge.mouseExited(with: hover)
+        XCTAssertFalse(probe.isShown)
+        XCTAssertEqual(probe.closeAnimation, false)
+
+        reduceMotion = true
+        badge.mouseEntered(with: hover)
+        waitUntil { probe.isShown }
+        XCTAssertFalse(probe.animates)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 20))
+        XCTAssertFalse(probe.isShown)
+
+        badge.mouseEntered(with: hover)
+        waitUntil { probe.isShown }
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertFalse(probe.isShown)
+
+        badge.mouseEntered(with: hover)
+        waitUntil { probe.isShown }
+        badge.isHidden = true
+        XCTAssertFalse(probe.isShown)
+        badge.isHidden = false
+
+        badge.mouseEntered(with: hover)
+        waitUntil { probe.isShown }
+        badge.removeFromSuperview()
+        XCTAssertFalse(probe.isShown)
     }
 
     @MainActor
@@ -1127,7 +1207,7 @@ final class DashboardLogEntryTests: XCTestCase {
             viewer.layoutSubtreeIfNeeded()
             let table = try XCTUnwrap(descendantTable(in: viewer))
             let picker = try XCTUnwrap(descendant(NSPopUpButton.self, in: viewer))
-            let hint = try XCTUnwrap(descendant(DashboardLogTruncationButton.self, in: viewer))
+            let hint = try XCTUnwrap(descendant(DashboardLogInfoBadge.self, in: viewer))
             let count = try XCTUnwrap(hint.superview?.subviews.compactMap { $0 as? NSTextField }
                 .first { !($0 is NSSearchField) })
             waitUntil { table.numberOfRows == 1000 }
@@ -1137,7 +1217,7 @@ final class DashboardLogEntryTests: XCTestCase {
             XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
             waitUntil { table.numberOfRows == 1 }
             XCTAssertEqual(count.stringValue, "Found 1 entries")
-            XCTAssertTrue(hint.toolTip?.contains("Searched all retained logs") == true)
+            XCTAssertTrue(hint.accessibilityLabel()?.contains("Searched all retained logs") == true)
 
             picker.selectItem(at: 0)
             XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
@@ -1228,5 +1308,30 @@ private final class DashboardLogButtonTestWindow: NSWindow {
 
     override func nextEvent(matching mask: NSEvent.EventTypeMask) -> NSEvent? {
         trackingEvents.isEmpty ? nil : trackingEvents.removeFirst()
+    }
+}
+
+private final class DiagnosticHintPopoverProbe: NSPopover {
+    private var showing = false
+    private var controller: NSViewController?
+    private var size = NSSize.zero
+    private(set) var edge: NSRectEdge?
+    private(set) var closeAnimation: Bool?
+    override var isShown: Bool { showing }
+    override var contentViewController: NSViewController? {
+        get { controller }
+        set { controller = newValue }
+    }
+    override var contentSize: NSSize {
+        get { size }
+        set { size = newValue }
+    }
+    override func show(relativeTo positioningRect: NSRect, of positioningView: NSView, preferredEdge: NSRectEdge) {
+        edge = preferredEdge
+        showing = true
+    }
+    override func close() {
+        closeAnimation = animates
+        showing = false
     }
 }

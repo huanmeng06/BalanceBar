@@ -137,7 +137,9 @@ enum SwitchLog {
         return urls + archiveURLs + [fileURL]
     }
 
-    static func readRecentEntries(limit: Int = 1_000) -> ReadResult {
+    static let viewerEntryLimit = 1_000
+
+    static func readRecentEntries(limit: Int = viewerEntryLimit) -> ReadResult {
         guard limit > 0 else { return .empty }
         return queue.sync {
             do {
@@ -226,7 +228,7 @@ enum SwitchLog {
         let cursor: HistoryResult.Cursor
     }
 
-    static func searchHistory(filter: DashboardLogFilter, limit: Int = 1_000,
+    static func searchHistory(filter: DashboardLogFilter, limit: Int = viewerEntryLimit,
                               continuing previous: HistoryResult? = nil, cancel: () -> Bool) -> HistoryResult? {
         guard limit > 0, !cancel() else { return nil }
         var failed: Set<URL> = []

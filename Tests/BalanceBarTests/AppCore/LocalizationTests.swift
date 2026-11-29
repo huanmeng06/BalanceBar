@@ -3,6 +3,23 @@ import XCTest
 @testable import BalanceBar
 
 final class LocalizationTests: XCTestCase {
+    func testDiagnosticHintsQuoteTheLocalizedExportTitle() {
+        let quotes = ["zh-Hans": ("“", "”"), "zh-Hant-TW": ("「", "」"), "zh-Hant-HK": ("「", "」"),
+                      "ja": ("「", "」"), "ko": ("‘", "’"), "en": ("“", "”"), "pt": ("“", "”"),
+                      "de": ("„", "“"), "fr": ("« ", " »"), "es": ("«", "»"), "it": ("«", "»"), "ru": ("«", "»")]
+        for language in AppLanguage.allCases where language != .system {
+            let (open, close) = quotes[language.resourceLocalization]!
+            let title = tr(.keyDashboardLogsPageExport, language: language)
+            for key in [LocalizationKey.keyDashboardLogsPageRecentLimit, .keyDashboardLogsPageHistoryScanned,
+                        .keyDashboardLogsPageHistoryLimited] {
+                let message = tr(key, arguments: ["1234", title], language: language)
+                XCTAssertTrue(message.contains(open + title + close), message)
+                XCTAssertTrue(message.contains("1234"), message)
+                XCTAssertFalse(message.contains("。 "), message)
+            }
+        }
+    }
+
     func testAppleCopyRulesForChineseAndEnglish() {
         for language: AppLanguage in [.simplifiedChinese, .english] {
             let forbidden = [" -> ", "✓", "✅", "🌙"] + (language == .simplifiedChinese
@@ -1395,7 +1412,7 @@ final class LocalizationTests: XCTestCase {
     func testAllTypedKeysExistInEveryBundledLanguage() throws {
         let expectedKeys = Set(LocalizationKey.allCases.map(\.rawKey))
         XCTAssertEqual(expectedKeys.count, LocalizationKey.allCases.count)
-        XCTAssertEqual(expectedKeys.count, 990)
+        XCTAssertEqual(expectedKeys.count, 988)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))

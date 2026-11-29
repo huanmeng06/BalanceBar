@@ -578,7 +578,6 @@
 "codex.banked_reset.expired_value" = "Expiré le %1$@";
 
 "dashboard.logs.page.export" = "Exporter les journaux";
-"dashboard.logs.page.export_full" = "Exporter les journaux complets";
 "dashboard.logs.page.filter_all" = "Tous";
 "dashboard.logs.page.filter_info" = "INFO et plus";
 "dashboard.logs.page.filter_warning" = "WARN et plus";
@@ -590,14 +589,13 @@
 "dashboard.logs.page.matches" = "%1$@ entrées trouvées";
 "dashboard.logs.page.recent_matches" = "%1$@ derniers résultats";
 "dashboard.logs.page.searching" = "Recherche…";
-"dashboard.logs.page.history_scanned" = "Recherche dans tous les journaux conservés sur les %1$@ écoulées.";
-"dashboard.logs.page.history_limited" = "Plus de 1 000 résultats. Les 1 000 derniers sont affichés.";
+"dashboard.logs.page.history_scanned" = "Recherche dans tous les journaux conservés sur les %1$@ écoulées. Utilisez « %2$@ » pour obtenir le journal complet.";
+"dashboard.logs.page.history_limited" = "Plus de %1$@ résultats. Les %1$@ derniers sont affichés. Utilisez « %2$@ » pour obtenir le journal complet.";
 "dashboard.logs.page.history_warnings" = "Impossible de lire %1$@ fichiers journaux.";
 "dashboard.logs.page.history_empty" = "Aucun résultat sur les %1$@ écoulées";
 "dashboard.logs.page.no_matches" = "Aucune entrée correspondante";
 "dashboard.logs.page.clear_filters" = "Effacer les filtres";
-"dashboard.logs.page.preview_truncated" = "Les 1 000 dernières entrées sont affichées.";
-"dashboard.logs.page.use_export" = "Exportez les journaux pour en obtenir la totalité.";
+"dashboard.logs.page.recent_limit" = "Seules les %1$@ dernières entrées du journal sont affichées. Utilisez « %2$@ » pour obtenir le journal complet.";
 "dashboard.logs.page.new_logs" = "%1$@ nouvelles entrées";
 "dashboard.logs.page.new_logs_announcement" = "%1$@ nouvelles entrées sont disponibles";
 "dashboard.logs.page.select_entry" = "Sélectionnez une entrée pour afficher ses détails";

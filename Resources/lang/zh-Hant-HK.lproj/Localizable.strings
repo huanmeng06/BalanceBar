@@ -578,7 +578,6 @@
 "codex.banked_reset.expired_value" = "%1$@ 已過期";
 
 "dashboard.logs.page.export" = "匯出日誌";
-"dashboard.logs.page.export_full" = "匯出完整日誌";
 "dashboard.logs.page.filter_all" = "全部";
 "dashboard.logs.page.filter_info" = "INFO 及以上";
 "dashboard.logs.page.filter_warning" = "WARN 及以上";
@@ -590,14 +589,13 @@
 "dashboard.logs.page.matches" = "找到 %1$@ 筆";
 "dashboard.logs.page.recent_matches" = "最近 %1$@ 筆配對";
 "dashboard.logs.page.searching" = "正在搜尋…";
-"dashboard.logs.page.history_scanned" = "已搜尋近 %1$@的全部日誌。";
-"dashboard.logs.page.history_limited" = "配對超過 1,000 筆，只顯示最新的 1,000 筆。";
+"dashboard.logs.page.history_scanned" = "已搜尋近 %1$@的全部日誌。完整日誌請使用「%2$@」。";
+"dashboard.logs.page.history_limited" = "配對超過 %1$@ 筆，只顯示最新的 %1$@ 筆。完整日誌請使用「%2$@」。";
 "dashboard.logs.page.history_warnings" = "有 %1$@ 個日誌檔案無法讀取。";
 "dashboard.logs.page.history_empty" = "近 %1$@內沒有符合條件的日誌";
 "dashboard.logs.page.no_matches" = "沒有符合條件的日誌";
 "dashboard.logs.page.clear_filters" = "清除篩選";
-"dashboard.logs.page.preview_truncated" = "只顯示最近 1,000 筆。";
-"dashboard.logs.page.use_export" = "完整日誌請用「匯出」。";
+"dashboard.logs.page.recent_limit" = "僅顯示最近 %1$@ 筆日誌，完整日誌請使用「%2$@」。";
 "dashboard.logs.page.new_logs" = "%1$@ 筆新日誌";
 "dashboard.logs.page.new_logs_announcement" = "有 %1$@ 筆新日誌";
 "dashboard.logs.page.select_entry" = "選取一筆日誌以查看詳細資料";

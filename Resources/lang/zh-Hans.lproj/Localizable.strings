@@ -578,7 +578,6 @@
 "codex.banked_reset.expired_value" = "%1$@ 已过期";
 
 "dashboard.logs.page.export" = "导出日志";
-"dashboard.logs.page.export_full" = "导出完整日志";
 "dashboard.logs.page.filter_all" = "全部";
 "dashboard.logs.page.filter_info" = "INFO 及以上";
 "dashboard.logs.page.filter_warning" = "WARN 及以上";
@@ -590,14 +589,13 @@
 "dashboard.logs.page.matches" = "找到 %1$@ 条";
 "dashboard.logs.page.recent_matches" = "最近 %1$@ 条匹配";
 "dashboard.logs.page.searching" = "正在搜索…";
-"dashboard.logs.page.history_scanned" = "已搜索近 %1$@的全部日志。";
-"dashboard.logs.page.history_limited" = "匹配超过 1,000 条，只显示最新的 1,000 条。";
+"dashboard.logs.page.history_scanned" = "已搜索近 %1$@的全部日志。完整日志请使用“%2$@”。";
+"dashboard.logs.page.history_limited" = "匹配超过 %1$@ 条，只显示最新的 %1$@ 条。完整日志请使用“%2$@”。";
 "dashboard.logs.page.history_warnings" = "有 %1$@ 个日志文件无法读取。";
 "dashboard.logs.page.history_empty" = "近 %1$@内没有符合条件的日志";
 "dashboard.logs.page.no_matches" = "没有符合条件的日志";
 "dashboard.logs.page.clear_filters" = "清除筛选";
-"dashboard.logs.page.preview_truncated" = "只显示最近 1,000 条。";
-"dashboard.logs.page.use_export" = "完整日志请用「导出」。";
+"dashboard.logs.page.recent_limit" = "仅显示最近 %1$@ 条日志，完整日志请使用“%2$@”。";
 "dashboard.logs.page.new_logs" = "%1$@ 条新日志";
 "dashboard.logs.page.new_logs_announcement" = "有 %1$@ 条新日志";
 "dashboard.logs.page.select_entry" = "选中一条日志查看详情";
