@@ -112,7 +112,7 @@ private final class DashboardGlobalSearchResultsView: NSStackView {
     }
 }
 
-private final class DashboardGlobalSearchGroupView: NSStackView {
+private final class DashboardGlobalSearchGroupView: DashboardAboutHoverHost {
     var settingsSection: DashboardSection = .general
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1382,6 +1382,7 @@ final class DashboardCompositionController {
             sourceSection.removeFromSuperview()
             group.addSection(sourceSection, spacing: DashboardSettingsComponents.settingsSectionSpacing)
         }
+        if settingsSection == .about { group.installAboutHover() }
     }
 
     private func currentSearchPageTitle() -> String {

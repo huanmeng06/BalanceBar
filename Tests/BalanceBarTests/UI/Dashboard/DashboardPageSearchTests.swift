@@ -1162,7 +1162,10 @@ final class DashboardPageSearchTests: XCTestCase {
                 let button = composition.visibleSearchCopyForTesting(in: root)
                 XCTAssertTrue(button.contains(query))
                 func highlightedCopy(in view: NSView) -> Bool {
-                    if let copy = view as? DashboardAboutCopyAccessory { return copy.matchesSearch }
+                    if let copy = view as? DashboardAboutCopyAccessory {
+                        let button = copy.subviews.compactMap { $0 as? DashboardAboutActionButton }.first
+                        return copy.matchesSearch && button?.hoverController != nil
+                    }
                     return view.subviews.contains(where: highlightedCopy)
                 }
                 XCTAssertTrue(highlightedCopy(in: root))

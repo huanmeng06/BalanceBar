@@ -11153,10 +11153,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let footer = try XCTUnwrap(license.superview as? NSStackView)
         let views = footer.arrangedSubviews
         XCTAssertEqual(views.count, 5)
-        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
-            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
-        ))
+        let (window, controller) = try mountAboutHover(page)
+        defer { withExtendedLifetime(window) {} }
         let frames = views.map(\.frame)
         for (left, right) in zip(frames, frames.dropFirst()) {
             XCTAssertEqual(right.minX - left.maxX, 6, accuracy: 0.5)
@@ -11171,7 +11169,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 let size = button.intrinsicContentSize
                 XCTAssertEqual((normal.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 11.5)
                 XCTAssertEqual(normal.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .tertiaryLabelColor)
-                button.mouseEntered(with: enter)
+                pointAboutHover(at: button, controller: controller)
                 page.layoutSubtreeIfNeeded()
                 let hover = button.attributedTitle
                 XCTAssertEqual(normal.string, hover.string)
@@ -11181,7 +11179,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 XCTAssertEqual(hover.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int, NSUnderlineStyle.single.rawValue)
                 XCTAssertEqual(button.intrinsicContentSize, size)
                 XCTAssertEqual(views.map(\.frame), frames)
-                button.mouseExited(with: enter)
+                pointAboutHover(at: nil, controller: controller)
             }
         }
     }
@@ -11248,84 +11246,180 @@ final class DashboardPreferencePagesTests: XCTestCase {
         }
     }
 
-    func testAboutLinkHoverClearsOnOtherRowFocusLossAndActivation() throws {
-        let page = makeAbout()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 850),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = page
-        window.layoutIfNeeded()
-        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
-            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
-        ))
-        let links = try ["github", "releases", "feedback", "ccSwitch"].map {
-            try XCTUnwrap(descendant(withIdentifier: "about.\($0)Link", in: page) as? DashboardAboutActionButton)
-        }
-        links[0].mouseEntered(with: enter)
-        links[1].mouseEntered(with: enter)
-        XCTAssertEqual(links.map(\.hovered), [false, true, false, false])
-        XCTAssertNil(links[0].layer?.backgroundColor)
-        XCTAssertNotNil(links[1].layer?.backgroundColor)
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        XCTAssertTrue(links.allSatisfy { !$0.hovered && $0.layer?.backgroundColor == nil })
-        links[2].mouseEntered(with: enter)
-        links[2].activate()
-        XCTAssertFalse(links[2].hovered)
-        XCTAssertNil(links[2].layer?.backgroundColor)
-
-        for notification in [NSWindow.didMoveNotification, NSWindow.willStartLiveResizeNotification, NSWindow.didResizeNotification] {
-            links[2].mouseEntered(with: enter)
-            XCTAssertNotNil(links[2].layer?.backgroundColor)
-            NotificationCenter.default.post(name: notification, object: window)
-            XCTAssertTrue(links.allSatisfy { !$0.hovered && $0.layer?.backgroundColor == nil }, notification.rawValue)
-        }
+    private final class AboutHoverTestWindow: NSWindow {
+        var reportsKey = true
+        override var isKeyWindow: Bool { reportsKey }
     }
 
-    func testAboutLinkHoverStaysClearDuringLiveScroll() throws {
-        let page = makeAbout()
-        page.frame = NSRect(x: 0, y: 0, width: 600, height: 850)
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 600, height: 500))
-        scroll.documentView = page
-        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = scroll
-        window.layoutIfNeeded()
-        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
-            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
-        ))
-        let first = try XCTUnwrap(descendant(withIdentifier: "about.githubLink", in: page) as? DashboardAboutActionButton)
-        let second = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
-        first.mouseEntered(with: enter)
-        XCTAssertNotNil(first.layer?.backgroundColor)
-        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-        XCTAssertNil(first.layer?.backgroundColor)
-        second.mouseEntered(with: enter)
-        XCTAssertFalse(second.hovered)
-        XCTAssertNil(second.layer?.backgroundColor)
-        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        second.mouseEntered(with: enter)
-        XCTAssertNotNil(second.layer?.backgroundColor)
-
-        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
-        XCTAssertNil(second.layer?.backgroundColor)
-        first.mouseEntered(with: enter)
-        XCTAssertNil(first.layer?.backgroundColor)
-        let idle = expectation(description: "mouse wheel scrolling settles")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            first.mouseEntered(with: enter)
-            XCTAssertNotNil(first.layer?.backgroundColor)
-            idle.fulfill()
+    private func mountAboutHover(
+        _ page: NSView, scroll: Bool = false
+    ) throws -> (AboutHoverTestWindow, DashboardAboutHoverController) {
+        let frame = NSRect(x: 0, y: 0, width: 700, height: 920)
+        let window = AboutHoverTestWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        page.frame = frame
+        if scroll {
+            let scrollView = NSScrollView(frame: frame)
+            scrollView.documentView = page
+            window.contentView = scrollView
+        } else {
+            // Mount under contentView as production does.
+            let content = NSView(frame: frame)
+            content.addSubview(page)
+            window.contentView = content
         }
-        wait(for: [idle], timeout: 2)
+        window.layoutIfNeeded()
+        page.layoutSubtreeIfNeeded()
+        let host = try XCTUnwrap(page as? DashboardAboutHoverHost)
+        let controller = try XCTUnwrap(host.hoverController)
+        controller.appIsActiveForTesting = true
+        pointAboutHover(at: nil, controller: controller)
+        return (window, controller)
+    }
+
+    private func pointAboutHover(at view: NSView?, controller: DashboardAboutHoverController) {
+        controller.pointerLocationForTesting = view.map {
+            $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil)
+        } ?? NSPoint(x: -1, y: -1)
+        controller.refresh()
+    }
+
+    func testAboutHoverRecomputesAfterTrackingRebuild() throws {
+        var opened: [URL] = []
+        let page = makeAbout(openURL: { opened.append($0); return true })
+        let (window, controller) = try mountAboutHover(page)
+        let license = try XCTUnwrap(descendant(withIdentifier: "about.license", in: page) as? DashboardAboutActionButton)
+        let credits = try XCTUnwrap(descendant(withIdentifier: "about.acknowledgments", in: page) as? DashboardAboutActionButton)
+        let feedback = try XCTUnwrap(descendant(withIdentifier: "about.feedbackLink", in: page) as? DashboardAboutActionButton)
+        let releases = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
+        pointAboutHover(at: license, controller: controller)
+        XCTAssertTrue(controller.hoveredTarget === license)
+        controller.pointerLocationForTesting = NSPoint(x: -1, y: -1)
+        for view in [page] + descendants(of: page) { view.updateTrackingAreas() }
+        for button in [license, credits] {
+            XCTAssertEqual(button.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int, 0)
+            XCTAssertEqual(button.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .tertiaryLabelColor)
+        }
+        pointAboutHover(at: feedback, controller: controller)
+        XCTAssertNotNil(feedback.layer?.backgroundColor)
+        controller.pointerLocationForTesting = releases.convert(
+            NSPoint(x: releases.bounds.midX, y: releases.bounds.midY), to: nil
+        )
+        for view in [page] + descendants(of: page) { view.updateTrackingAreas() }
+        XCTAssertNil(feedback.layer?.backgroundColor)
+        XCTAssertNotNil(releases.layer?.backgroundColor)
+        releases.performClick(nil)
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertTrue(controller.hoveredTarget === releases)
+        window.reportsKey = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertNil(controller.hoveredTarget)
+        XCTAssertNil(releases.layer?.backgroundColor)
+        for button in descendants(of: page).compactMap({ $0 as? DashboardAboutActionButton }) {
+            XCTAssertTrue(button.trackingAreas.filter { $0.owner === button }.isEmpty,
+                          "\(button.identifier?.rawValue ?? button.title): \(button.trackingAreas.map(\.options))")
+        }
+        XCTAssertEqual(page.trackingAreas.filter { $0.owner === page }.count, 1)
+    }
+
+    func testAboutHoverClearsAndRecoversAcrossWindowAndScrollChanges() throws {
+        let page = makeAbout()
+        let (window, controller) = try mountAboutHover(page, scroll: true)
+        let scroll = try XCTUnwrap(window.contentView as? NSScrollView)
+        let link = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
+        pointAboutHover(at: link, controller: controller)
+        XCTAssertTrue(controller.hoveredTarget === link)
+        let center = NotificationCenter.default
+        controller.appIsActiveForTesting = false
+        center.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        XCTAssertNil(controller.hoveredTarget)
+        controller.appIsActiveForTesting = true
+        center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        XCTAssertTrue(controller.hoveredTarget === link)
+
+        for (start, end) in [(NSWindow.willBeginSheetNotification, NSWindow.didEndSheetNotification),
+                             (NSWindow.willStartLiveResizeNotification, NSWindow.didEndLiveResizeNotification)] {
+            center.post(name: start, object: window)
+            XCTAssertNil(controller.hoveredTarget)
+            XCTAssertNil(link.layer?.backgroundColor)
+            center.post(name: end, object: window)
+            XCTAssertTrue(controller.hoveredTarget === link)
+        }
+
+        window.reportsKey = false
+        center.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertNil(controller.hoveredTarget)
+        window.reportsKey = true
+        center.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        XCTAssertTrue(controller.hoveredTarget === link)
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        XCTAssertNil(controller.hoveredTarget)
+        pointAboutHover(at: link, controller: controller)
+        XCTAssertNil(controller.hoveredTarget)
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        XCTAssertNil(controller.hoveredTarget)
+        let settled = expectation(description: "scroll settles")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            XCTAssertTrue(controller.hoveredTarget === link)
+            settled.fulfill()
+        }
+        wait(for: [settled], timeout: 2)
+        var origin = scroll.contentView.bounds.origin
+        origin.y += 4
+        scroll.contentView.setBoundsOrigin(origin)
+        XCTAssertNil(controller.hoveredTarget)
+        pointAboutHover(at: link, controller: controller)
+        let wheelSettled = expectation(description: "clip movement settles")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            XCTAssertTrue(controller.hoveredTarget === link)
+            wheelSettled.fulfill()
+        }
+        wait(for: [wheelSettled], timeout: 2)
+        scroll.documentView = nil
+        XCTAssertNil(controller.hoveredTarget)
+        XCTAssertNil(link.layer?.backgroundColor)
+    }
+
+    func testAboutHoverOnlyDrawsTargetUnderPointerAndKeepsItsGeometry() throws {
+        let page = makeAbout()
+        let (window, controller) = try mountAboutHover(page)
+        defer { withExtendedLifetime(window) {} }
+        let buttons = descendants(of: page).compactMap { $0 as? DashboardAboutActionButton }.filter(\.isHoverEnabled)
+        for button in buttons {
+            let frame = button.frame
+            let size = button.intrinsicContentSize
+            pointAboutHover(at: button, controller: controller)
+            for _ in 0..<10 { page.layoutSubtreeIfNeeded() }
+            XCTAssertTrue(controller.hoveredTarget === button, button.identifier?.rawValue ?? button.title)
+            XCTAssertEqual(button.frame, frame)
+            XCTAssertEqual(button.intrinsicContentSize, size)
+        }
+        let scan = page.convert(page.bounds, to: nil)
+        for y in stride(from: scan.minY + 2, to: scan.maxY, by: 4) {
+            for x in stride(from: scan.minX + 2, to: scan.maxX, by: 4) {
+                let point = NSPoint(x: x, y: y)
+                controller.pointerLocationForTesting = point
+                controller.refresh()
+                let matching = buttons.filter {
+                    !$0.isHiddenOrHasHiddenAncestor &&
+                        $0.hoverRect.intersection($0.visibleRect).contains($0.convert(point, from: nil))
+                }
+                XCTAssertTrue(controller.hoveredTarget === matching.first, "\(point)")
+                let painted = buttons.filter { button in
+                    if button.highlightsRow { return button.layer?.backgroundColor != nil }
+                    let title = button.attributedTitle
+                    return title.length > 0 && title.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int == 1
+                }
+                XCTAssertLessThanOrEqual(painted.count, 1)
+                if let paint = painted.first { XCTAssertTrue(controller.hoveredTarget === paint) }
+            }
+        }
     }
 
     func testAboutLinkHoverFillsRowAndUsesCardCorners() throws {
         let page = makeAbout()
         page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
-        let enter = try XCTUnwrap(NSEvent.enterExitEvent(
-            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
-        ))
+        let (window, controller) = try mountAboutHover(page)
+        defer { withExtendedLifetime(window) {} }
         let identifiers = ["github", "releases", "feedback", "ccSwitch"]
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             page.appearance = try XCTUnwrap(NSAppearance(named: appearance))
@@ -11335,14 +11429,14 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 let button = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Link", in: row) as? NSButton)
                 let arrow = try XCTUnwrap(row.accessoryView as? NSImageView)
                 XCTAssertEqual(button.frame, row.bounds)
-                button.mouseEntered(with: enter)
+                pointAboutHover(at: button, controller: controller)
                 let layer = try XCTUnwrap(button.layer)
                 XCTAssertEqual(try XCTUnwrap(layer.backgroundColor).alpha, appearance == .darkAqua ? 0.07 : 0.05, accuracy: 0.001)
                 let isEnd = index == 0 || index == identifiers.count - 1
                 XCTAssertEqual(layer.cornerRadius, isEnd ? SettingsSectionView.cornerRadius : 0)
                 XCTAssertEqual(layer.maskedCorners.rawValue.nonzeroBitCount, isEnd ? 2 : 0)
                 XCTAssertEqual(arrow.contentTintColor, .secondaryLabelColor)
-                button.mouseExited(with: enter)
+                pointAboutHover(at: nil, controller: controller)
                 XCTAssertNil(layer.backgroundColor)
                 XCTAssertEqual(arrow.contentTintColor, .tertiaryLabelColor)
             }

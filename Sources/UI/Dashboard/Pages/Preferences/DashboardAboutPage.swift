@@ -175,12 +175,14 @@ final class DashboardAboutPage {
         )
         let footer = makeFooter(bundle: bundle, forSearch: forSearch, openURL: openURL)
         let sections = forSearch ? [versions, links, footer] : [header, versions, links, footer]
-        let stack = DashboardSettingsComponents.makeSettingsPageContent(sections)
+        let host = DashboardAboutHoverHost()
+        let stack = DashboardSettingsComponents.makeSettingsPageContent(sections, stack: host)
         stack.spacing = 22
         stack.identifier = DashboardPageSearch.aboutContentIdentifier
         versions.cardView.followsIncreasedContrast = true
         links.cardView.followsIncreasedContrast = true
         refresh(updateState: updateState)
+        host.installAboutHover()
         return stack
     }
 
@@ -468,7 +470,7 @@ final class DashboardAboutPage {
             })
         }
         controls.addView(done, in: .trailing)
-        let stack = NSStackView(views: [heading, scroll, controls])
+        let stack = DashboardAboutHoverHost(views: [heading, scroll, controls])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -484,6 +486,7 @@ final class DashboardAboutPage {
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40),
             controls.widthAnchor.constraint(equalTo: scroll.widthAnchor)
         ])
+        stack.installAboutHover()
         parent.beginSheet(sheet)
     }
 }
@@ -641,7 +644,6 @@ final class DashboardAboutCopyAccessory: NSView {
     private let button: DashboardAboutActionButton
     private let confirmation = NSTextField(labelWithString: tr(.keyDashboardAboutPageCopied))
     private var confirmationWork: DispatchWorkItem?
-    private var hovering = false
     var matchesSearch = false {
         didSet { updateAppearance() }
     }
@@ -660,10 +662,7 @@ final class DashboardAboutCopyAccessory: NSView {
         button.toolTip = tr(.keyDashboardAboutPageCopyVersionHelp)
         button.wantsLayer = true
         button.layer?.cornerRadius = 6
-        button.onHover = { [weak self] hovering in
-            self?.hovering = hovering
-            self?.updateAppearance()
-        }
+        button.onHover = { [weak self] _ in self?.updateAppearance() }
         button.onActivate = { [weak self] in
             action()
             self?.showConfirmation()
@@ -701,6 +700,7 @@ final class DashboardAboutCopyAccessory: NSView {
 
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
+            let hovering = button.hoverController?.hoveredTarget === button
             button.contentTintColor = hovering || matchesSearch ? .labelColor : .secondaryLabelColor
             button.layer?.backgroundColor = matchesSearch ? NSColor.controlAccentColor.withAlphaComponent(0.20).cgColor
                 : hovering ? NSColor.labelColor.withAlphaComponent(0.06).cgColor : nil
@@ -897,7 +897,236 @@ final class DashboardAboutLinkIconView: NSView {
     }
 }
 
-final class DashboardAboutActionButton: NSButton {
+@MainActor
+protocol DashboardAboutHoverTarget: NSView {
+    var hoverRect: NSRect { get }
+    var isHoverEnabled: Bool { get }
+    func applyHover(_ hovered: Bool)
+}
+
+class DashboardAboutHoverHost: NSStackView {
+    private(set) var hoverController: DashboardAboutHoverController?
+    private var hoverTrackingArea: NSTrackingArea?
+
+    func installAboutHover() {
+        let controller = DashboardAboutHoverController(host: self)
+        hoverController = controller
+        func registerButtons(in view: NSView) {
+            if let button = view as? DashboardAboutActionButton, button.isHoverEnabled {
+                button.hoverController = controller
+                controller.register(button)
+            }
+            view.subviews.forEach(registerButtons)
+        }
+        registerButtons(in: self)
+        controller.connect(to: window)
+        updateTrackingAreas()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        hoverController?.connect(to: window)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard let hoverController else { return }
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let tracking = NSTrackingArea(
+            rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseEnteredAndExited, .mouseMoved, .cursorUpdate],
+            owner: self, userInfo: nil
+        )
+        addTrackingArea(tracking)
+        hoverTrackingArea = tracking
+        hoverController.refresh()
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        hoverController?.refresh()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        hoverController?.refresh()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if let hoverController { hoverController.refresh() } else { super.mouseMoved(with: event) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        hoverController?.refresh()
+        super.cursorUpdate(with: event)
+    }
+
+    override func layout() {
+        super.layout()
+        hoverController?.refreshAfterLayout()
+    }
+}
+
+@MainActor
+final class DashboardAboutHoverController {
+    private struct WeakTarget {
+        weak var view: (any DashboardAboutHoverTarget)?
+    }
+
+    private weak var host: NSView?
+    private var targets: [WeakTarget] = []
+    private var observers: [NSObjectProtocol] = []
+    private var isLiveScrolling = false
+    private var scrollIdleWork: DispatchWorkItem?
+    private var lastClipOrigin: NSPoint?
+    private var isResizing = false
+    private var sheetIsOpening = false
+    private var isRefreshing = false
+    private weak var pressedTarget: (any DashboardAboutHoverTarget)?
+    private(set) weak var hoveredTarget: (any DashboardAboutHoverTarget)?
+    var pointerLocationForTesting: NSPoint?
+    var appIsActiveForTesting: Bool?
+
+    init(host: NSView) { self.host = host }
+
+    deinit {
+        scrollIdleWork?.cancel()
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    func register(_ target: any DashboardAboutHoverTarget) {
+        targets.append(WeakTarget(view: target))
+    }
+
+    func connect(to window: NSWindow?) {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.removeAll()
+        scrollIdleWork?.cancel()
+        scrollIdleWork = nil
+        lastClipOrigin = nil
+        isLiveScrolling = false
+        isResizing = false
+        sheetIsOpening = false
+        pressedTarget = nil
+        guard let window else {
+            setTarget(nil)
+            return
+        }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                     NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            observe(name, window) { $0.refresh() }
+        }
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            observe(name, NSApp) { $0.refresh() }
+        }
+        observe(NSWindow.willBeginSheetNotification, window) {
+            $0.sheetIsOpening = true
+            $0.refresh()
+        }
+        observe(NSWindow.didEndSheetNotification, window) {
+            $0.sheetIsOpening = false
+            $0.refresh()
+        }
+        observe(NSWindow.willStartLiveResizeNotification, window) {
+            $0.isResizing = true
+            $0.refresh()
+        }
+        observe(NSWindow.didEndLiveResizeNotification, window) {
+            $0.isResizing = false
+            $0.refresh()
+        }
+        if let scroll = host?.enclosingScrollView {
+            let clip = scroll.contentView
+            clip.postsBoundsChangedNotifications = true
+            lastClipOrigin = clip.bounds.origin
+            observe(NSView.boundsDidChangeNotification, clip) { [weak clip] controller in
+                guard let origin = clip?.bounds.origin, origin != controller.lastClipOrigin else { return }
+                controller.lastClipOrigin = origin
+                controller.waitForScrollIdle()
+            }
+            observe(NSScrollView.willStartLiveScrollNotification, scroll) {
+                $0.isLiveScrolling = true
+                $0.refresh()
+            }
+            observe(NSScrollView.didEndLiveScrollNotification, scroll) {
+                $0.isLiveScrolling = false
+                $0.waitForScrollIdle()
+            }
+        }
+        refresh()
+    }
+
+    private func observe(_ name: Notification.Name, _ object: AnyObject, action: @escaping (DashboardAboutHoverController) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            action(self)
+        })
+    }
+
+    private func waitForScrollIdle() {
+        scrollIdleWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.scrollIdleWork = nil
+            self?.refresh()
+        }
+        scrollIdleWork = work
+        refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    func beginPress(on target: any DashboardAboutHoverTarget) {
+        pressedTarget = target
+        refresh()
+    }
+
+    func endPress(on target: any DashboardAboutHoverTarget) {
+        if pressedTarget === target { pressedTarget = nil }
+        refresh()
+    }
+
+    func refreshAfterLayout() {
+        guard let host, let window = host.window else { return }
+        let point = pointerLocationForTesting ?? window.mouseLocationOutsideOfEventStream
+        if hoveredTarget != nil || host.visibleRect.contains(host.convert(point, from: nil)) { refresh() }
+    }
+
+    func refresh() {
+        // Updating an attributed link can invalidate layout during a target change.
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        guard let host, let window = host.window, window.isKeyWindow,
+              appIsActiveForTesting ?? NSApp.isActive,
+              window.attachedSheet == nil, !sheetIsOpening,
+              !window.inLiveResize, !isResizing, !isLiveScrolling, scrollIdleWork == nil,
+              NSEvent.pressedMouseButtons == 0 || pressedTarget != nil || pointerLocationForTesting != nil,
+              let content = window.contentView else {
+            setTarget(nil)
+            return
+        }
+        let point = pointerLocationForTesting ?? window.mouseLocationOutsideOfEventStream
+        let contentPoint = content.superview?.convert(point, from: nil) ?? point
+        guard let hit = content.hitTest(contentPoint), hit === host || hit.isDescendant(of: host) else {
+            setTarget(nil)
+            return
+        }
+        let target = targets.lazy.compactMap(\.view).first { target in
+            target.isHoverEnabled && !target.isHiddenOrHasHiddenAncestor
+                && (self.pressedTarget == nil || self.pressedTarget === target)
+                && target.hoverRect.intersection(target.visibleRect).contains(target.convert(point, from: nil))
+        }
+        setTarget(target)
+    }
+
+    private func setTarget(_ target: (any DashboardAboutHoverTarget)?) {
+        guard hoveredTarget !== target else { return }
+        let previous = hoveredTarget
+        hoveredTarget = target
+        previous?.applyHover(false)
+        target?.applyHover(true)
+    }
+}
+
+final class DashboardAboutActionButton: NSButton, DashboardAboutHoverTarget {
     var onActivate: () -> Void
     var highlightsRow = false { didSet { wantsLayer = highlightsRow } }
     var capsuleStyle = false
@@ -906,13 +1135,19 @@ final class DashboardAboutActionButton: NSButton {
     private var linkFont: NSFont?
     private var mutedLink = false
     private var linkTitle: String?
-    private var tracking: NSTrackingArea?
-    private(set) var hovered = false
+    weak var hoverController: DashboardAboutHoverController?
     private(set) var pressed = false
-    private var hoverObservers: [NSObjectProtocol] = []
-    private var isLiveScrolling = false
-    private var scrollIdleWork: DispatchWorkItem?
-    private var activatedDuringPress = false
+
+    var isHoverEnabled: Bool { isEnabled && (linkTitle != nil || onHover != nil) }
+
+    var hoverRect: NSRect {
+        guard linkTitle != nil, !highlightsRow else { return bounds }
+        let size = attributedTitle.size()
+        return NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2 - 2,
+                      width: size.width, height: size.height + 4).intersection(bounds)
+    }
+
+    private var isPointerOver: Bool { hoverController?.hoveredTarget === self }
 
     init(title: String, action: @escaping () -> Void) {
         onActivate = action
@@ -925,11 +1160,6 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     required init?(coder: NSCoder) { nil }
-
-    deinit {
-        scrollIdleWork?.cancel()
-        hoverObservers.forEach(NotificationCenter.default.removeObserver)
-    }
 
     static func link(
         _ title: String, font: NSFont, muted: Bool = false,
@@ -952,146 +1182,42 @@ final class DashboardAboutActionButton: NSButton {
     }
 
     @objc func activate() {
-        if highlightsRow || capsuleStyle {
-            activatedDuringPress = pressed
-            pressed = false
-            setHovered(false)
-            updateLinkAppearance()
-            onPress?()
-        }
         onActivate()
-
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let tracking = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseEnteredAndExited, .mouseMoved],
-                                     owner: self, userInfo: nil)
-        addTrackingArea(tracking)
-        self.tracking = tracking
+        hoverController?.refresh()
     }
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        if linkTitle != nil || onHover != nil { addCursorRect(bounds, cursor: .pointingHand) }
+        if isHoverEnabled { addCursorRect(hoverRect, cursor: .pointingHand) }
     }
 
-    override func mouseEntered(with event: NSEvent) { setHovered(true) }
-    override func mouseExited(with event: NSEvent) { setHovered(false) }
-    override func mouseMoved(with event: NSEvent) { syncHoverWithPointer() }
-
     override func mouseDown(with event: NSEvent) {
-        guard highlightsRow || capsuleStyle else { return super.mouseDown(with: event) }
-        activatedDuringPress = false
-        pressed = true
-        updateLinkAppearance()
-        onPress?()
         let alreadyFocused = window?.firstResponder === self
         if capsuleStyle { refusesFirstResponder = true }
+        if highlightsRow || capsuleStyle {
+            pressed = true
+            hoverController?.beginPress(on: self)
+            updateLinkAppearance()
+            onPress?()
+        }
         defer {
             if capsuleStyle {
                 refusesFirstResponder = false
                 if !alreadyFocused, window?.firstResponder === self { window?.makeFirstResponder(nil) }
             }
-            pressed = false
-            updateLinkAppearance()
-            onPress?()
-            if !activatedDuringPress { syncHoverWithPointer() }
+            if pressed {
+                pressed = false
+                updateLinkAppearance()
+                onPress?()
+            }
+            hoverController?.endPress(on: self)
         }
         super.mouseDown(with: event)
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        scrollIdleWork?.cancel()
-        scrollIdleWork = nil
-        isLiveScrolling = false
-        hoverObservers.forEach(NotificationCenter.default.removeObserver)
-        hoverObservers.removeAll()
-        setHovered(false)
-        guard let window else { return }
-        let center = NotificationCenter.default
-        hoverObservers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) {
-            [weak self] _ in self?.syncHoverWithPointer()
-        })
-        for (name, object) in [(NSWindow.didResignKeyNotification, window as AnyObject),
-                               (NSApplication.didResignActiveNotification, NSApp as AnyObject)] {
-            hoverObservers.append(center.addObserver(forName: name, object: object, queue: .main) {
-                [weak self] _ in self?.setHovered(false)
-            })
-        }
-        if highlightsRow {
-            // Window drags can consume mouse-exit events while the row remains visible.
-            for name in [NSWindow.didMoveNotification, NSWindow.willStartLiveResizeNotification, NSWindow.didResizeNotification] {
-                hoverObservers.append(center.addObserver(forName: name, object: window, queue: .main) {
-                    [weak self] _ in self?.setHovered(false)
-                })
-            }
-        }
-        if let scrollView = enclosingScrollView {
-            if highlightsRow {
-                hoverObservers.append(center.addObserver(
-                    forName: NSScrollView.willStartLiveScrollNotification, object: scrollView, queue: .main
-                ) { [weak self] _ in
-                    self?.isLiveScrolling = true
-                    self?.setHovered(false)
-                })
-                hoverObservers.append(center.addObserver(
-                    forName: NSScrollView.didLiveScrollNotification, object: scrollView, queue: .main
-                ) { [weak self] _ in self?.waitForScrollIdle() })
-                hoverObservers.append(center.addObserver(
-                    forName: NSScrollView.didEndLiveScrollNotification, object: scrollView, queue: .main
-                ) { [weak self] _ in
-                    self?.isLiveScrolling = false
-                    self?.syncHoverWithPointer()
-                })
-            }
-            let clip = scrollView.contentView
-            clip.postsBoundsChangedNotifications = true
-            hoverObservers.append(center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) {
-                [weak self] _ in self?.syncHoverWithPointer()
-            })
-        }
-    }
-
-    private func waitForScrollIdle() {
-        // Mouse wheel and momentum events can arrive outside a live-scroll gesture.
-        scrollIdleWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.scrollIdleWork = nil
-            self?.syncHoverWithPointer()
-        }
-        scrollIdleWork = work
-        setHovered(false)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
-    }
-
-    private func syncHoverWithPointer() {
-        guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else {
-            setHovered(false)
-            return
-        }
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        setHovered(visibleRect.contains(point))
-    }
-
-    private func setHovered(_ value: Bool) {
-        let suppressRowHover = highlightsRow && (
-            isLiveScrolling || scrollIdleWork != nil || window?.inLiveResize == true || NSEvent.pressedMouseButtons != 0
-        )
-        let value = value && !suppressRowHover
-        if value, highlightsRow, let card = superview?.superview as? SettingsSectionCardView {
-            for row in card.arrangedSubviews {
-                for case let button as DashboardAboutActionButton in row.subviews where button !== self && button.highlightsRow {
-                    button.setHovered(false)
-                }
-            }
-        }
-        guard hovered != value else { return }
-        hovered = value
+    func applyHover(_ hovered: Bool) {
         updateLinkAppearance()
-        onHover?(value)
+        onHover?(hovered)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -1102,7 +1228,10 @@ final class DashboardAboutActionButton: NSButton {
     private func updateLinkAppearance() {
         guard let linkTitle, let linkFont else { return }
         if highlightsRow {
-            guard let row = superview, let card = row.superview as? SettingsSectionCardView else { return }
+            guard let row = superview, let card = row.superview as? SettingsSectionCardView else {
+                layer?.backgroundColor = nil
+                return
+            }
             let rows = card.arrangedSubviews.filter { $0 is SettingsRowView && !$0.isHidden }
             let first = row === rows.first
             let last = row === rows.last
@@ -1118,16 +1247,16 @@ final class DashboardAboutActionButton: NSButton {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                layer?.backgroundColor = hovered || pressed ? NSColor.labelColor.withAlphaComponent(opacity).cgColor : nil
+                layer?.backgroundColor = isPointerOver || pressed ? NSColor.labelColor.withAlphaComponent(opacity).cgColor : nil
             }
             CATransaction.commit()
         } else {
             attributedTitle = NSAttributedString(string: linkTitle, attributes: [
                 .font: linkFont,
-                .foregroundColor: hovered
+                .foregroundColor: isPointerOver
                     ? (mutedLink ? NSColor.secondaryLabelColor : .labelColor)
                     : (mutedLink ? NSColor.tertiaryLabelColor : .secondaryLabelColor),
-                .underlineStyle: hovered ? NSUnderlineStyle.single.rawValue : 0
+                .underlineStyle: isPointerOver ? NSUnderlineStyle.single.rawValue : 0
             ])
         }
     }
@@ -1241,7 +1370,7 @@ private final class DashboardAboutCapsule: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             let background = tint ?? SettingsSectionCardView.fillColor(in: effectiveAppearance)
-            let shade: CGFloat = button.pressed ? 0.16 : (button.hovered ? 0.08 : 0)
+            let shade: CGFloat = button.pressed ? 0.16 : (button.hoverController?.hoveredTarget === button ? 0.08 : 0)
             layer?.backgroundColor = (shade == 0 ? background : background.shadow(withLevel: shade) ?? background).cgColor
             layer?.borderWidth = contrast || tint == nil ? 1 : 0
             layer?.borderColor = NSColor.separatorColor.cgColor
@@ -1259,7 +1388,6 @@ final class DashboardAboutIconView: NSView {
     private let image = BalanceBarAppIcon.image()
     let spinLayer = CALayer()
     private var optionsObserver: NSObjectProtocol?
-    private var isHovering = false
 
     init() {
         super.init(frame: .zero)
@@ -1273,8 +1401,7 @@ final class DashboardAboutIconView: NSView {
         button.isBordered = false
         button.setAccessibilityLabel("BalanceBar")
         button.onHover = { [weak self] hovering in
-            self?.isHovering = hovering
-            self?.updateHover()
+            self?.updateHover(hovering)
         }
         button.translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
@@ -1292,7 +1419,7 @@ final class DashboardAboutIconView: NSView {
             if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 self?.spinLayer.removeAnimation(forKey: "spin")
             }
-            self?.updateHover()
+            self?.updateHover(button.hoverController?.hoveredTarget === button)
         }
     }
 
@@ -1332,7 +1459,7 @@ final class DashboardAboutIconView: NSView {
         CATransaction.commit()
     }
 
-    private func updateHover() {
+    private func updateHover(_ isHovering: Bool) {
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let scale = isHovering && !reduced ? 1.04 : 1
         let previous = spinLayer.presentation()?.value(forKeyPath: "transform.scale")
