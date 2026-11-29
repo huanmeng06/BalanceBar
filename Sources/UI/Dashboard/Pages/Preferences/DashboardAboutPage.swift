@@ -1513,7 +1513,6 @@ final class DashboardAboutIconView: NSView {
     func activateFromKeyboard() {
         guard !isPressed else { return }
         cancelKeyboardPress()
-        if reduceMotion() { return }
         animateScale(to: 0.94, duration: 0.08)
         animateShade(to: 0.08, duration: 0.08)
         let work = DispatchWorkItem { [weak self] in

@@ -10445,6 +10445,37 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(haptics.patterns.isEmpty)
     }
 
+    func testAboutAppIconReducedMotionKeyboardShowsInstantShadeWithoutHaptics() throws {
+        for (key, keyCode) in [("\r", UInt16(36)), (" ", UInt16(49))] {
+            let haptics = IconHapticRecorder()
+            let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { true })
+            let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode
+            ))
+
+            button.keyDown(with: event)
+            XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001, "key code \(keyCode)")
+            XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+            XCTAssertTrue(icon.spinLayer.animationKeys()?.isEmpty ?? true)
+            XCTAssertTrue(icon.pressShade.animationKeys()?.isEmpty ?? true)
+            XCTAssertTrue(haptics.patterns.isEmpty)
+
+            let released = expectation(description: "keyboard shade clears for key code \(keyCode)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                XCTAssertEqual(icon.pressShade.opacity, 0)
+                XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+                XCTAssertTrue(icon.spinLayer.animationKeys()?.isEmpty ?? true)
+                XCTAssertTrue(icon.pressShade.animationKeys()?.isEmpty ?? true)
+                XCTAssertTrue(haptics.patterns.isEmpty)
+                released.fulfill()
+            }
+            wait(for: [released], timeout: 1)
+        }
+    }
+
     func testAboutAppIconReducedMotionKeepsInstantShadeAndPressFeedback() throws {
         let haptics = IconHapticRecorder()
         var reduced = false
