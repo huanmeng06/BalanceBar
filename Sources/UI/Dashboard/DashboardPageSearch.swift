@@ -1074,6 +1074,7 @@ final class DashboardPageSearchFilter {
     private var activeSearchIndex: SearchIndex?
     private var activeDocumentMatches: Set<String>?
     private var needsInitialProjectionLayout = true
+    private weak var highlightedAboutCopyButton: ModCopyButton?
     private let hiddenBySearch = NSHashTable<NSView>.weakObjects()
     private let originalStackVisibilityPriority = NSMapTable<NSView, NSNumber>.weakToStrongObjects()
     private let originalStackParent = NSMapTable<NSView, NSStackView>.strongToWeakObjects()
@@ -1087,6 +1088,8 @@ final class DashboardPageSearchFilter {
     }
 
     func resetSearchState() {
+        highlightedAboutCopyButton?.searchHighlighted = false
+        highlightedAboutCopyButton = nil
         restoreSearchHiddens()
         invalidateSearchIndex()
         activeDocumentMatches = nil
@@ -1131,11 +1134,16 @@ final class DashboardPageSearchFilter {
         matchedDocumentIDs: Set<String>? = nil
     ) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        for section in collectSections(in: root) {
-            guard let copy = (section as? SettingsSectionView)?.headerAccessory as? DashboardAboutCopyAccessory else { continue }
-            copy.matchesSearch = !needle.isEmpty && visibleCopy(in: copy).contains {
-                DashboardPageSearch.matches($0, query: needle)
-            }
+        let copy = needle.isEmpty ? nil : collectSections(in: root).lazy.compactMap {
+            self.aboutCopyButton(in: $0)
+        }.first { button in
+            guard let label = button.accessibilityLabel() else { return false }
+            return DashboardPageSearch.matches(label, query: needle)
+        }
+        if copy !== highlightedAboutCopyButton {
+            highlightedAboutCopyButton?.searchHighlighted = false
+            highlightedAboutCopyButton = copy
+            copy?.searchHighlighted = true
         }
         let pageTitleMatches = !needle.isEmpty
             && DashboardPageSearch.matches(pageTitle, query: needle)
@@ -1648,9 +1656,15 @@ final class DashboardPageSearchFilter {
     /// Copy that describes the whole section — its heading and footnote. A match keeps every
     /// row visible. Untitled sections (the Claude sources card) still count their footnote.
     private func sectionWideTexts(_ section: NSView) -> [String] {
-        let accessory = (section as? SettingsSectionView)?.headerAccessory as? DashboardAboutCopyAccessory
+        let accessory = aboutCopyButton(in: section)
         return (sectionHeading(section).map { [$0] } ?? []) + sectionFootnote(section)
             + (accessory.map { visibleCopy(in: $0) } ?? [])
+    }
+
+    private func aboutCopyButton(in section: NSView) -> ModCopyButton? {
+        guard let copy = (section as? SettingsSectionView)?.headerAccessory as? ModCopyButton,
+              copy.identifier?.rawValue == "about.copyVersion" else { return nil }
+        return copy
     }
 
     private func sectionFootnote(_ section: NSView) -> [String] {

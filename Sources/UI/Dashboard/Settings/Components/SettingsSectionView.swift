@@ -66,7 +66,8 @@ final class SettingsSectionView: NSView {
         footnoteDetail: String? = nil,
         footerView: NSView? = nil,
         footnoteLabel: NSTextField? = nil,
-        headerAccessory: NSView? = nil
+        headerAccessory: NSView? = nil,
+        headerAccessoryAffectsHeight: Bool = true
     ) {
         headingLabel = NSTextField(labelWithString: title)
         self.headerAccessory = headerAccessory
@@ -78,7 +79,8 @@ final class SettingsSectionView: NSView {
         self.footerView = footerView
         self.contentViews = contentViews
         super.init(frame: .zero)
-        configure(title: title, separatorIndices: separatorIndices, headerAccessory: headerAccessory)
+        configure(title: title, separatorIndices: separatorIndices, headerAccessory: headerAccessory,
+                  headerAccessoryAffectsHeight: headerAccessoryAffectsHeight)
         if let footnoteDetail { setFootnoteDetailText(footnoteDetail) }
     }
 
@@ -271,7 +273,9 @@ final class SettingsSectionView: NSView {
         return nil
     }
 
-    private func configure(title: String, separatorIndices: Set<Int>?, headerAccessory: NSView?) {
+    private func configure(
+        title: String, separatorIndices: Set<Int>?, headerAccessory: NSView?, headerAccessoryAffectsHeight: Bool
+    ) {
         translatesAutoresizingMaskIntoConstraints = false
         setContentHuggingPriority(.defaultLow, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -352,9 +356,13 @@ final class SettingsSectionView: NSView {
                     headerAccessory.trailingAnchor.constraint(equalTo: header.trailingAnchor),
                     headingLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
                     headerAccessory.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-                    header.heightAnchor.constraint(greaterThanOrEqualTo: headingLabel.heightAnchor),
-                    header.heightAnchor.constraint(greaterThanOrEqualTo: headerAccessory.heightAnchor)
+                    header.heightAnchor.constraint(greaterThanOrEqualTo: headingLabel.heightAnchor)
                 ])
+                if headerAccessoryAffectsHeight {
+                    header.heightAnchor.constraint(greaterThanOrEqualTo: headerAccessory.heightAnchor).isActive = true
+                } else {
+                    header.heightAnchor.constraint(equalTo: headingLabel.heightAnchor).isActive = true
+                }
             } else {
                 contentStack.addView(headingLabel, in: .top)
             }

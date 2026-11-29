@@ -10421,32 +10421,43 @@ final class DashboardPreferencePagesTests: XCTestCase {
         var clipboard: [String] = []
         try withAboutBundle(version: "1.8.10", dev: true, pr: "738", sha: "76ce0a75") { bundle in
             let page = makeAbout(bundle: bundle, writeClipboard: { clipboard.append($0) })
-            let copy = try XCTUnwrap(descendant(withIdentifier: "about.copyVersion", in: page) as? DashboardAboutActionButton)
-            let confirmation = try XCTUnwrap(descendant(withIdentifier: "about.copyConfirmation", in: page) as? NSTextField)
-            let accessory = try XCTUnwrap(copy.superview as? DashboardAboutCopyAccessory)
+            let copy = try XCTUnwrap(descendant(withIdentifier: "about.copyVersion", in: page) as? ModCopyButton)
             let section = try XCTUnwrap(SettingsSectionView.enclosing(copy))
-            XCTAssertTrue(section.headerAccessory === accessory)
+            XCTAssertTrue(section.headerAccessory === copy)
+            let plainSection = try XCTUnwrap((page as? NSStackView)?.arrangedSubviews
+                .compactMap { $0 as? SettingsSectionView }.first { $0.headerAccessory == nil })
             page.frame = NSRect(x: 0, y: 0, width: 700, height: 900)
             page.layoutSubtreeIfNeeded()
-            let headerFrame = accessory.superview?.frame
+            let header = try XCTUnwrap(copy.superview)
+            let headerFrame = header.frame
             let buttonFrame = copy.convert(copy.bounds, to: page)
-            XCTAssertTrue(confirmation.isHidden)
-            copy.activate()
+            let headingFrame = section.headingLabel.convert(section.headingLabel.bounds, to: page)
+            let cardFrame = section.cardView.convert(section.cardView.bounds, to: page)
+            XCTAssertEqual(copy.bounds.size, NSSize(width: 22, height: 22))
+            XCTAssertEqual(buttonFrame.midY, headingFrame.midY, accuracy: 0.5)
+            XCTAssertEqual(buttonFrame.maxX, cardFrame.maxX, accuracy: 0.5)
+            XCTAssertEqual(headerFrame.height, plainSection.headingLabel.frame.height, accuracy: 0.5)
+            XCTAssertFalse(copy.isShowingFeedback)
+            AppLanguage.selected = .simplifiedChinese
+            let expectedClipboard = version.clipboardText
+            copy.performClick(nil)
             page.layoutSubtreeIfNeeded()
-            XCTAssertEqual(accessory.superview?.frame, headerFrame)
+            XCTAssertEqual(header.frame, headerFrame)
             XCTAssertEqual(copy.convert(copy.bounds, to: page), buttonFrame)
-            XCTAssertEqual(clipboard, [version.clipboardText])
+            XCTAssertEqual(clipboard, [expectedClipboard])
             let environment = try XCTUnwrap(descendant(withIdentifier: "about.environment", in: page) as? NSTextField)
             XCTAssertFalse(environment.isSelectable)
             XCTAssertEqual(clipboard.first?.split(separator: "\n").dropFirst(2).first.map(String.init), environment.stringValue)
             let description = try XCTUnwrap(descendant(withIdentifier: "about.description", in: page) as? NSTextField)
-            XCTAssertEqual(description.stringValue, tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
+            XCTAssertEqual(description.stringValue, tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer, language: .simplifiedChinese))
             XCTAssertFalse(description.isSelectable)
-            XCTAssertFalse(confirmation.isHidden)
-            XCTAssertEqual(confirmation.stringValue, tr(.keyDashboardAboutPageCopied))
+            XCTAssertNil(descendant(withIdentifier: "about.copyConfirmation", in: page))
+            XCTAssertTrue(copy.isShowingFeedback)
             let restored = expectation(description: "copy confirmation expires")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-                XCTAssertTrue(confirmation.isHidden)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+                XCTAssertFalse(copy.isShowingFeedback)
+                XCTAssertEqual(header.frame, headerFrame)
+                XCTAssertEqual(copy.convert(copy.bounds, to: page), buttonFrame)
                 restored.fulfill()
             }
             wait(for: [restored], timeout: 3)
@@ -11248,7 +11259,35 @@ final class DashboardPreferencePagesTests: XCTestCase {
 
     private final class AboutHoverTestWindow: NSWindow {
         var reportsKey = true
+        var testPointer: NSPoint?
         override var isKeyWindow: Bool { reportsKey }
+        override var mouseLocationOutsideOfEventStream: NSPoint {
+            testPointer ?? super.mouseLocationOutsideOfEventStream
+        }
+    }
+
+    func testModCopyButtonRecomputesHoverWhenTrackingAreasRebuild() throws {
+        let page = makeAbout()
+        let (window, controller) = try mountAboutHover(page)
+        let button = try XCTUnwrap(descendant(withIdentifier: "about.copyVersion", in: page) as? ModCopyButton)
+        let inside = button.convert(NSPoint(x: 11, y: 11), to: nil)
+        window.testPointer = inside
+        button.updateTrackingAreas()
+        XCTAssertTrue(button.isHovering)
+        XCTAssertEqual(button.trackingAreas.filter { $0.owner === button }.count, 1)
+        controller.pointerLocationForTesting = inside
+        controller.refresh()
+        XCTAssertNil(controller.hoveredTarget)
+
+        window.testPointer = NSPoint(x: -1, y: -1)
+        button.updateTrackingAreas()
+        XCTAssertFalse(button.isHovering)
+        window.testPointer = inside
+        button.updateTrackingAreas()
+        XCTAssertTrue(button.isHovering)
+        window.reportsKey = false
+        button.updateTrackingAreas()
+        XCTAssertFalse(button.isHovering)
     }
 
     private func mountAboutHover(

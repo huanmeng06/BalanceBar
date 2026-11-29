@@ -262,11 +262,21 @@ final class DashboardAboutPage {
         let system = DashboardAboutKeyValueRow.label(BuildVersion.environmentDescription, lines: 2)
         system.identifier = .init("about.environment")
         let systemRow = DashboardAboutKeyValueRow(name: names[2], nameWidth: nameWidth, value: system)
-        let copy = DashboardAboutCopyAccessory(action: copyVersion)
+        let copy = ModCopyButton(toolTip: tr(.keyDashboardAboutPageCopyVersionHelp)) { button in
+            copyVersion()
+            button.flashCopied()
+            NSAccessibility.post(
+                element: button, notification: .announcementRequested,
+                userInfo: [.announcement: tr(.keyDashboardAboutPageCopied), .priority: NSAccessibilityPriorityLevel.high.rawValue]
+            )
+        }
+        copy.identifier = .init("about.copyVersion")
+        copy.setAccessibilityLabel(tr(.keyDashboardAboutPageCopyVersion))
         return SettingsSectionView(
             title: tr(.keyDashboardAboutPageVersionAndUpdate),
             contentViews: [updateRow, buildRow, systemRow],
-            headerAccessory: copy
+            headerAccessory: copy,
+            headerAccessoryAffectsHeight: false
         )
     }
 
@@ -637,85 +647,6 @@ final class DashboardAboutStatusIndicator: NSView {
             dot.lineWidth = 1
             dot.stroke()
         }
-    }
-}
-
-final class DashboardAboutCopyAccessory: NSView {
-    private let button: DashboardAboutActionButton
-    private let confirmation = NSTextField(labelWithString: tr(.keyDashboardAboutPageCopied))
-    private var confirmationWork: DispatchWorkItem?
-    var matchesSearch = false {
-        didSet { updateAppearance() }
-    }
-
-    init(action: @escaping () -> Void) {
-        button = DashboardAboutActionButton(title: "", action: action)
-        super.init(frame: .zero)
-        widthAnchor.constraint(equalToConstant: 24).isActive = true
-        heightAnchor.constraint(equalToConstant: 24).isActive = true
-        button.identifier = .init("about.copyVersion")
-        button.isBordered = false
-        button.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-        button.imagePosition = .imageOnly
-        button.setAccessibilityLabel(tr(.keyDashboardAboutPageCopyVersion))
-        button.toolTip = tr(.keyDashboardAboutPageCopyVersionHelp)
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 6
-        button.onHover = { [weak self] _ in self?.updateAppearance() }
-        button.onActivate = { [weak self] in
-            action()
-            self?.showConfirmation()
-        }
-        button.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(button)
-        NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: leadingAnchor),
-            button.trailingAnchor.constraint(equalTo: trailingAnchor),
-            button.topAnchor.constraint(equalTo: topAnchor),
-            button.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-        clipsToBounds = false
-        confirmation.font = .systemFont(ofSize: 12)
-        confirmation.textColor = .systemGreen
-        confirmation.identifier = .init("about.copyConfirmation")
-        confirmation.isHidden = true
-        addSubview(confirmation)
-        updateAppearance()
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func layout() {
-        super.layout()
-        let size = confirmation.fittingSize
-        confirmation.frame = NSRect(x: -size.width - 6, y: bounds.midY - size.height / 2,
-                                    width: size.width, height: size.height)
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateAppearance()
-    }
-
-    private func updateAppearance() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            let hovering = button.hoverController?.hoveredTarget === button
-            button.contentTintColor = hovering || matchesSearch ? .labelColor : .secondaryLabelColor
-            button.layer?.backgroundColor = matchesSearch ? NSColor.controlAccentColor.withAlphaComponent(0.20).cgColor
-                : hovering ? NSColor.labelColor.withAlphaComponent(0.06).cgColor : nil
-        }
-    }
-
-    private func showConfirmation() {
-        confirmation.isHidden = false
-        confirmationWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.confirmation.isHidden = true
-            self?.confirmationWork = nil
-        }
-        confirmationWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 }
 

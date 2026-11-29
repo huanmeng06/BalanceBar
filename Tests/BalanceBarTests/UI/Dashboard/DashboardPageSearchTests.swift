@@ -1157,22 +1157,22 @@ final class DashboardPageSearchTests: XCTestCase {
             XCTAssertEqual(DashboardSettingsSearchCatalog.firstMatchingSection(query: query), .about, query)
             composition.applySearchQueryForTesting(query)
             let titles = visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
+            var highlightedCopy: ModCopyButton?
             if titleKey == .keyDashboardAboutPageCopyVersion {
                 let root = composition.currentHostedPageContentForTesting()
                 let button = composition.visibleSearchCopyForTesting(in: root)
                 XCTAssertTrue(button.contains(query))
-                func highlightedCopy(in view: NSView) -> Bool {
-                    if let copy = view as? DashboardAboutCopyAccessory {
-                        let button = copy.subviews.compactMap { $0 as? DashboardAboutActionButton }.first
-                        return copy.matchesSearch && button?.hoverController != nil
-                    }
-                    return view.subviews.contains(where: highlightedCopy)
+                func copyButton(in view: NSView) -> ModCopyButton? {
+                    if let copy = view as? ModCopyButton, copy.identifier?.rawValue == "about.copyVersion" { return copy }
+                    return view.subviews.lazy.compactMap(copyButton).first
                 }
-                XCTAssertTrue(highlightedCopy(in: root))
+                highlightedCopy = try XCTUnwrap(copyButton(in: root))
+                XCTAssertEqual(highlightedCopy?.searchHighlighted, true)
             } else {
                 XCTAssertTrue(titles.contains(tr(titleKey, language: .simplifiedChinese)), "\(query): \(titles)")
             }
             composition.applySearchQueryForTesting("")
+            if let highlightedCopy { XCTAssertFalse(highlightedCopy.searchHighlighted) }
         }
     }
 
