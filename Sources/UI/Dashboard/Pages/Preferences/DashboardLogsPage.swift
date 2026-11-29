@@ -513,7 +513,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func updateNewLogsButton() {
-        let count = (latestEntries ?? []).lazy.filter { unseenIDs.contains($0.id) && filter.matches($0) }.count
+        let count = (latestEntries ?? []).lazy.filter { self.unseenIDs.contains($0.id) && self.filter.matches($0) }.count
         let show = count > 0
         if show {
             newLogsButton.isHidden = false
