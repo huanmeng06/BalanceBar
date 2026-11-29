@@ -10321,6 +10321,157 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(button.accessibilityLabel(), "BalanceBar")
     }
 
+
+    private final class IconHapticRecorder: NSObject, NSHapticFeedbackPerformer {
+        var patterns: [NSHapticFeedbackManager.FeedbackPattern] = []
+
+        func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern,
+                     performanceTime: NSHapticFeedbackManager.PerformanceTime) {
+            patterns.append(pattern)
+        }
+    }
+
+    func testAboutAppIconPressTracksDragAndOnlyClicksInside() throws {
+        let haptics = IconHapticRecorder()
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { false })
+        icon.frame.size = NSSize(width: 140, height: 140)
+        icon.layoutSubtreeIfNeeded()
+        let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+        let cell = try XCTUnwrap(button.cell as? NSButtonCell)
+        XCTAssertFalse(type(of: cell) == NSButtonCell.self)
+        func assertScale(_ expected: Double, duration: Double) throws {
+            XCTAssertEqual(try XCTUnwrap(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double), expected, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(icon.spinLayer.animation(forKey: "press")).duration, duration, accuracy: 0.001)
+        }
+        button.applyHover(true)
+        button.beginMouseTracking()
+        try assertScale(0.94, duration: 0.12)
+        XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001)
+        XCTAssertNotNil(icon.pressShade.mask?.contents)
+        XCTAssertEqual(haptics.patterns, [.generic])
+        cell.highlight(false, withFrame: button.bounds, in: button)
+        try assertScale(1.04, duration: 0.15)
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+        cell.highlight(true, withFrame: button.bounds, in: button)
+        try assertScale(0.94, duration: 0.12)
+        XCTAssertEqual(haptics.patterns, [.generic])
+        cell.highlight(false, withFrame: button.bounds, in: button)
+        button.endMouseTracking()
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+
+        button.beginMouseTracking()
+        button.activate()
+        button.endMouseTracking()
+        let spring = try XCTUnwrap(icon.spinLayer.animation(forKey: "press") as? CASpringAnimation)
+        XCTAssertEqual(spring.toValue as? Double, 1.04)
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+        XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertEqual(haptics.patterns, [.generic, .generic])
+
+        XCTAssertLessThanOrEqual(spring.settlingDuration, 0.45)
+        XCTAssertEqual(spring.duration, spring.settlingDuration, accuracy: 0.001)
+        let decay = spring.damping / (2 * spring.mass)
+        let frequency = sqrt(spring.stiffness / spring.mass - decay * decay)
+        let samples = (0...Int(ceil(spring.duration * 120))).map { frame -> Double in
+            let time = Double(frame) / 120
+            return 1.04 - 0.10 * exp(-decay * time) *
+                (cos(frequency * time) + decay / frequency * sin(frequency * time))
+        }
+        let visiblePeaks = (1..<(samples.count - 1)).map { samples[$0] }.enumerated().filter { i, value in
+            value > 1.045 && value >= samples[i] && value > samples[i + 2]
+        }.map(\.element)
+        XCTAssertEqual(visiblePeaks.count, 1)
+        XCTAssertTrue((1.055...1.065).contains(try XCTUnwrap(visiblePeaks.first)))
+    }
+
+    func testAboutAppIconOnlyNewestCompletedSpinSendsLandingFeedback() throws {
+        let haptics = IconHapticRecorder()
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { false })
+        let window = IconHapticTestWindow(contentRect: NSRect(x: 0, y: 0, width: 140, height: 140),
+                                         styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = icon
+        defer { withExtendedLifetime(window) {} }
+        var spins: [CAAnimation] = []
+        for _ in 0..<3 {
+            icon.spin(landingFeedback: true)
+            spins.append(try XCTUnwrap(icon.spinLayer.animation(forKey: "spin")))
+        }
+        for spin in spins.prefix(2) { spin.delegate?.animationDidStop?(spin, finished: true) }
+        XCTAssertTrue(haptics.patterns.isEmpty)
+        let latest = try XCTUnwrap(spins.last)
+        latest.delegate?.animationDidStop?(latest, finished: true)
+        latest.delegate?.animationDidStop?(latest, finished: true)
+        XCTAssertEqual(haptics.patterns, [.alignment])
+
+        icon.spin(landingFeedback: true)
+        let cancelled = try XCTUnwrap(icon.spinLayer.animation(forKey: "spin"))
+        cancelled.delegate?.animationDidStop?(cancelled, finished: false)
+        window.contentView = NSView()
+        cancelled.delegate?.animationDidStop?(cancelled, finished: true)
+        XCTAssertEqual(haptics.patterns, [.alignment])
+    }
+
+    private final class IconHapticTestWindow: NSWindow {
+        override var isVisible: Bool { true }
+    }
+
+    func testAboutAppIconKeyboardAndAccessibilityActivateWithoutHaptics() throws {
+        let haptics = IconHapticRecorder()
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { false })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 140, height: 140),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = icon
+        defer { window.close() }
+        ApplicationWindowPresentation.present(window)
+        let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        button.keyDown(with: enter)
+        XCTAssertEqual(icon.spinLayer.animation(forKey: "press")?.duration, 0.08)
+        let released = expectation(description: "keyboard release starts spin")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+            released.fulfill()
+        }
+        wait(for: [released], timeout: 1)
+        XCTAssertTrue(haptics.patterns.isEmpty)
+        icon.spinLayer.removeAllAnimations()
+        XCTAssertTrue(button.accessibilityPerformPress())
+        XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertNil(icon.spinLayer.animation(forKey: "press"))
+        XCTAssertTrue(haptics.patterns.isEmpty)
+    }
+
+    func testAboutAppIconReducedMotionKeepsInstantShadeAndPressFeedback() throws {
+        let haptics = IconHapticRecorder()
+        var reduced = false
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { reduced })
+        let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+        icon.spin()
+        button.beginMouseTracking()
+        reduced = true
+        icon.updateMotionPreference()
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertNil(icon.spinLayer.animation(forKey: "press"))
+        XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+        XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001)
+        XCTAssertNil(icon.pressShade.animation(forKey: "press"))
+        button.activate()
+        button.endMouseTracking()
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+        XCTAssertNil(icon.spinLayer.animation(forKey: "press"))
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+
+        button.beginMouseTracking()
+        XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001)
+        XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+        XCTAssertEqual(haptics.patterns, [.generic, .generic])
+        button.endMouseTracking()
+    }
+
     func testAboutCardsFollowTheirEffectiveAppearance() throws {
         let page = makeAbout()
         let cards = descendants(of: page).compactMap { $0 as? SettingsSectionCardView }
