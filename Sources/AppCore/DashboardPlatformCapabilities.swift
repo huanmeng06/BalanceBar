@@ -46,6 +46,11 @@ struct DashboardPlatformCapabilities: Equatable, Sendable {
         usesLegacyTitlebarClearance: true
     )
 
+    static func systemVersionDescription(_ version: OperatingSystemVersion) -> String {
+        let majorMinor = "\(version.majorVersion).\(version.minorVersion)"
+        return version.patchVersion == 0 ? majorMinor : "\(majorMinor).\(version.patchVersion)"
+    }
+
     static var current: DashboardPlatformCapabilities {
         resolve(for: ProcessInfo.processInfo.operatingSystemVersion)
     }

@@ -114,9 +114,8 @@ final class DashboardAboutPage {
             var arm64: Int32 = 0
             var architectureSize = MemoryLayout.size(ofValue: arm64)
             sysctlbyname("hw.optional.arm64", &arm64, &architectureSize, nil, 0)
-            let version = "\(os.majorVersion).\(os.minorVersion)"
             return environmentDescription(
-                osVersion: os.patchVersion == 0 ? version : "\(version).\(os.patchVersion)",
+                osVersion: DashboardPlatformCapabilities.systemVersionDescription(os),
                 osBuild: osBuild, architecture: arm64 == 1 ? "Apple Silicon" : "Intel"
             )
         }()

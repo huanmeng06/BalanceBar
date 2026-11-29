@@ -1149,7 +1149,7 @@ final class DashboardPageSearchTests: XCTestCase {
         let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
         window.setContentSize(NSSize(width: 1000, height: 700))
         for (query, titleKey) in [
-            ("复制版本信息", LocalizationKey.keyDashboardAboutPageCopyVersion),
+            ("拷贝版本信息", LocalizationKey.keyDashboardAboutPageCopyVersion),
             ("许可", .keyDashboardAboutPageLicense),
             ("反馈问题", .keyDashboardAboutPageFeedback)
         ] {
