@@ -113,7 +113,15 @@ final class DashboardLogCellView: NSTableCellView {
     private let chevron = CALayer()
     private static let chevronSymbol = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+    private struct PanelKey: Equatable {
+        let entryID: Int
+        let width: CGFloat
+        let filter: DashboardLogFilter
+        let showsMessage: Bool
+    }
+
     private var panel: NSView?
+    private var panelKey: PanelKey?
     private var entry: DashboardLogEntry?
     private var filter = DashboardLogFilter()
     private var disclosureTrackingArea: NSTrackingArea?
@@ -150,6 +158,7 @@ final class DashboardLogCellView: NSTableCellView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        clipsToBounds = true
         addSubview(header)
         for view in [time, level, category, message, dot, chevronSlot] as [NSView] {
             header.addSubview(view)
@@ -176,7 +185,7 @@ final class DashboardLogCellView: NSTableCellView {
     func configure(
         entry: DashboardLogEntry, timestamp: String, layout: Layout, filter: DashboardLogFilter,
         expandable: Bool, expanded: Bool, details: [DashboardLogDetailLine], animate: Bool,
-        toggle: @escaping () -> Void
+        keepsClosingPanel: Bool = false, toggle: @escaping () -> Void
     ) {
         self.entry = entry
         self.filter = filter
@@ -205,14 +214,39 @@ final class DashboardLogCellView: NSTableCellView {
         header.setAccessibilityExpanded(expanded)
         header.toggle = expandable ? toggle : nil
 
-        panel?.removeFromSuperview()
-        panel = nil
-        if expanded {
+        guard expanded else {
+            if !keepsClosingPanel { removePanel() }
+            return
+        }
+        let key = PanelKey(entryID: entry.id, width: layout.panelWidth, filter: filter,
+                           showsMessage: details.first?.kind == .message)
+        if key != panelKey {
+            removePanel()
             let detailPanel = DashboardLogDetailPanel(details: details, filter: filter, width: layout.panelWidth)
-            detailPanel.frame.origin = NSPoint(x: layout.categoryX, y: DashboardLogRowView.headerHeight + Self.panelGap)
             addSubview(detailPanel)
             panel = detailPanel
+            panelKey = key
         }
+        panel?.frame.origin = NSPoint(x: layout.categoryX, y: DashboardLogRowView.headerHeight + Self.panelGap)
+    }
+
+    override func prepareForReuse() {
+        removePanel()
+        super.prepareForReuse()
+    }
+
+    func relinquishFocusIfNeeded(to table: NSView) {
+        guard let panel, let focused = window?.firstResponder as? NSView, focused.isDescendant(of: panel) else { return }
+        window?.makeFirstResponder(table)
+    }
+
+    func removePanel() {
+        var ancestor = superview
+        while let view = ancestor, !(view is NSTableView) { ancestor = view.superview }
+        if let table = ancestor { relinquishFocusIfNeeded(to: table) }
+        panel?.removeFromSuperview()
+        panel = nil
+        panelKey = nil
     }
 
     private var disclosureRect: NSRect {
