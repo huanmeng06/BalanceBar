@@ -1024,8 +1024,10 @@ final class CopyableCommandBlockView: ModSurfaceView {
 
 final class ModCopyButton: NSButton {
     static let side: CGFloat = 22
-    private var isHovering = false { didSet { updateFill() } }
+    var searchHighlighted = false { didSet { updateFill() } }
+    private(set) var isHovering = false { didSet { updateFill() } }
     private var isPressed = false { didSet { updateFill() } }
+    private var copyAction: ((ModCopyButton) -> Void)?
     private var feedback: DispatchWorkItem?
     private let idleImage = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)?
         .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .regular))
@@ -1054,6 +1056,17 @@ final class ModCopyButton: NSButton {
 
     required init?(coder: NSCoder) { nil }
 
+    convenience init(toolTip: String, copyAction: @escaping (ModCopyButton) -> Void) {
+        self.init(toolTip: toolTip)
+        self.copyAction = copyAction
+        target = self
+        action = #selector(performCopy)
+    }
+
+    @objc private func performCopy() {
+        copyAction?(self)
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     /// A plain NSButton pads its frame beyond the aligned rect, which made the 22x22 constraints a taller frame.
@@ -1064,16 +1077,27 @@ final class ModCopyButton: NSButton {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
+        synchronizeHover()
     }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-    override func mouseEntered(with event: NSEvent) { isHovering = true }
+    override func mouseEntered(with event: NSEvent) { synchronizeHover() }
     override func mouseExited(with event: NSEvent) { isHovering = false }
+
+    private func synchronizeHover() {
+        guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else {
+            isHovering = false
+            return
+        }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        isHovering = visibleRect.contains(point)
+    }
 
     override func mouseDown(with event: NSEvent) {
         isPressed = true
         super.mouseDown(with: event)   // tracks until the button is released
         isPressed = false
+        synchronizeHover()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -1086,12 +1110,12 @@ final class ModCopyButton: NSButton {
         feedback?.cancel()
         isShowingFeedback = true
         image = doneImage
-        contentTintColor = .systemGreen
+        updateFill()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.isShowingFeedback = false
             self.image = self.idleImage
-            self.contentTintColor = .secondaryLabelColor
+            self.updateFill()
         }
         feedback = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
@@ -1100,7 +1124,10 @@ final class ModCopyButton: NSButton {
     private func updateFill() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let alpha: CGFloat = isPressed ? 0.16 : isHovering ? 0.09 : 0
-            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
+            layer?.backgroundColor = searchHighlighted
+                ? NSColor.controlAccentColor.withAlphaComponent(0.20).cgColor
+                : NSColor.labelColor.withAlphaComponent(alpha).cgColor
+            contentTintColor = isShowingFeedback ? .systemGreen : (searchHighlighted ? .labelColor : .secondaryLabelColor)
         }
     }
 }

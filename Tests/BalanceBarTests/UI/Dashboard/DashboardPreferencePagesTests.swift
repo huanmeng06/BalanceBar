@@ -10289,102 +10289,509 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertNotNil(styled.attribute(.font, at: nsText.range(of: "42").location, effectiveRange: nil))
     }
 
+    func testAboutUsesSharedSettingsCards() throws {
+        let page = makeAbout()
+        let content = try XCTUnwrap(descendant(withIdentifier: DashboardPageSearch.aboutContentIdentifier.rawValue, in: page) as? NSStackView)
+        XCTAssertEqual(content.arrangedSubviews.compactMap { $0 as? SettingsSectionView }.count, 2)
+    }
+
     func testAboutVersionPreservesBundleFallback() {
         XCTAssertEqual(DashboardAboutPage.BuildVersion(shortVersion: nil, isDevBuild: false).value, "0.11.14")
         XCTAssertEqual(DashboardAboutPage.BuildVersion(shortVersion: nil, isDevBuild: true).value, "0.11.14 (Dev)")
     }
 
-    func testAboutAppIconCanFillItsImageView() throws {
-        let page = DashboardAboutPage.make(devBundleIdentifier: "com.huanmeng06.BalanceBar.dev")
-        let stack = try XCTUnwrap(descendant(withIdentifier: DashboardPageSearch.aboutContentIdentifier.rawValue, in: page) as? NSStackView)
-        let iconView = try XCTUnwrap(stack.arrangedSubviews.first as? NSImageView)
-        let image = try XCTUnwrap(iconView.image)
-        XCTAssertGreaterThanOrEqual(image.size.width, 72)
-        XCTAssertGreaterThanOrEqual(image.size.height, 72)
+    func testAboutAppIconRotatesAroundItsCenter() throws {
+        let page = makeAbout()
+        let button = try XCTUnwrap(descendant(withIdentifier: "about.appIcon", in: page) as? NSButton)
+        let icon = try XCTUnwrap(button.superview as? DashboardAboutIconView)
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 680)
+        page.layoutSubtreeIfNeeded()
+        XCTAssertNotNil(icon.spinLayer.contents)
+        XCTAssertEqual(icon.bounds.size, NSSize(width: 140, height: 140))
+        XCTAssertEqual(icon.spinLayer.anchorPoint, CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(icon.spinLayer.position, CGPoint(x: icon.bounds.midX, y: icon.bounds.midY))
+        let frame = icon.spinLayer.frame
+        icon.spin(reduceMotion: true)
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+        icon.spin(reduceMotion: false)
+        XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+        icon.spin(reduceMotion: false)
+        XCTAssertEqual(icon.spinLayer.animationKeys(), ["spin"])
+        XCTAssertEqual(icon.spinLayer.frame, frame)
+        XCTAssertEqual(button.accessibilityLabel(), "BalanceBar")
     }
 
-    func testAboutPageAndMenuShowTheSameLocalizedBuildVersion() throws {
+
+    private final class IconHapticRecorder: NSObject, NSHapticFeedbackPerformer {
+        var patterns: [NSHapticFeedbackManager.FeedbackPattern] = []
+
+        func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern,
+                     performanceTime: NSHapticFeedbackManager.PerformanceTime) {
+            patterns.append(pattern)
+        }
+    }
+
+    func testAboutAppIconPressTracksDragAndOnlyClicksInside() throws {
+        let haptics = IconHapticRecorder()
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { false })
+        icon.frame.size = NSSize(width: 140, height: 140)
+        icon.layoutSubtreeIfNeeded()
+        let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+        let cell = try XCTUnwrap(button.cell as? NSButtonCell)
+        XCTAssertFalse(type(of: cell) == NSButtonCell.self)
+        func assertScale(_ expected: Double, duration: Double) throws {
+            XCTAssertEqual(try XCTUnwrap(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double), expected, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(icon.spinLayer.animation(forKey: "press")).duration, duration, accuracy: 0.001)
+        }
+        button.applyHover(true)
+        button.beginMouseTracking()
+        try assertScale(0.94, duration: 0.12)
+        XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001)
+        XCTAssertNotNil(icon.pressShade.mask?.contents)
+        XCTAssertEqual(haptics.patterns, [.generic])
+        cell.highlight(false, withFrame: button.bounds, in: button)
+        try assertScale(1.04, duration: 0.15)
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+        cell.highlight(true, withFrame: button.bounds, in: button)
+        try assertScale(0.94, duration: 0.12)
+        XCTAssertEqual(haptics.patterns, [.generic])
+        cell.highlight(false, withFrame: button.bounds, in: button)
+        button.endMouseTracking()
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+
+        button.beginMouseTracking()
+        button.activate()
+        button.endMouseTracking()
+        let spring = try XCTUnwrap(icon.spinLayer.animation(forKey: "press") as? CASpringAnimation)
+        XCTAssertEqual(spring.toValue as? Double, 1.04)
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+        XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertEqual(haptics.patterns, [.generic, .generic])
+
+        XCTAssertLessThanOrEqual(spring.settlingDuration, 0.45)
+        XCTAssertEqual(spring.duration, spring.settlingDuration, accuracy: 0.001)
+        let decay = spring.damping / (2 * spring.mass)
+        let frequency = sqrt(spring.stiffness / spring.mass - decay * decay)
+        let samples = (0...Int(ceil(spring.duration * 120))).map { frame -> Double in
+            let time = Double(frame) / 120
+            return 1.04 - 0.10 * exp(-decay * time) *
+                (cos(frequency * time) + decay / frequency * sin(frequency * time))
+        }
+        let visiblePeaks = (1..<(samples.count - 1)).map { samples[$0] }.enumerated().filter { i, value in
+            value > 1.045 && value >= samples[i] && value > samples[i + 2]
+        }.map(\.element)
+        XCTAssertEqual(visiblePeaks.count, 1)
+        XCTAssertTrue((1.055...1.065).contains(try XCTUnwrap(visiblePeaks.first)))
+    }
+
+    func testAboutAppIconOnlyNewestCompletedSpinSendsLandingFeedback() throws {
+        let haptics = IconHapticRecorder()
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { false })
+        let window = IconHapticTestWindow(contentRect: NSRect(x: 0, y: 0, width: 140, height: 140),
+                                         styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = icon
+        defer { withExtendedLifetime(window) {} }
+        var spins: [CAAnimation] = []
+        for _ in 0..<3 {
+            icon.spin(landingFeedback: true)
+            spins.append(try XCTUnwrap(icon.spinLayer.animation(forKey: "spin")))
+        }
+        for spin in spins.prefix(2) { spin.delegate?.animationDidStop?(spin, finished: true) }
+        XCTAssertTrue(haptics.patterns.isEmpty)
+        let latest = try XCTUnwrap(spins.last)
+        latest.delegate?.animationDidStop?(latest, finished: true)
+        latest.delegate?.animationDidStop?(latest, finished: true)
+        XCTAssertEqual(haptics.patterns, [.alignment])
+
+        icon.spin(landingFeedback: true)
+        let cancelled = try XCTUnwrap(icon.spinLayer.animation(forKey: "spin"))
+        cancelled.delegate?.animationDidStop?(cancelled, finished: false)
+        window.contentView = NSView()
+        cancelled.delegate?.animationDidStop?(cancelled, finished: true)
+        XCTAssertEqual(haptics.patterns, [.alignment])
+    }
+
+    private final class IconHapticTestWindow: NSWindow {
+        override var isVisible: Bool { true }
+    }
+
+    func testAboutAppIconKeyboardAndAccessibilityActivateWithoutHaptics() throws {
+        let haptics = IconHapticRecorder()
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { false })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 140, height: 140),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = icon
+        defer { window.close() }
+        ApplicationWindowPresentation.present(window)
+        let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        button.keyDown(with: enter)
+        XCTAssertEqual(icon.spinLayer.animation(forKey: "press")?.duration, 0.08)
+        let released = expectation(description: "keyboard release starts spin")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+            released.fulfill()
+        }
+        wait(for: [released], timeout: 1)
+        XCTAssertTrue(haptics.patterns.isEmpty)
+        icon.spinLayer.removeAllAnimations()
+        XCTAssertTrue(button.accessibilityPerformPress())
+        XCTAssertNotNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertNil(icon.spinLayer.animation(forKey: "press"))
+        XCTAssertTrue(haptics.patterns.isEmpty)
+    }
+
+    func testAboutAppIconReducedMotionKeyboardShowsInstantShadeWithoutHaptics() throws {
+        for (key, keyCode) in [("\r", UInt16(36)), (" ", UInt16(49))] {
+            let haptics = IconHapticRecorder()
+            let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { true })
+            let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: keyCode
+            ))
+
+            button.keyDown(with: event)
+            XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001, "key code \(keyCode)")
+            XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+            XCTAssertTrue(icon.spinLayer.animationKeys()?.isEmpty ?? true)
+            XCTAssertTrue(icon.pressShade.animationKeys()?.isEmpty ?? true)
+            XCTAssertTrue(haptics.patterns.isEmpty)
+
+            let released = expectation(description: "keyboard shade clears for key code \(keyCode)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                XCTAssertEqual(icon.pressShade.opacity, 0)
+                XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+                XCTAssertTrue(icon.spinLayer.animationKeys()?.isEmpty ?? true)
+                XCTAssertTrue(icon.pressShade.animationKeys()?.isEmpty ?? true)
+                XCTAssertTrue(haptics.patterns.isEmpty)
+                released.fulfill()
+            }
+            wait(for: [released], timeout: 1)
+        }
+    }
+
+    func testAboutAppIconReducedMotionKeepsInstantShadeAndPressFeedback() throws {
+        let haptics = IconHapticRecorder()
+        var reduced = false
+        let icon = DashboardAboutIconView(hapticPerformer: haptics, reduceMotion: { reduced })
+        let button = try XCTUnwrap(icon.subviews.first as? DashboardAboutIconButton)
+        icon.spin()
+        button.beginMouseTracking()
+        reduced = true
+        icon.updateMotionPreference()
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+        XCTAssertNil(icon.spinLayer.animation(forKey: "press"))
+        XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+        XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001)
+        XCTAssertNil(icon.pressShade.animation(forKey: "press"))
+        button.activate()
+        button.endMouseTracking()
+        XCTAssertEqual(icon.pressShade.opacity, 0)
+        XCTAssertNil(icon.spinLayer.animation(forKey: "press"))
+        XCTAssertNil(icon.spinLayer.animation(forKey: "spin"))
+
+        button.beginMouseTracking()
+        XCTAssertEqual(icon.pressShade.opacity, 0.08, accuracy: 0.001)
+        XCTAssertEqual(icon.spinLayer.value(forKeyPath: "transform.scale") as? Double, 1)
+        XCTAssertEqual(haptics.patterns, [.generic, .generic])
+        button.endMouseTracking()
+    }
+
+    func testAboutCardsFollowTheirEffectiveAppearance() throws {
+        let page = makeAbout()
+        let cards = descendants(of: page).compactMap { $0 as? SettingsSectionCardView }
+        XCTAssertEqual(cards.count, 2)
+        for appearanceName in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+            page.appearance = try XCTUnwrap(NSAppearance(named: appearanceName))
+            let expected = appearanceName == .darkAqua ? 0.065 : 0.94
+            for card in cards {
+                XCTAssertEqual(try XCTUnwrap(card.layer?.backgroundColor).alpha, expected, accuracy: 0.01)
+            }
+        }
+    }
+
+    func testAboutChannelsBuildRowsAndReleaseLinks() throws {
         let previous = AppLanguage.selected
         defer { AppLanguage.selected = previous }
         AppLanguage.selected = .english
-        let devID = "com.huanmeng06.BalanceBar.dev"
-        let sha = "416559d347888094343958934b27f227aeb7c05b"
-        let cases: [(Bool, String?, String?, String)] = [
-            (false, "721", sha, "Version 1.2.3"),
-            (true, "721", sha, "Version 1.2.3 (Dev #721)"),
-            (true, nil, sha, "Version 1.2.3 (Dev 416559d)"),
-            (true, nil, nil, "Version 1.2.3 (Dev)")
+        let cases: [(String, Bool, String?, String?, String?, String?, String?, String?, String)] = [
+            ("1.8.0", false, nil, nil, "12345", "Stable", "GitHub Actions #12345", "actions/runs/12345", "releases/tag/v1.8.0"),
+            ("1.8.10", false, nil, nil, "abc", "Beta", nil, nil, "releases/tag/v1.8.10"),
+            ("1.8.10", false, nil, nil, nil, "Beta", nil, nil, "releases/tag/v1.8.10"),
+            ("1.8.10", true, "738", "76ce0a75", "12345", "Dev #738 ↗", "PR #738 · 76ce0a7", "pull/738", "releases"),
+            ("1.8.10", true, nil, "76ce0a75", nil, "Dev", "76ce0a7", "commit/76ce0a75", "releases"),
+            ("1.8.10", true, nil, nil, nil, "Dev", nil, nil, "releases"),
+            ("invalid", true, nil, nil, nil, nil, nil, nil, "releases")
         ]
-        let fixtures = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: fixtures) }
-        for (index, entry) in cases.enumerated() {
-            let (isDev, pr, buildSHA, expected) = entry
-            let bundleURL = fixtures.appendingPathComponent("Build-\(index).bundle")
-            let contents = bundleURL.appendingPathComponent("Contents")
-            try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-            var info = ["CFBundleIdentifier": isDev ? devID : "com.huanmeng06.BalanceBar.app",
-                        "CFBundleShortVersionString": "1.2.3"]
-            info["BalanceBarBuildPR"] = pr
-            info["BalanceBarBuildSHA"] = buildSHA
-            let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
-            try data.write(to: contents.appendingPathComponent("Info.plist"))
-            let bundle = try XCTUnwrap(Bundle(url: bundleURL))
-            let page = DashboardAboutPage.make(bundle: bundle, devBundleIdentifier: devID)
-            let version = try XCTUnwrap(descendant(withIdentifier: "about.version", in: page) as? NSTextField)
-            let menu = StatusItemController.VersionMenu(buildVersion: .init(bundle: bundle, devBundleIdentifier: devID))
-            XCTAssertEqual(version.stringValue, expected)
-            XCTAssertEqual(menu.title, version.stringValue)
+        for (number, dev, pr, sha, run, channel, build, buildPath, releasePath) in cases {
+            var opened: [URL] = []
+            try withAboutBundle(version: number, dev: dev, pr: pr, sha: sha, run: run) { bundle in
+                let page = makeAbout(bundle: bundle, openURL: { opened.append($0); return true })
+                let capsule = descendant(withIdentifier: "about.channel", in: page)
+                let capsuleLink = capsule?.subviews.first as? DashboardAboutActionButton
+                let capsuleTitle = capsuleLink?.title ?? (capsule?.subviews.first as? NSTextField)?.stringValue
+                XCTAssertEqual(capsuleTitle, channel)
+                XCTAssertEqual(capsuleLink != nil, pr != nil)
+                if let pr, let capsuleLink {
+                    XCTAssertEqual(capsuleLink.accessibilityRole(), .link)
+                    let capsule = try XCTUnwrap(capsule)
+                    page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
+                    page.layoutSubtreeIfNeeded()
+                    XCTAssertEqual(capsuleLink.frame, capsule.bounds)
+                    for point in [
+                        NSPoint(x: 2, y: 2), NSPoint(x: capsule.bounds.maxX - 2, y: 2),
+                        NSPoint(x: 2, y: capsule.bounds.maxY - 2),
+                        NSPoint(x: capsule.bounds.maxX - 2, y: capsule.bounds.maxY - 2),
+                        NSPoint(x: capsule.bounds.midX, y: 1),
+                        NSPoint(x: capsule.bounds.midX, y: capsule.bounds.maxY - 1)
+                    ] {
+                        let button = try XCTUnwrap(capsule.hitTest(capsule.convert(point, to: capsule.superview)) as? NSButton)
+                        XCTAssertTrue(button === capsuleLink)
+                        button.performClick(nil)
+                    }
+                    XCTAssertEqual(opened.count, 6)
+                    XCTAssertEqual(opened.removeLast(), DashboardAboutPage.githubRepositoryURL.appendingPathComponent("pull/\(pr)"))
+                    XCTAssertTrue(opened.allSatisfy { $0 == DashboardAboutPage.githubRepositoryURL.appendingPathComponent("pull/\(pr)") })
+                    opened.removeAll()
+                }
+                let link = descendant(withIdentifier: "about.githubActionsRun", in: page) as? DashboardAboutActionButton
+                XCTAssertEqual(link?.title, build.map { $0 + " ↗" })
+                XCTAssertNotNil(descendant(withIdentifier: "about.build", in: page))
+                let local = descendant(withIdentifier: "about.localBuild", in: page) as? NSTextField
+                XCTAssertEqual(local?.stringValue, build == nil ? "Local build" : nil)
+                if let link, let buildPath {
+                    XCTAssertEqual(link.toolTip, tr(.keyDashboardAboutPageGithubActionsBuildHelp))
+                    link.activate()
+                    XCTAssertEqual(opened.removeLast(), DashboardAboutPage.githubRepositoryURL.appendingPathComponent(buildPath))
+                }
+                let releases = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
+                releases.activate()
+                XCTAssertEqual(opened, [DashboardAboutPage.githubRepositoryURL.appendingPathComponent(releasePath)])
+                XCTAssertNil(descendant(withIdentifier: "about.version", in: page))
+            }
         }
     }
 
-    func testAboutPageShowsOnlyNumericReleaseRunIDAndOpensItsActionsRun() throws {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        AppLanguage.selected = .english
-        var openedURLs: [URL] = []
-        let fixtures = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: fixtures) }
-        let bundleURL = fixtures.appendingPathComponent("Release.bundle")
-        let contents = bundleURL.appendingPathComponent("Contents")
+    func testAboutCopyVersionUsesEnglishAndResetsConfirmation() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        AppLanguage.selected = .simplifiedChinese
+        let version = DashboardAboutPage.BuildVersion(shortVersion: "1.8.10", isDevBuild: true,
+                                                      buildPR: "738", buildSHA: "76ce0a75")
+        XCTAssertEqual(version.clipboardText(osVersion: "26.2", osBuild: "25C56",
+                                            architecture: "Apple Silicon", language: "zh-Hans"), """
+        BalanceBar 1.8.10 (dev)
+        Build: Dev PR #738 · 76ce0a7
+        macOS 26.2 (25C56) · Apple Silicon
+        Language: zh-Hans
+        """)
+        let release = DashboardAboutPage.BuildVersion(shortVersion: "1.8.10", isDevBuild: false, releaseRunID: "12345")
+        XCTAssertEqual(release.clipboardText(osVersion: "26.2", osBuild: "25C56",
+                                            architecture: "Apple Silicon", language: "zh-Hans"), """
+        BalanceBar 1.8.10 (beta)
+        Build: GitHub Actions #12345
+        macOS 26.2 (25C56) · Apple Silicon
+        Language: zh-Hans
+        """)
+        XCTAssertTrue(DashboardAboutPage.BuildVersion(shortVersion: "1.8.0", isDevBuild: false).clipboardText.contains("Build: local"))
+        var clipboard: [String] = []
+        try withAboutBundle(version: "1.8.10", dev: true, pr: "738", sha: "76ce0a75") { bundle in
+            let page = makeAbout(bundle: bundle, writeClipboard: { clipboard.append($0) })
+            let copy = try XCTUnwrap(descendant(withIdentifier: "about.copyVersion", in: page) as? ModCopyButton)
+            let section = try XCTUnwrap(SettingsSectionView.enclosing(copy))
+            XCTAssertTrue(section.headerAccessory === copy)
+            let plainSection = try XCTUnwrap((page as? NSStackView)?.arrangedSubviews
+                .compactMap { $0 as? SettingsSectionView }.first { $0.headerAccessory == nil })
+            page.frame = NSRect(x: 0, y: 0, width: 700, height: 900)
+            page.layoutSubtreeIfNeeded()
+            let header = try XCTUnwrap(copy.superview)
+            let headerFrame = header.frame
+            let buttonFrame = copy.convert(copy.bounds, to: page)
+            let headingFrame = section.headingLabel.convert(section.headingLabel.bounds, to: page)
+            let cardFrame = section.cardView.convert(section.cardView.bounds, to: page)
+            XCTAssertEqual(copy.bounds.size, NSSize(width: 22, height: 22))
+            XCTAssertEqual(buttonFrame.midY, headingFrame.midY, accuracy: 0.5)
+            XCTAssertEqual(buttonFrame.maxX, cardFrame.maxX, accuracy: 0.5)
+            XCTAssertEqual(headerFrame.height, plainSection.headingLabel.frame.height, accuracy: 0.5)
+            XCTAssertFalse(copy.isShowingFeedback)
+            AppLanguage.selected = .simplifiedChinese
+            let expectedClipboard = version.clipboardText
+            copy.performClick(nil)
+            page.layoutSubtreeIfNeeded()
+            XCTAssertEqual(header.frame, headerFrame)
+            XCTAssertEqual(copy.convert(copy.bounds, to: page), buttonFrame)
+            XCTAssertEqual(clipboard, [expectedClipboard])
+            let environment = try XCTUnwrap(descendant(withIdentifier: "about.environment", in: page) as? NSTextField)
+            XCTAssertFalse(environment.isSelectable)
+            XCTAssertEqual(clipboard.first?.split(separator: "\n").dropFirst(2).first.map(String.init), environment.stringValue)
+            let description = try XCTUnwrap(descendant(withIdentifier: "about.description", in: page) as? NSTextField)
+            XCTAssertEqual(description.stringValue, tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer, language: .simplifiedChinese))
+            XCTAssertFalse(description.isSelectable)
+            XCTAssertNil(descendant(withIdentifier: "about.copyConfirmation", in: page))
+            XCTAssertTrue(copy.isShowingFeedback)
+            let restored = expectation(description: "copy confirmation expires")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+                XCTAssertFalse(copy.isShowingFeedback)
+                XCTAssertEqual(header.frame, headerFrame)
+                XCTAssertEqual(copy.convert(copy.bounds, to: page), buttonFrame)
+                restored.fulfill()
+            }
+            wait(for: [restored], timeout: 3)
+        }
+    }
+
+    func testAboutLicenseLoadsResourceAndHandlesMissingResource() throws {
+        let resourceBundle = Bundle(for: DashboardAboutPage.self)
+        let license = DashboardAboutPage.licenseContent(in: resourceBundle)
+        XCTAssertTrue(license.text.hasPrefix("MIT License"))
+        XCTAssertTrue(license.text.contains("Permission is hereby granted"))
+        XCTAssertNil(license.referenceURL)
+        try withAboutBundle(version: "1.8.0", dev: false) { bundle in
+            let fallback = DashboardAboutPage.licenseContent(in: bundle)
+            XCTAssertEqual(fallback.text, "MIT License · \(DashboardAboutPage.copyright)")
+            XCTAssertEqual(fallback.referenceURL, DashboardAboutPage.githubRepositoryURL.appendingPathComponent("blob/main/LICENSE"))
+        }
+    }
+
+    func testAboutKeyValueColumnsAlignAndUpdateControlsWrap() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        for language in [AppLanguage.english, .simplifiedChinese] {
+            AppLanguage.selected = language
+            let current = AppSemanticVersion("1.8.0")!
+            let latest = AppSemanticVersion("1.9.0")!
+            let page = DashboardAboutPage().make(devBundleIdentifier: "dev", relay: DashboardPreferencePageRelay(),
+                                                updateState: .available(current: current, latest: latest))
+            let rows = descendants(of: page).compactMap { $0 as? DashboardAboutKeyValueRow }
+            XCTAssertEqual(rows.count, 3)
+            let first = try XCTUnwrap(rows.first)
+            let update = try XCTUnwrap(descendant(withIdentifier: "about.update", in: page) as? NSButton)
+            for width: CGFloat in [680, 310, 680] {
+                page.frame = NSRect(x: 0, y: 0, width: width, height: 900)
+                page.layoutSubtreeIfNeeded()
+                page.layoutSubtreeIfNeeded()
+                let card = try XCTUnwrap(first.superview)
+                let firstValue = first.valueView.convert(first.valueView.bounds, to: card)
+                for row in rows {
+                    XCTAssertEqual(row.valueView.convert(row.valueView.bounds, to: card).minX, firstValue.minX, accuracy: 0.5)
+                    XCTAssertFalse(row.nameLabel.isSelectable)
+                }
+                let updateFrame = update.convert(update.bounds, to: card)
+                if width == 310 {
+                    XCTAssertLessThanOrEqual(updateFrame.maxY, firstValue.minY)
+                } else {
+                    XCTAssertEqual(updateFrame.midY, firstValue.midY, accuracy: 1)
+                }
+                XCTAssertEqual(update.superview!.convert(update.superview!.bounds, to: card).maxX, card.bounds.maxX - 16, accuracy: 0.5)
+            }
+        }
+    }
+
+    func testAboutUpdateMatchesGeneralAcrossEveryStateAndUsesSharedActions() throws {
+        let current = AppSemanticVersion("1.8.0")!
+        let latest = AppSemanticVersion("1.9.0")!
+        let relay = DashboardPreferencePageRelay()
+        var actions: [String] = []
+        relay.onCheckForUpdates = { actions.append("check") }
+        relay.onInstallUpdate = { actions.append("install") }
+        relay.onOpenUpdateNotes = { actions.append("notes") }
+        let general = DashboardGeneralPage()
+        let generalView = general.make(.init(preferences: AppPreferences(), relay: relay, updateState: .idle(current: current)))
+        let generalButton = try XCTUnwrap(descendant(withIdentifier: "checkForUpdatesButton", in: generalView) as? NSButton)
+        let generalNotes = try XCTUnwrap(descendant(withIdentifier: "viewUpdateNotesButton", in: generalView) as? NSButton)
+        let generalSubtitle = try XCTUnwrap(descendant(withIdentifier: "checkForUpdatesSubtitle", in: generalView) as? NSTextField)
+        let generalSection = try XCTUnwrap(SettingsSectionView.enclosing(generalSubtitle))
+        XCTAssertNil(generalSection.headerAccessory)
+        XCTAssertNotNil(SettingsRowView.enclosing(generalSubtitle)?.titleAccessory)
+        for forSearch in [false, true] {
+            let about = DashboardAboutPage()
+            let view = about.make(devBundleIdentifier: "dev", relay: relay, updateState: .idle(current: current), forSearch: forSearch)
+            let button = try XCTUnwrap(descendant(withIdentifier: "about.update", in: view) as? NSButton)
+            let notes = try XCTUnwrap(descendant(withIdentifier: "about.updateNotes", in: view) as? NSButton)
+            let subtitle = try XCTUnwrap(descendant(withIdentifier: "about.updateSubtitle", in: view) as? NSTextField)
+            XCTAssertNil(descendant(withIdentifier: "about.updateBadge", in: view))
+            let indicator = try XCTUnwrap(descendants(of: view).compactMap { $0 as? DashboardAboutStatusIndicator }.first)
+            let row = try XCTUnwrap(descendants(of: view).compactMap { $0 as? DashboardAboutKeyValueRow }.first)
+            button.performClick(nil)
+            let states: [UpdateCheckState] = [
+                .idle(current: current), .checking(current: current), .latest(current: current),
+                .available(current: current, latest: latest),
+                .revalidating(current: current, latest: latest),
+                .recheckFailed(current: current, latest: latest, failure: .network),
+                .downloading(current: current, latest: latest, progress: 42),
+                .automaticDownloading(current: current, latest: latest, progress: 42),
+                .automaticReady(current: current, latest: latest),
+                .automaticDownloadReady(current: current, latest: latest),
+                .automaticIdleUpdated(current: current),
+                .automaticInstallationFailed(current: current, latest: latest),
+                .automaticDownloadFailed(current: current, latest: latest, failure: .network),
+                .automaticNeedsManual(current: current, latest: latest),
+                .installing(current: current, latest: latest, progress: 42),
+                .restarting(current: current, latest: latest),
+                .failed(.rateLimited(retryAfter: nil))
+            ]
+            let kinds: [DashboardUpdatePresentation.StatusKind] = [
+                .idle, .busy, .upToDate, .updateAvailable, .busy, .updateAvailable, .busy, .busy,
+                .updateAvailable, .updateAvailable, .upToDate, .failed, .failed, .updateAvailable, .busy, .busy, .failed
+            ]
+            XCTAssertEqual(states.count, kinds.count)
+            for (state, kind) in zip(states, kinds) {
+                general.refresh(updateState: state)
+                about.refresh(updateState: state)
+                XCTAssertEqual(row.toolTip, generalSubtitle.stringValue)
+                XCTAssertEqual(subtitle.accessibilityHelp(), generalSubtitle.stringValue)
+                XCTAssertEqual(indicator.kind, kind)
+                XCTAssertEqual(button.title, generalButton.title)
+                XCTAssertEqual(button.isEnabled, generalButton.isEnabled)
+                XCTAssertEqual(button.tag, generalButton.tag)
+                XCTAssertEqual(notes.isHidden, generalNotes.isHidden)
+                XCTAssertEqual(notes.isEnabled, generalNotes.isEnabled)
+
+            }
+            XCTAssertEqual(subtitle.maximumNumberOfLines, 1)
+            XCTAssertEqual(subtitle.stringValue, tr(.keyDashboardAboutPageUpdateFailed, arguments: [
+                tr(.keyDashboardGeneralAndRefreshPagesUpdateCheckFailureReasonRateLimited)
+            ]))
+            about.refresh(updateState: .available(current: current, latest: latest))
+            notes.performClick(nil)
+            button.performClick(nil)
+        }
+        XCTAssertEqual(actions, ["check", "notes", "install", "check", "notes", "install"])
+    }
+
+    private func makeAbout(
+        bundle: Bundle = .main,
+        openURL: @escaping (URL) -> Bool = { _ in false },
+        writeClipboard: @escaping (String) -> Void = { _ in }
+    ) -> NSView {
+        DashboardAboutPage().make(bundle: bundle, devBundleIdentifier: "com.huanmeng06.BalanceBar.dev",
+                                  relay: DashboardPreferencePageRelay(),
+                                  updateState: .idle(current: AppSemanticVersion("1.8.0")!),
+                                  openURL: openURL, writeClipboard: writeClipboard)
+    }
+
+    private func withAboutBundle(
+        version: String, dev: Bool, pr: String? = nil, sha: String? = nil, run: String? = nil,
+        _ use: (Bundle) throws -> Void
+    ) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).bundle")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let contents = url.appendingPathComponent("Contents")
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        let info: [String: Any] = [
-            "CFBundleIdentifier": "com.huanmeng06.BalanceBar.app",
-            "CFBundleShortVersionString": "1.2.3",
-            "BalanceBarReleaseRunID": "1234567890"
-        ]
+        var info = ["CFBundleIdentifier": "com.huanmeng06.BalanceBar." + (dev ? "dev" : "app"),
+                    "CFBundleShortVersionString": version]
+        info["BalanceBarBuildPR"] = pr
+        info["BalanceBarBuildSHA"] = sha
+        info["BalanceBarReleaseRunID"] = run
         let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
         try data.write(to: contents.appendingPathComponent("Info.plist"))
-        let bundle = try XCTUnwrap(Bundle(url: bundleURL))
-        let page = DashboardAboutPage.make(
-            bundle: bundle,
-            devBundleIdentifier: "com.huanmeng06.BalanceBar.dev",
-            openURL: { url in openedURLs.append(url); return true }
-        )
-        let button = try XCTUnwrap(descendant(withIdentifier: "about.githubActionsRun", in: page) as? DashboardAboutRunButton)
-        XCTAssertEqual(button.title, "GitHub Actions build #1234567890")
-        XCTAssertEqual(button.toolTip, tr(.keyDashboardAboutPageGithubActionsBuildHelp))
-        XCTAssertEqual(button.accessibilityLabel(), button.title)
-        XCTAssertEqual(button.accessibilityHelp(), tr(.keyDashboardAboutPageGithubActionsBuildHelp))
-        XCTAssertEqual(button.destinationURL.absoluteString, "https://github.com/huanmeng06/BalanceBar/actions/runs/1234567890")
-        button.activate(nil)
-        XCTAssertEqual(openedURLs, [button.destinationURL])
-
-        for (bundleIdentifier, runID) in [
-            ("com.huanmeng06.BalanceBar.app", "12abc"),
-            ("com.huanmeng06.BalanceBar.dev", "1234567890")
-        ] {
-            var invalidInfo = info
-            invalidInfo["CFBundleIdentifier"] = bundleIdentifier
-            invalidInfo["BalanceBarReleaseRunID"] = runID
-            let invalidURL = fixtures.appendingPathComponent("Invalid-\(bundleIdentifier).bundle")
-            let invalidContents = invalidURL.appendingPathComponent("Contents")
-            try FileManager.default.createDirectory(at: invalidContents, withIntermediateDirectories: true)
-            let invalidData = try PropertyListSerialization.data(fromPropertyList: invalidInfo, format: .xml, options: 0)
-            try invalidData.write(to: invalidContents.appendingPathComponent("Info.plist"))
-            let invalidBundle = try XCTUnwrap(Bundle(url: invalidURL))
-            let invalidPage = DashboardAboutPage.make(bundle: invalidBundle, devBundleIdentifier: "com.huanmeng06.BalanceBar.dev")
-            XCTAssertNil(descendant(withIdentifier: "about.githubActionsRun", in: invalidPage))
-        }
+        try use(XCTUnwrap(Bundle(url: url)))
     }
 
     func testAdvancedPageContainsOnlyActiveSettingsSections() throws {
@@ -10908,58 +11315,353 @@ final class DashboardPreferencePagesTests: XCTestCase {
         return top
     }
 
-    func testAboutPageGitHubEntryIsCenteredAccessibleAndOpensOnce() throws {
+    func testAboutLinkRowsAreAccessibleAndOpenTheirDestinations() throws {
         var openedURLs: [URL] = []
-        let resourceBundle = Bundle(for: DashboardAboutGitHubButton.self)
-        let page = DashboardAboutPage.make(
-            bundle: resourceBundle,
-            devBundleIdentifier: "com.huanmeng06.BalanceBar.dev",
-            openURL: { url in
-                openedURLs.append(url)
-                return true
-            }
-        )
-        page.frame = NSRect(x: 0, y: 0, width: 320, height: 300)
+        let page = makeAbout(openURL: { openedURLs.append($0); return true })
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
         page.layoutSubtreeIfNeeded()
-
-        let row = try XCTUnwrap(descendant(withIdentifier: "about.githubRow", in: page) as? NSStackView)
-        let button = try XCTUnwrap(descendant(withIdentifier: "about.githubButton", in: page) as? DashboardAboutGitHubButton)
-        let rowCenter = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: page).x
-
-        XCTAssertEqual(rowCenter, page.bounds.midX, accuracy: 0.5)
-        XCTAssertNotNil(button.image)
-        XCTAssertNotNil(resourceBundle.url(forResource: "GitHub", withExtension: "svg"))
-        XCTAssertFalse(button.isBordered)
-        XCTAssertEqual(button.bezelStyle, .regularSquare)
-        XCTAssertEqual(button.bounds.width, button.bounds.height, accuracy: 0.5)
-        XCTAssertEqual(button.circularBackgroundFrameForTesting.width, button.circularBackgroundFrameForTesting.height, accuracy: 0.5)
-        XCTAssertEqual(button.circularBackgroundFrameForTesting.midX, button.bounds.midX, accuracy: 0.5)
-        XCTAssertEqual(button.circularBackgroundFrameForTesting.midY, button.bounds.midY, accuracy: 0.5)
-        let iconWidth = try XCTUnwrap(button.image?.size.width)
-        XCTAssertEqual(iconWidth, DashboardAboutGitHubButton.iconSize, accuracy: 0.5)
-        XCTAssertLessThan(iconWidth, button.circularBackgroundFrameForTesting.width)
-        XCTAssertEqual(button.destinationURL, DashboardAboutPage.githubRepositoryURL)
-        guard let accessibilityLabel = button.accessibilityLabel() else {
-            return XCTFail("Expected a localized GitHub accessibility label")
+        let links = [
+            ("github", DashboardAboutPage.githubRepositoryURL),
+            ("feedback", DashboardAboutPage.githubRepositoryURL.appendingPathComponent("issues/new/choose")),
+            ("ccSwitch", DashboardAboutPage.ccSwitchRepositoryURL)
+        ]
+        for (identifier, _) in links {
+            let row = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Row", in: page) as? SettingsRowView)
+            let link = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Link", in: row) as? DashboardAboutActionButton)
+            XCTAssertTrue(link.acceptsFirstResponder)
+            XCTAssertEqual(link.focusRingType, .default)
+            XCTAssertEqual(link.accessibilityRole(), .link)
+            XCTAssertEqual(link.accessibilityLabel(), row.titleLabel.stringValue)
+            XCTAssertFalse(link.accessibilityHelp()?.isEmpty ?? true)
+            link.activate()
         }
-        let supportedAccessibilityLabels = [
-            AppLanguage.simplifiedChinese,
-            .traditionalChineseTaiwan,
-            .traditionalChineseHongKong,
-            .japanese,
-            .english,
-            .korean,
-            .spanish,
-            .german,
-            .french
-        ].map { tr(.keyDashboardAboutPageGithubRepository, language: $0) }
-        XCTAssertTrue(supportedAccessibilityLabels.contains(accessibilityLabel))
+        XCTAssertEqual(openedURLs, links.map(\.1))
+    }
 
-        XCTAssertTrue(button.target === button)
-        XCTAssertEqual(button.action, #selector(DashboardAboutGitHubButton.activate(_:)))
-        button.activate(nil)
+    func testAboutFooterHoverKeepsFontAndSpacing() throws {
+        let page = makeAbout()
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 850)
+        page.layoutSubtreeIfNeeded()
+        let license = try XCTUnwrap(descendant(withIdentifier: "about.license", in: page) as? NSButton)
+        let footer = try XCTUnwrap(license.superview as? NSStackView)
+        let views = footer.arrangedSubviews
+        XCTAssertEqual(views.count, 5)
+        let (window, controller) = try mountAboutHover(page)
+        defer { withExtendedLifetime(window) {} }
+        let frames = views.map(\.frame)
+        for (left, right) in zip(frames, frames.dropFirst()) {
+            XCTAssertEqual(right.minX - left.maxX, 6, accuracy: 0.5)
+        }
+        for view in views {
+            if let label = view as? NSTextField {
+                XCTAssertEqual(label.font?.pointSize, 11.5)
+                XCTAssertEqual(label.textColor, .tertiaryLabelColor)
+            } else {
+                let button = try XCTUnwrap(view as? NSButton)
+                let normal = button.attributedTitle
+                let size = button.intrinsicContentSize
+                XCTAssertEqual((normal.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 11.5)
+                XCTAssertEqual(normal.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .tertiaryLabelColor)
+                pointAboutHover(at: button, controller: controller)
+                page.layoutSubtreeIfNeeded()
+                let hover = button.attributedTitle
+                XCTAssertEqual(normal.string, hover.string)
+                XCTAssertEqual(normal.attribute(.font, at: 0, effectiveRange: nil) as? NSFont,
+                               hover.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+                XCTAssertEqual(hover.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .secondaryLabelColor)
+                XCTAssertEqual(hover.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int, NSUnderlineStyle.single.rawValue)
+                XCTAssertEqual(button.intrinsicContentSize, size)
+                XCTAssertEqual(views.map(\.frame), frames)
+                pointAboutHover(at: nil, controller: controller)
+            }
+        }
+    }
 
-        XCTAssertEqual(openedURLs, [DashboardAboutPage.githubRepositoryURL])
+    func testAboutLinkIconsUseSpecifiedGeometryAndColors() throws {
+        let page = makeAbout()
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 850)
+        let rows = [("github", [58, 61, 66]), ("releases", [10, 132, 255]),
+                    ("feedback", [249, 123, 28]), ("ccSwitch", [53, 173, 179])]
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            page.appearance = try XCTUnwrap(NSAppearance(named: appearance))
+            page.layoutSubtreeIfNeeded()
+            for (identifier, light) in rows {
+                let row = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Row", in: page))
+                let icon = try XCTUnwrap(row.subviews.compactMap { $0 as? DashboardAboutLinkIconView }.first)
+                let face = try XCTUnwrap(icon.layer?.sublayers?.first)
+                XCTAssertEqual(icon.bounds.size, NSSize(width: 26, height: 26))
+                XCTAssertEqual(face.cornerRadius, 7)
+                XCTAssertEqual(face.cornerCurve, .continuous)
+                let color = try XCTUnwrap(face.backgroundColor.flatMap(NSColor.init(cgColor:))?.usingColorSpace(.sRGB))
+                let rgb = identifier == "github" && appearance == .darkAqua ? [90, 94, 102] : light
+                for (actual, expected) in zip([color.redComponent, color.greenComponent, color.blueComponent], rgb) {
+                    XCTAssertEqual(actual, CGFloat(expected) / 255, accuracy: 0.001)
+                }
+            }
+        }
+    }
+
+    func testAboutDescriptionWrapsAfterCommaOnlyAtNarrowWidth() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        AppLanguage.selected = .simplifiedChinese
+        let page = makeAbout()
+        let description = try XCTUnwrap(descendant(withIdentifier: "about.description", in: page) as? NSTextField)
+        for width: CGFloat in [600, 300, 600] {
+            page.frame = NSRect(x: 0, y: 0, width: width, height: 900)
+            page.layoutSubtreeIfNeeded()
+            let lines = description.stringValue.split(separator: "\n")
+            XCTAssertEqual(lines.count, width == 300 ? 2 : 1)
+            if width == 300 { XCTAssertTrue(lines.first?.hasSuffix("，") == true) }
+            XCTAssertFalse(description.isSelectable)
+        }
+    }
+
+    func testAboutDevCapsuleRendersWhiteText() throws {
+        try withAboutBundle(version: "1.8.10", dev: true, pr: "749") { bundle in
+            let page = makeAbout(bundle: bundle)
+            page.frame = NSRect(x: 0, y: 0, width: 600, height: 900)
+            page.layoutSubtreeIfNeeded()
+            let capsule = try XCTUnwrap(descendant(withIdentifier: "about.channel", in: page))
+            let bitmap = try XCTUnwrap(capsule.bitmapImageRepForCachingDisplay(in: capsule.bounds))
+            capsule.cacheDisplay(in: capsule.bounds, to: bitmap)
+            var whitePixels = 0
+            for y in (bitmap.pixelsHigh / 4)..<(bitmap.pixelsHigh * 3 / 4) {
+                for x in (bitmap.pixelsWide / 4)..<(bitmap.pixelsWide * 3 / 4) {
+                    if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       color.redComponent >= 0.9, color.greenComponent >= 0.9, color.blueComponent >= 0.9,
+                       color.alphaComponent >= 0.9 {
+                        whitePixels += 1
+                    }
+                }
+            }
+            XCTAssertGreaterThan(whitePixels, 2)
+        }
+    }
+
+    private final class AboutHoverTestWindow: NSWindow {
+        var reportsKey = true
+        var testPointer: NSPoint?
+        override var isKeyWindow: Bool { reportsKey }
+        override var mouseLocationOutsideOfEventStream: NSPoint {
+            testPointer ?? super.mouseLocationOutsideOfEventStream
+        }
+    }
+
+    func testModCopyButtonRecomputesHoverWhenTrackingAreasRebuild() throws {
+        let page = makeAbout()
+        let (window, controller) = try mountAboutHover(page)
+        let button = try XCTUnwrap(descendant(withIdentifier: "about.copyVersion", in: page) as? ModCopyButton)
+        let inside = button.convert(NSPoint(x: 11, y: 11), to: nil)
+        window.testPointer = inside
+        button.updateTrackingAreas()
+        XCTAssertTrue(button.isHovering)
+        XCTAssertEqual(button.trackingAreas.filter { $0.owner === button }.count, 1)
+        controller.pointerLocationForTesting = inside
+        controller.refresh()
+        XCTAssertNil(controller.hoveredTarget)
+
+        window.testPointer = NSPoint(x: -1, y: -1)
+        button.updateTrackingAreas()
+        XCTAssertFalse(button.isHovering)
+        window.testPointer = inside
+        button.updateTrackingAreas()
+        XCTAssertTrue(button.isHovering)
+        window.reportsKey = false
+        button.updateTrackingAreas()
+        XCTAssertFalse(button.isHovering)
+    }
+
+    private func mountAboutHover(
+        _ page: NSView, scroll: Bool = false
+    ) throws -> (AboutHoverTestWindow, DashboardAboutHoverController) {
+        let frame = NSRect(x: 0, y: 0, width: 700, height: 920)
+        let window = AboutHoverTestWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        page.frame = frame
+        if scroll {
+            let scrollView = NSScrollView(frame: frame)
+            scrollView.documentView = page
+            window.contentView = scrollView
+        } else {
+            // Mount under contentView as production does.
+            let content = NSView(frame: frame)
+            content.addSubview(page)
+            window.contentView = content
+        }
+        window.layoutIfNeeded()
+        page.layoutSubtreeIfNeeded()
+        let host = try XCTUnwrap(page as? DashboardAboutHoverHost)
+        let controller = try XCTUnwrap(host.hoverController)
+        controller.appIsActiveForTesting = true
+        pointAboutHover(at: nil, controller: controller)
+        return (window, controller)
+    }
+
+    private func pointAboutHover(at view: NSView?, controller: DashboardAboutHoverController) {
+        controller.pointerLocationForTesting = view.map {
+            $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil)
+        } ?? NSPoint(x: -1, y: -1)
+        controller.refresh()
+    }
+
+    func testAboutHoverRecomputesAfterTrackingRebuild() throws {
+        var opened: [URL] = []
+        let page = makeAbout(openURL: { opened.append($0); return true })
+        let (window, controller) = try mountAboutHover(page)
+        let license = try XCTUnwrap(descendant(withIdentifier: "about.license", in: page) as? DashboardAboutActionButton)
+        let credits = try XCTUnwrap(descendant(withIdentifier: "about.acknowledgments", in: page) as? DashboardAboutActionButton)
+        let feedback = try XCTUnwrap(descendant(withIdentifier: "about.feedbackLink", in: page) as? DashboardAboutActionButton)
+        let releases = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
+        pointAboutHover(at: license, controller: controller)
+        XCTAssertTrue(controller.hoveredTarget === license)
+        controller.pointerLocationForTesting = NSPoint(x: -1, y: -1)
+        for view in [page] + descendants(of: page) { view.updateTrackingAreas() }
+        for button in [license, credits] {
+            XCTAssertEqual(button.attributedTitle.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int, 0)
+            XCTAssertEqual(button.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .tertiaryLabelColor)
+        }
+        pointAboutHover(at: feedback, controller: controller)
+        XCTAssertNotNil(feedback.layer?.backgroundColor)
+        controller.pointerLocationForTesting = releases.convert(
+            NSPoint(x: releases.bounds.midX, y: releases.bounds.midY), to: nil
+        )
+        for view in [page] + descendants(of: page) { view.updateTrackingAreas() }
+        XCTAssertNil(feedback.layer?.backgroundColor)
+        XCTAssertNotNil(releases.layer?.backgroundColor)
+        releases.performClick(nil)
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertTrue(controller.hoveredTarget === releases)
+        window.reportsKey = false
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertNil(controller.hoveredTarget)
+        XCTAssertNil(releases.layer?.backgroundColor)
+        for button in descendants(of: page).compactMap({ $0 as? DashboardAboutActionButton }) {
+            XCTAssertTrue(button.trackingAreas.filter { $0.owner === button }.isEmpty,
+                          "\(button.identifier?.rawValue ?? button.title): \(button.trackingAreas.map(\.options))")
+        }
+        XCTAssertEqual(page.trackingAreas.filter { $0.owner === page }.count, 1)
+    }
+
+    func testAboutHoverClearsAndRecoversAcrossWindowAndScrollChanges() throws {
+        let page = makeAbout()
+        let (window, controller) = try mountAboutHover(page, scroll: true)
+        let scroll = try XCTUnwrap(window.contentView as? NSScrollView)
+        let link = try XCTUnwrap(descendant(withIdentifier: "about.releasesLink", in: page) as? DashboardAboutActionButton)
+        pointAboutHover(at: link, controller: controller)
+        XCTAssertTrue(controller.hoveredTarget === link)
+        let center = NotificationCenter.default
+        controller.appIsActiveForTesting = false
+        center.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        XCTAssertNil(controller.hoveredTarget)
+        controller.appIsActiveForTesting = true
+        center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        XCTAssertTrue(controller.hoveredTarget === link)
+
+        for (start, end) in [(NSWindow.willBeginSheetNotification, NSWindow.didEndSheetNotification),
+                             (NSWindow.willStartLiveResizeNotification, NSWindow.didEndLiveResizeNotification)] {
+            center.post(name: start, object: window)
+            XCTAssertNil(controller.hoveredTarget)
+            XCTAssertNil(link.layer?.backgroundColor)
+            center.post(name: end, object: window)
+            XCTAssertTrue(controller.hoveredTarget === link)
+        }
+
+        window.reportsKey = false
+        center.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertNil(controller.hoveredTarget)
+        window.reportsKey = true
+        center.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        XCTAssertTrue(controller.hoveredTarget === link)
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        XCTAssertNil(controller.hoveredTarget)
+        pointAboutHover(at: link, controller: controller)
+        XCTAssertNil(controller.hoveredTarget)
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        XCTAssertNil(controller.hoveredTarget)
+        let settled = expectation(description: "scroll settles")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            XCTAssertTrue(controller.hoveredTarget === link)
+            settled.fulfill()
+        }
+        wait(for: [settled], timeout: 2)
+        var origin = scroll.contentView.bounds.origin
+        origin.y += 4
+        scroll.contentView.setBoundsOrigin(origin)
+        XCTAssertNil(controller.hoveredTarget)
+        pointAboutHover(at: link, controller: controller)
+        let wheelSettled = expectation(description: "clip movement settles")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            XCTAssertTrue(controller.hoveredTarget === link)
+            wheelSettled.fulfill()
+        }
+        wait(for: [wheelSettled], timeout: 2)
+        scroll.documentView = nil
+        XCTAssertNil(controller.hoveredTarget)
+        XCTAssertNil(link.layer?.backgroundColor)
+    }
+
+    func testAboutHoverOnlyDrawsTargetUnderPointerAndKeepsItsGeometry() throws {
+        let page = makeAbout()
+        let (window, controller) = try mountAboutHover(page)
+        defer { withExtendedLifetime(window) {} }
+        let buttons = descendants(of: page).compactMap { $0 as? DashboardAboutActionButton }.filter(\.isHoverEnabled)
+        for button in buttons {
+            let frame = button.frame
+            let size = button.intrinsicContentSize
+            pointAboutHover(at: button, controller: controller)
+            for _ in 0..<10 { page.layoutSubtreeIfNeeded() }
+            XCTAssertTrue(controller.hoveredTarget === button, button.identifier?.rawValue ?? button.title)
+            XCTAssertEqual(button.frame, frame)
+            XCTAssertEqual(button.intrinsicContentSize, size)
+        }
+        let scan = page.convert(page.bounds, to: nil)
+        for y in stride(from: scan.minY + 2, to: scan.maxY, by: 4) {
+            for x in stride(from: scan.minX + 2, to: scan.maxX, by: 4) {
+                let point = NSPoint(x: x, y: y)
+                controller.pointerLocationForTesting = point
+                controller.refresh()
+                let matching = buttons.filter {
+                    !$0.isHiddenOrHasHiddenAncestor &&
+                        $0.hoverRect.intersection($0.visibleRect).contains($0.convert(point, from: nil))
+                }
+                XCTAssertTrue(controller.hoveredTarget === matching.first, "\(point)")
+                let painted = buttons.filter { button in
+                    if button.highlightsRow { return button.layer?.backgroundColor != nil }
+                    let title = button.attributedTitle
+                    return title.length > 0 && title.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int == 1
+                }
+                XCTAssertLessThanOrEqual(painted.count, 1)
+                if let paint = painted.first { XCTAssertTrue(controller.hoveredTarget === paint) }
+            }
+        }
+    }
+
+    func testAboutLinkHoverFillsRowAndUsesCardCorners() throws {
+        let page = makeAbout()
+        page.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
+        let (window, controller) = try mountAboutHover(page)
+        defer { withExtendedLifetime(window) {} }
+        let identifiers = ["github", "releases", "feedback", "ccSwitch"]
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            page.appearance = try XCTUnwrap(NSAppearance(named: appearance))
+            page.layoutSubtreeIfNeeded()
+            for (index, identifier) in identifiers.enumerated() {
+                let row = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Row", in: page) as? SettingsRowView)
+                let button = try XCTUnwrap(descendant(withIdentifier: "about.\(identifier)Link", in: row) as? NSButton)
+                let arrow = try XCTUnwrap(row.accessoryView as? NSImageView)
+                XCTAssertEqual(button.frame, row.bounds)
+                pointAboutHover(at: button, controller: controller)
+                let layer = try XCTUnwrap(button.layer)
+                XCTAssertEqual(try XCTUnwrap(layer.backgroundColor).alpha, appearance == .darkAqua ? 0.07 : 0.05, accuracy: 0.001)
+                let isEnd = index == 0 || index == identifiers.count - 1
+                XCTAssertEqual(layer.cornerRadius, isEnd ? SettingsSectionView.cornerRadius : 0)
+                XCTAssertEqual(layer.maskedCorners.rawValue.nonzeroBitCount, isEnd ? 2 : 0)
+                XCTAssertEqual(arrow.contentTintColor, .secondaryLabelColor)
+                pointAboutHover(at: nil, controller: controller)
+                XCTAssertNil(layer.backgroundColor)
+                XCTAssertEqual(arrow.contentTintColor, .tertiaryLabelColor)
+            }
+        }
     }
 
     private func descendant(withIdentifier identifier: String, in view: NSView) -> NSView? {
