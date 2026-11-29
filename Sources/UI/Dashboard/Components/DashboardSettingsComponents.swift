@@ -304,8 +304,7 @@ enum DashboardSettingsComponents {
     /// Settings sections stack only. Page-level `NSScrollView` chrome, the
     /// 52pt viewport inset, and the 34pt document width contract belong to
     /// `DashboardScrollablePageViewController`.
-    static func makeSettingsPageContent(_ sections: [NSView]) -> NSStackView {
-        let stack = NSStackView()
+    static func makeSettingsPageContent(_ sections: [NSView], stack: NSStackView = NSStackView()) -> NSStackView {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = settingsSectionSpacing

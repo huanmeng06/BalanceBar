@@ -112,7 +112,7 @@ private final class DashboardGlobalSearchResultsView: NSStackView {
     }
 }
 
-private final class DashboardGlobalSearchGroupView: NSStackView {
+private final class DashboardGlobalSearchGroupView: DashboardAboutHoverHost {
     var settingsSection: DashboardSection = .general
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1328,8 +1328,8 @@ final class DashboardCompositionController {
             query: query,
             runtimeTexts: settingsSearchRuntimeTexts()
         )
-        let orderedSettingsSections = DashboardSection.allCases.filter { $0 != .about }
-        var candidateSections = ranked.map(\.section).filter { $0 != .about }
+        let orderedSettingsSections = DashboardSection.allCases
+        var candidateSections = ranked.map(\.section)
         if !candidateSections.contains(section) {
             candidateSections.append(section)
         }
@@ -1382,6 +1382,7 @@ final class DashboardCompositionController {
             sourceSection.removeFromSuperview()
             group.addSection(sourceSection, spacing: DashboardSettingsComponents.settingsSectionSpacing)
         }
+        if settingsSection == .about { group.installAboutHover() }
     }
 
     private func currentSearchPageTitle() -> String {
@@ -1488,13 +1489,7 @@ final class DashboardCompositionController {
     }
 
     private func makeSectionPageController(for section: DashboardSection) -> NSViewController {
-        let pageView = makeSectionPage(for: section)
-        switch section {
-        case .about:
-            return DashboardHostedPageViewController(wrapping: pageView)
-        default:
-            return DashboardScrollablePageViewController(wrapping: pageView)
-        }
+        DashboardScrollablePageViewController(wrapping: makeSectionPage(for: section))
     }
 
     private func makeProviderPageController(for choice: ProviderChoice) -> NSViewController {

@@ -1134,6 +1134,37 @@ final class DashboardNativeUIBaselineTests: XCTestCase {
         )
     }
 
+    func testAboutContentDoesNotLimitWindowResizing() throws {
+        let app = AppDelegate(repository: CCSwitchRepository(
+            databaseURL: URL(fileURLWithPath: "/nonexistent/issue-743-resize.db")
+        ))
+        let composition = app.dashboardCompositionForTesting
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
+        let content = try XCTUnwrap(window.contentView)
+        let dragWidth = content.widthAnchor.constraint(equalToConstant: 1600)
+        dragWidth.priority = .dragThatCanResizeWindow
+        dragWidth.isActive = true
+        window.layoutIfNeeded()
+        XCTAssertEqual(content.bounds.width, 1600, accuracy: 1)
+        dragWidth.isActive = false
+        for width: CGFloat in [800, 1100, 1500] {
+            window.setContentSize(NSSize(width: width, height: 640))
+            func cardFrame(for section: DashboardSection) throws -> NSRect {
+                composition.showSection(section)
+                window.layoutIfNeeded()
+                let page = composition.currentHostedPageContentForTesting()
+                let card = try XCTUnwrap(firstDescendant(of: page, as: SettingsSectionCardView.self))
+                XCTAssertEqual(content.bounds.width, width, accuracy: 0.5)
+                return card.convert(card.bounds, to: nil)
+            }
+            let general = try cardFrame(for: .general)
+            let about = try cardFrame(for: .about)
+            XCTAssertEqual(about.minX, general.minX, accuracy: 0.5)
+            XCTAssertEqual(about.maxX, general.maxX, accuracy: 0.5)
+        }
+    }
+
     func testRepresentativePagesKeepCurrentScrollHostsAndAboutFocusContract() throws {
         let appDelegate = AppDelegate(
             repository: CCSwitchRepository(
@@ -1187,15 +1218,12 @@ final class DashboardNativeUIBaselineTests: XCTestCase {
         let aboutPage = try XCTUnwrap(
             appDelegate.dashboardCompositionForTesting.pageContainerForTesting.currentPage?.view
         )
-        XCTAssertNil(
-            firstDescendant(of: aboutPage, as: NSScrollView.self),
-            "About is a centered identity page, not a settings scroll host"
-        )
+        XCTAssertNotNil(firstDescendant(of: aboutPage, as: NSScrollView.self))
         let githubButton = try XCTUnwrap(
-            firstDescendant(of: aboutPage, as: DashboardAboutGitHubButton.self)
+            descendants(of: aboutPage, as: DashboardAboutActionButton.self).first { $0.identifier?.rawValue == "about.githubLink" }
         )
-        XCTAssertEqual(githubButton.focusRingType, .none)
-        XCTAssertEqual(githubButton.accessibilityRole(), .button)
+        XCTAssertEqual(githubButton.focusRingType, .default)
+        XCTAssertEqual(githubButton.accessibilityRole(), .link)
 
         let choices = [
             ProviderChoice(id: "current", name: "Current", isCurrent: true)
@@ -1236,9 +1264,9 @@ final class DashboardNativeUIBaselineTests: XCTestCase {
         XCTAssertFalse(aboutPage === generalPage)
         XCTAssertNil(generalPage.superview)
         let githubButton = try XCTUnwrap(
-            firstDescendant(of: aboutPage, as: DashboardAboutGitHubButton.self)
+            descendants(of: aboutPage, as: DashboardAboutActionButton.self).first { $0.identifier?.rawValue == "about.githubLink" }
         )
-        XCTAssertEqual(githubButton.accessibilityRole(), .button)
+        XCTAssertEqual(githubButton.accessibilityRole(), .link)
 
         composition.showSection(.general)
         window.layoutIfNeeded()

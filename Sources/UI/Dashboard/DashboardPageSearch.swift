@@ -339,6 +339,11 @@ enum DashboardSettingsSearchCatalog {
         "dashboard.advanced.page.egress_guard_detected_unlisted",
         "dashboard.refresh.official_every_seconds",
         "dashboard.about.page.version_value",
+        "dashboard.about.page.update_failed",
+        "dashboard.about.page.update_recheck_failed",
+        "dashboard.about.page.version_release_notes",
+        "dashboard.about.page.dev_pull_request",
+        "dashboard.about.page.github_actions_build",
         "dashboard.general.and.refresh.pages.current_provider_value",
         "dashboard.general.and.refresh.pages.connection_mode_line",
         "dashboard.general.and.refresh.pages.connection_mode_line_only",
@@ -657,12 +662,7 @@ enum DashboardSettingsSearchCatalog {
                 .keyDashboardAdvancedPageDebugLog
             ]
         case .about:
-            return [
-                .keyDashboardAboutPageGithubRepository,
-                .keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer,
-                .keyDashboardAboutPageOpenTheBalancebarGithubRepository,
-                .keyDashboardAboutPageGithubActionsBuild
-            ]
+            return []
         case .notifications:
             return []
         }
@@ -679,10 +679,7 @@ enum DashboardSettingsSearchCatalog {
                 tr(.keyDashboardMenuBarPageSevenDayQuota)
             ] + DashboardSettingsFormattedCopy.sharedVisibleTexts(for: .menuBar)
         case .about:
-            return [
-                "BalanceBar",
-                tr(.keyDashboardAboutPageVersionValue, arguments: [""])
-            ]
+            return ["BalanceBar", "CC Switch", "MIT License", "Beta", "Dev"]
         case .general, .menu, .advanced:
             var texts = DashboardSettingsFormattedCopy.sharedVisibleTexts(for: section)
             if section == .advanced { texts.append(DashboardAdvancedPage.officialValidityDetail) }
@@ -1077,6 +1074,7 @@ final class DashboardPageSearchFilter {
     private var activeSearchIndex: SearchIndex?
     private var activeDocumentMatches: Set<String>?
     private var needsInitialProjectionLayout = true
+    private weak var highlightedAboutCopyButton: ModCopyButton?
     private let hiddenBySearch = NSHashTable<NSView>.weakObjects()
     private let originalStackVisibilityPriority = NSMapTable<NSView, NSNumber>.weakToStrongObjects()
     private let originalStackParent = NSMapTable<NSView, NSStackView>.strongToWeakObjects()
@@ -1090,6 +1088,8 @@ final class DashboardPageSearchFilter {
     }
 
     func resetSearchState() {
+        highlightedAboutCopyButton?.searchHighlighted = false
+        highlightedAboutCopyButton = nil
         restoreSearchHiddens()
         invalidateSearchIndex()
         activeDocumentMatches = nil
@@ -1134,6 +1134,17 @@ final class DashboardPageSearchFilter {
         matchedDocumentIDs: Set<String>? = nil
     ) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let copy = needle.isEmpty ? nil : collectSections(in: root).lazy.compactMap {
+            self.aboutCopyButton(in: $0)
+        }.first { button in
+            guard let label = button.accessibilityLabel() else { return false }
+            return DashboardPageSearch.matches(label, query: needle)
+        }
+        if copy !== highlightedAboutCopyButton {
+            highlightedAboutCopyButton?.searchHighlighted = false
+            highlightedAboutCopyButton = copy
+            copy?.searchHighlighted = true
+        }
         let pageTitleMatches = !needle.isEmpty
             && DashboardPageSearch.matches(pageTitle, query: needle)
         if needle.isEmpty || pageTitleMatches {
@@ -1645,7 +1656,15 @@ final class DashboardPageSearchFilter {
     /// Copy that describes the whole section — its heading and footnote. A match keeps every
     /// row visible. Untitled sections (the Claude sources card) still count their footnote.
     private func sectionWideTexts(_ section: NSView) -> [String] {
-        (sectionHeading(section).map { [$0] } ?? []) + sectionFootnote(section)
+        let accessory = aboutCopyButton(in: section)
+        return (sectionHeading(section).map { [$0] } ?? []) + sectionFootnote(section)
+            + (accessory.map { visibleCopy(in: $0) } ?? [])
+    }
+
+    private func aboutCopyButton(in section: NSView) -> ModCopyButton? {
+        guard let copy = (section as? SettingsSectionView)?.headerAccessory as? ModCopyButton,
+              copy.identifier?.rawValue == "about.copyVersion" else { return nil }
+        return copy
     }
 
     private func sectionFootnote(_ section: NSView) -> [String] {
@@ -1734,6 +1753,7 @@ final class DashboardPageSearchFilter {
         if let row = view as? SettingsRowView {
             return row.titleLabel.stringValue
         }
+        if let row = view as? DashboardAboutKeyValueRow { return row.nameLabel.stringValue }
         return firstTitleField(in: view)?.stringValue ?? ""
     }
 
@@ -2016,19 +2036,18 @@ final class DashboardPageSearchFilter {
     }
 
     private func hideAboutContentIfPresent(in root: NSView) {
-        aboutContent(in: root).forEach { hideForSearch($0) }
+        aboutExtras(in: root).forEach { hideForSearch($0) }
     }
 
     private func restoreAboutContent(in root: NSView) {
-        // Restoration of search-hidden views is handled by restoreSearchHiddens.
-        _ = aboutContent(in: root)
+        aboutExtras(in: root).forEach { _ = restoreSearchHiddenView($0) }
     }
 
-    private func aboutContent(in view: NSView) -> [NSView] {
-        if view.identifier == DashboardPageSearch.aboutContentIdentifier {
-            return [view]
+    private func aboutExtras(in view: NSView) -> [NSView] {
+        if let stack = view as? NSStackView, stack.identifier == DashboardPageSearch.aboutContentIdentifier {
+            return stack.arrangedSubviews.filter { !($0 is SettingsSectionView) }
         }
-        return view.subviews.flatMap { aboutContent(in: $0) }
+        return view.subviews.flatMap { aboutExtras(in: $0) }
     }
 
 }
