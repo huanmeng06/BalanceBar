@@ -319,12 +319,12 @@ final class DashboardLogCellView: NSTableCellView {
     fileprivate static func highlighted(
         _ text: String, font: NSFont, color: NSColor, filter: DashboardLogFilter,
         emphasized: Bool = false, wrapping: NSLineBreakMode = .byTruncatingTail,
-        paragraph: NSParagraphStyle? = nil, baselineOffset: CGFloat = 0
+        paragraph: NSParagraphStyle? = nil
     ) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = wrapping
         let result = NSMutableAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: color, .paragraphStyle: paragraph ?? style, .baselineOffset: baselineOffset
+            .font: font, .foregroundColor: color, .paragraphStyle: paragraph ?? style
         ])
         let highlight = emphasized ? NSColor.white.withAlphaComponent(0.28) : NSColor.systemYellow.withAlphaComponent(0.30)
         for range in filter.highlightRanges(in: text) {
@@ -384,102 +384,158 @@ struct DashboardLogDetailLine {
         kind == .message ? DashboardLogCellView.messageFont : .monospacedSystemFont(ofSize: 11, weight: .regular)
     }
 
-    var lineBreak: NSLineBreakMode {
-        switch kind {
-        case .message: return .byWordWrapping
-        case .field: return .byCharWrapping
-        default: return .byTruncatingTail
-        }
-    }
-
     static let lineHeight: CGFloat = 15
-
-    var baselineOffset: CGFloat {
-        (Self.lineHeight - (font.ascender - font.descender)) / 2 - 0.5
-    }
-
-    func paragraph(wrapping: NSLineBreakMode? = nil) -> NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = wrapping ?? lineBreak
-        style.minimumLineHeight = Self.lineHeight
-        style.maximumLineHeight = Self.lineHeight
-        return style
-    }
-
-    func height(valueWidth: CGFloat) -> CGFloat {
-        switch kind {
-        case .separator: return 1
-        case .metadata: return Self.lineHeight
-        case .message, .field:
-            let rect = (value as NSString).boundingRect(
-                with: NSSize(width: max(1, valueWidth - 4), height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font, .paragraphStyle: paragraph()]
-            )
-            return max(Self.lineHeight, ceil(rect.height / Self.lineHeight) * Self.lineHeight)
-        }
-    }
 }
 
 struct DashboardLogDetailLayout {
-    struct Row {
-        let keyFrame: NSRect?
-        let valueFrame: NSRect
-    }
-
     let keyWidth: CGFloat
-    let rows: [Row]
+    let body: NSAttributedString
+    let bodyAccessibilityLabel: String
+    let metadata: NSAttributedString
+    let metadataTooltip: String?
+    let bodyFrame: NSRect
+    let separatorFrame: NSRect?
+    let metadataFrame: NSRect
     let height: CGFloat
 
-    init(details: [DashboardLogDetailLine], width: CGFloat) {
+    init(details: [DashboardLogDetailLine], width: CGFloat, filter: DashboardLogFilter = .init()) {
         let contentWidth = max(1, width - 20)
-        let widestKey = details.lazy.filter { $0.kind == .field }.map {
-            ($0.key as NSString).size(withAttributes: [.font: $0.font]).width
-        }.max() ?? 0
+        let fields = details.filter { $0.kind == .field }
+        let widestKey = fields.map { ($0.key as NSString).size(withAttributes: [.font: $0.font]).width }.max() ?? 0
         keyWidth = min(180, max(40, ceil(widestKey)))
-        let fieldValueOffset = keyWidth + 12
-        // NSTextField's glyphs sit inside the 15pt line box. These insets
-        // account for that space and the separator's native stroke.
-        let topInset: CGFloat = 6
-        let bottomInset: CGFloat = 5
-        var y = topInset
-        var frames: [Row] = []
-        for (index, line) in details.enumerated() {
-            if index > 0 {
-                let previous = details[index - 1].kind
-                switch (previous, line.kind) {
-                case (_, .separator): y += 5
-                case (.separator, _): y += 4
-                case let (before, after) where before == after: y += 2
-                default: y += 6
-                }
+        let valueX = keyWidth + 12
+
+        let body = NSMutableAttributedString()
+        var spoken: [String] = []
+        let bodyLines = details.filter { $0.kind == .field || $0.kind == .message }
+        for (index, line) in bodyLines.enumerated() {
+            let style = Self.paragraph()
+            switch line.kind {
+            case .message:
+                style.lineBreakMode = .byWordWrapping
+                style.paragraphSpacing = 6
+                spoken.append(line.value)
+            case .field:
+                style.lineBreakMode = .byCharWrapping
+                style.tabStops = [NSTextTab(textAlignment: .left, location: valueX)]
+                style.defaultTabInterval = valueX
+                style.headIndent = valueX
+                style.paragraphSpacing = 2
+                spoken.append("\(line.key): \(line.value)")
+                let keyWidth = (line.key as NSString).size(withAttributes: [.font: line.font]).width
+                let wrapsKey = keyWidth > self.keyWidth || valueX >= contentWidth
+                body.append(NSAttributedString(string: line.key + "\t" + (wrapsKey ? "\u{2028}" : ""), attributes: [
+                    .font: line.font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style
+                ]))
+            default:
+                continue
             }
-            let offset = line.kind == .field ? fieldValueOffset : 0
-            let valueWidth = max(1, contentWidth - offset)
-            let lineHeight = line.height(valueWidth: valueWidth)
-            // NSTextField draws text with an inset. The key can use 4pt of the gap.
-            let keyFrame = line.kind == .field
-                ? NSRect(x: 10, y: y, width: keyWidth + 4, height: DashboardLogDetailLine.lineHeight)
-                : nil
-            frames.append(Row(keyFrame: keyFrame, valueFrame: NSRect(x: 10 + offset, y: y, width: valueWidth, height: lineHeight)))
-            y += lineHeight
+            let value = line.kind == .field
+                ? line.value.replacingOccurrences(of: "\r\n", with: "\u{2028}")
+                    .replacingOccurrences(of: "\n", with: "\u{2028}")
+                    .replacingOccurrences(of: "\r", with: "\u{2028}")
+                : line.value
+            body.append(DashboardLogCellView.highlighted(value + (index < bodyLines.count - 1 ? "\n" : ""),
+                font: line.font, color: .labelColor, filter: filter, paragraph: style))
         }
-        rows = frames
-        height = y + bottomInset
+        self.body = body
+        bodyAccessibilityLabel = spoken.joined(separator: "\n")
+
+        if let line = details.first(where: { $0.kind == .metadata }) {
+            let style = Self.paragraph()
+            style.lineBreakMode = .byTruncatingTail
+            metadata = NSAttributedString(string: line.value, attributes: [
+                .font: line.font, .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: style
+            ])
+            metadataTooltip = line.tooltip
+        } else {
+            metadata = NSAttributedString()
+            metadataTooltip = nil
+        }
+
+        let bodyHeight = Self.textHeight(body, width: contentWidth, singleLine: false)
+        let metadataHeight = Self.textHeight(metadata, width: contentWidth, singleLine: true)
+        // Optical insets account for the glyphs' position inside TextKit's 15pt line fragments.
+        let topInset: CGFloat = 5
+        let bottomInset: CGFloat = 7.5
+        bodyFrame = NSRect(x: 10, y: topInset, width: contentWidth, height: bodyHeight)
+        if metadataHeight > 0 {
+            let separatorY = bodyFrame.maxY + (bodyHeight > 0 ? 6 : 0)
+            separatorFrame = NSRect(x: 10, y: separatorY, width: contentWidth, height: 1)
+            metadataFrame = NSRect(x: 10, y: separatorY + 2.5, width: contentWidth, height: metadataHeight)
+        } else {
+            separatorFrame = nil
+            metadataFrame = .zero
+        }
+        height = max(bodyFrame.maxY, metadataFrame.maxY) + bottomInset
+    }
+
+    private static func paragraph() -> NSMutableParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = DashboardLogDetailLine.lineHeight
+        style.maximumLineHeight = DashboardLogDetailLine.lineHeight
+        return style
+    }
+
+    static func configure(_ container: NSTextContainer, singleLine: Bool) {
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = singleLine ? 1 : 0
+        container.lineBreakMode = singleLine ? .byTruncatingTail : .byWordWrapping
+    }
+
+    private static func textHeight(_ text: NSAttributedString, width: CGFloat, singleLine: Bool) -> CGFloat {
+        guard text.length > 0 else { return 0 }
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+        configure(container, singleLine: singleLine)
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+        return ceil(manager.usedRect(for: container).maxY)
     }
 }
 
-final class DashboardLogDetailTextField: NSTextField {
-    override class var cellClass: AnyClass? {
-        get { DashboardLogDetailTextCell.self }
-        set {}
-    }
-}
+final class DashboardLogDetailTextView: NSTextView {
+    private let storage: NSTextStorage
 
-private final class DashboardLogDetailTextCell: NSTextFieldCell {
-    override var backgroundStyle: NSView.BackgroundStyle {
-        get { .normal }
-        set {}
+    init(frame: NSRect, text: NSAttributedString, singleLine: Bool) {
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: frame.width, height: .greatestFiniteMagnitude))
+        DashboardLogDetailLayout.configure(container, singleLine: singleLine)
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        self.storage = storage
+        super.init(frame: frame, textContainer: container)
+        isEditable = false
+        isSelectable = true
+        isRichText = true
+        drawsBackground = false
+        isVerticallyResizable = false
+        isHorizontallyResizable = false
+        textContainerInset = .zero
+        isContinuousSpellCheckingEnabled = false
+        isGrammarCheckingEnabled = false
+        isAutomaticSpellingCorrectionEnabled = false
+        isAutomaticDataDetectionEnabled = false
+        isAutomaticLinkDetectionEnabled = false
+        isAutomaticTextReplacementEnabled = false
+        isAutomaticQuoteSubstitutionEnabled = false
+        isAutomaticDashSubstitutionEnabled = false
+        container.widthTracksTextView = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    override func writeSelection(to pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .string else { return false }
+        let selected = selectedRanges.map { (string as NSString).substring(with: $0.rangeValue) }
+        // Drop the layout break after an overlong key while keeping its tab delimiter.
+        let text = selected.joined(separator: "\n").replacingOccurrences(of: "\t\u{2028}", with: "\t")
+        return pasteboard.setString(text.replacingOccurrences(of: "\u{2028}", with: "\n"), forType: type)
     }
 }
 
@@ -487,51 +543,21 @@ private final class DashboardLogDetailPanel: NSView {
     override var isFlipped: Bool { true }
 
     init(details: [DashboardLogDetailLine], filter: DashboardLogFilter, width: CGFloat) {
-        let layout = DashboardLogDetailLayout(details: details, width: width)
+        let layout = DashboardLogDetailLayout(details: details, width: width, filter: filter)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: layout.height))
-        for (line, frames) in zip(details, layout.rows) {
-            if line.kind == .separator {
-                let separator = NSBox(frame: frames.valueFrame)
-                separator.boxType = .separator
-                addSubview(separator)
-                continue
-            }
-            if let keyFrame = frames.keyFrame {
-                let key = DashboardLogDetailTextField(labelWithString: "")
-                key.lineBreakMode = .byTruncatingTail
-                key.maximumNumberOfLines = 1
-                key.attributedStringValue = NSAttributedString(string: line.key, attributes: [
-                    .font: line.font, .foregroundColor: NSColor.secondaryLabelColor,
-                    .paragraphStyle: line.paragraph(wrapping: .byTruncatingTail), .baselineOffset: line.baselineOffset
-                ])
-                key.toolTip = line.key
-                key.setAccessibilityElement(false)
-                key.frame = keyFrame
-                addSubview(key)
-            }
-            let value = DashboardLogDetailTextField(wrappingLabelWithString: "")
-            let color: NSColor = line.kind == .metadata ? .tertiaryLabelColor : .labelColor
-            value.isSelectable = true
-            value.isEditable = false
-            value.allowsEditingTextAttributes = true
-            value.font = line.font
-            value.textColor = color
-            value.maximumNumberOfLines = line.kind == .metadata ? 1 : 0
-            value.lineBreakMode = line.lineBreak
-            if let cell = value.cell as? NSTextFieldCell {
-                cell.usesSingleLineMode = line.kind == .metadata
-                cell.wraps = line.kind != .metadata
-                cell.isScrollable = false
-            }
-            value.attributedStringValue = DashboardLogCellView.highlighted(
-                line.value, font: line.font, color: color,
-                filter: line.kind == .metadata ? DashboardLogFilter() : filter,
-                paragraph: line.paragraph(), baselineOffset: line.baselineOffset
-            )
-            if !line.key.isEmpty { value.setAccessibilityLabel("\(line.key): \(line.value)") }
-            value.toolTip = line.tooltip
-            value.frame = frames.valueFrame
-            addSubview(value)
+        if layout.body.length > 0 {
+            let body = DashboardLogDetailTextView(frame: layout.bodyFrame, text: layout.body, singleLine: false)
+            body.setAccessibilityLabel(layout.bodyAccessibilityLabel)
+            addSubview(body)
+        }
+        if let separatorFrame = layout.separatorFrame {
+            let separator = NSBox(frame: separatorFrame)
+            separator.boxType = .separator
+            addSubview(separator)
+            let metadata = DashboardLogDetailTextView(frame: layout.metadataFrame, text: layout.metadata, singleLine: true)
+            metadata.toolTip = layout.metadataTooltip
+            metadata.setAccessibilityLabel(layout.metadata.string)
+            addSubview(metadata)
         }
     }
 

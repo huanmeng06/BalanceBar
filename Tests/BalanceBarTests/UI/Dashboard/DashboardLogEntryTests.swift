@@ -241,13 +241,10 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertEqual(row.interiorBackgroundStyle, .normal)
         XCTAssertEqual(time.textColor, .alternateSelectedControlTextColor)
         let panel = try XCTUnwrap(cell.subviews.last)
-        let fields = panel.subviews.compactMap { $0 as? NSTextField }
-        XCTAssertEqual(fields.count, 2)
-        for field in fields {
-            let textCell = try XCTUnwrap(field.cell)
-            textCell.backgroundStyle = .emphasized
-            XCTAssertEqual(textCell.backgroundStyle, .normal)
-        }
+        let body = try XCTUnwrap(panel.subviews.first as? DashboardLogDetailTextView)
+        let storage = try XCTUnwrap(body.textStorage)
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .secondaryLabelColor)
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 7, effectiveRange: nil) as? NSColor, .labelColor)
         row.isEmphasized = false
         XCTAssertEqual(time.textColor, .secondaryLabelColor)
         row.isEmphasized = true
@@ -276,21 +273,47 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertEqual(DashboardLogDetailLayout(details: [
             .init(kind: .field, key: String(repeating: "a", count: 60), value: "")
         ], width: 400).keyWidth, 180)
-        XCTAssertEqual(frames.rows[1].keyFrame?.minY, frames.rows[1].valueFrame.minY)
-        XCTAssertEqual(frames.rows[1].valueFrame.minX, 10 + frames.keyWidth + 12)
-        XCTAssertGreaterThan(frames.rows[2].valueFrame.height, 15)
-        XCTAssertEqual(frames.height, frames.rows.reduce(6 + 5 + 6 + 2 + 5 + 4) { $0 + $1.valueFrame.height })
-
-        let entry = try XCTUnwrap(DashboardLogEntry.parse(prefix + "Ready").first)
-        let cell = DashboardLogCellView()
-        cell.configure(entry: entry, timestamp: "14:51:41.995", layout: layout, filter: DashboardLogFilter(),
-                       expandable: true, expanded: true, details: details, animate: false, toggle: {})
+        XCTAssertGreaterThan(frames.bodyFrame.height, 3 * 15)
+        let cell = try makeExpandedCell(details: details, width: layout.width)
         let panel = try XCTUnwrap(cell.subviews.last)
         XCTAssertEqual(panel.frame.size.height, frames.height)
-        let expected = frames.rows.flatMap { [$0.keyFrame, $0.valueFrame].compactMap { $0 } }
-        XCTAssertEqual(panel.subviews.map(\.frame), expected)
-        let keyField = try XCTUnwrap(panel.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == longKey })
-        XCTAssertLessThanOrEqual(keyField.intrinsicContentSize.width, keyField.frame.width)
+        XCTAssertEqual(panel.subviews.map(\.frame), [
+            frames.bodyFrame, try XCTUnwrap(frames.separatorFrame), frames.metadataFrame
+        ])
+        let body = try XCTUnwrap(panel.subviews.first as? DashboardLogDetailTextView)
+        XCTAssertTrue(body.string.contains("\(longKey)\tvalue"))
+    }
+
+    @MainActor
+    func testDetailFieldValuesAlignAtTabStopIncludingOverlongKeys() throws {
+        let longKey = String(repeating: "w", count: 32)
+        let details: [DashboardLogDetailLine] = [
+            .init(kind: .field, key: "reason", value: "first-value"),
+            .init(kind: .field, key: "window_occlusion_visible", value: "second-value"),
+            .init(kind: .field, key: longKey, value: "third-value")
+        ]
+        let cell = try makeExpandedCell(details: details, width: 660)
+        let body = try XCTUnwrap(cell.subviews.last?.subviews.first as? DashboardLogDetailTextView)
+        let manager = try XCTUnwrap(body.layoutManager)
+        let container = try XCTUnwrap(body.textContainer)
+        manager.ensureLayout(for: container)
+        let string = body.string as NSString
+        for detail in details {
+            let valueIndex = string.range(of: detail.value).location
+            let glyph = manager.glyphIndexForCharacter(at: valueIndex)
+            let rect = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            XCTAssertEqual(rect.minX + manager.location(forGlyphAt: glyph).x, 192, accuracy: 0.5, detail.key)
+        }
+        let keyGlyph = manager.glyphIndexForCharacter(at: string.range(of: longKey).location)
+        let valueGlyph = manager.glyphIndexForCharacter(at: string.range(of: "third-value").location)
+        XCTAssertGreaterThan(manager.lineFragmentRect(forGlyphAt: valueGlyph, effectiveRange: nil).minY,
+                             manager.lineFragmentRect(forGlyphAt: keyGlyph, effectiveRange: nil).minY)
+        body.setSelectedRange(NSRange(location: 0, length: string.length))
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.declareTypes([.string], owner: nil)
+        XCTAssertTrue(body.writeSelection(to: pasteboard, type: .string))
+        XCTAssertEqual(pasteboard.string(forType: .string), details.map { "\($0.key)\t\($0.value)" }.joined(separator: "\n"))
     }
 
     @MainActor
@@ -315,17 +338,17 @@ final class DashboardLogEntryTests: XCTestCase {
         table.keyDown(with: expand)
         let withSession = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true)?.subviews.last)
         let withoutSession = try XCTUnwrap(table.view(atColumn: 0, row: 1, makeIfNecessary: true)?.subviews.last)
-        let meta = try XCTUnwrap(withSession.subviews.last as? NSTextField)
-        let local = String(meta.stringValue.split(separator: " · ")[0])
-        XCTAssertEqual(meta.stringValue, "\(local) · UTC 14:51:41.995Z · Session AE7E62F9")
+        let meta = try XCTUnwrap(withSession.subviews.last as? DashboardLogDetailTextView)
+        let local = String(meta.string.split(separator: " · ")[0])
+        XCTAssertEqual(meta.string, "\(local) · UTC 14:51:41.995Z · Session AE7E62F9")
         XCTAssertEqual(meta.toolTip, """
             Local time \(local)
             UTC 2026-11-28T14:51:41.995Z
             Session AE7E62F9-DE4F-4DAF-9221-0DA1DC1F5322
             """)
         XCTAssertEqual(withSession.subviews.filter { $0 is NSBox }.count, 1)
-        XCTAssertEqual(withoutSession.subviews.count, 2)
-        XCTAssertTrue(withoutSession.subviews.allSatisfy { $0 is NSTextField })
+        XCTAssertEqual(withoutSession.subviews.count, 1)
+        XCTAssertTrue(withoutSession.subviews.allSatisfy { $0 is DashboardLogDetailTextView })
     }
 
     @MainActor
@@ -383,7 +406,7 @@ final class DashboardLogEntryTests: XCTestCase {
         let table = try XCTUnwrap(descendantTable(in: viewer))
         let scroll = try XCTUnwrap(table.enclosingScrollView)
         let search = try XCTUnwrap(descendant(NSSearchField.self, in: viewer))
-        let button = try XCTUnwrap(descendant(NSButton.self, in: viewer, where: { $0.imagePosition == .imageLeading }))
+        let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
 
         waitUntil { table.numberOfRows == 40 }
         XCTAssertEqual(scroll.contentView.bounds.maxY, table.bounds.maxY, accuracy: 2)
@@ -400,6 +423,7 @@ final class DashboardLogEntryTests: XCTestCase {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { filterApplied.fulfill() }
         wait(for: [filterApplied], timeout: 2)
 
+        let insets = scroll.contentInsets
         let point = NSPoint(x: 0, y: table.rect(ofRow: 14).minY + 3)
         scroll.contentView.scroll(to: point)
         XCTAssertEqual(scroll.contentView.bounds.minY, point.y, accuracy: 0.5)
@@ -413,6 +437,12 @@ final class DashboardLogEntryTests: XCTestCase {
         // Three entries were trimmed, then one nonselectable notice was added.
         XCTAssertEqual(scroll.contentView.bounds.minY, table.rect(ofRow: 12).minY + 3, accuracy: 0.5)
         XCTAssertEqual(button.title, "1 new log entries")
+        XCTAssertTrue(NSEdgeInsetsEqual(scroll.contentInsets, insets))
+        search.stringValue = "category:refresh Row"
+        search.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: search))
+        waitUntil { button.isHidden }
+        XCTAssertTrue(NSEdgeInsetsEqual(scroll.contentInsets, insets))
+        XCTAssertEqual(scroll.contentView.bounds.minY, table.rect(ofRow: 12).minY + 3, accuracy: 0.5)
 
         scroll.contentView.scroll(to: NSPoint(x: 0, y: table.bounds.maxY - scroll.contentView.bounds.height))
         waitUntil { button.isHidden }
@@ -420,7 +450,7 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testLiveRefreshWaitsForDetailEditorAndPreservesItsTextAttributes() throws {
+    func testLiveRefreshWaitsForDetailSelection() throws {
         let source = LiveLogSource([prefix + "Ready; reason=timeout"])
         var time: TimeInterval = 0
         let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
@@ -430,7 +460,7 @@ final class DashboardLogEntryTests: XCTestCase {
         window.contentView = viewer
         viewer.layoutSubtreeIfNeeded()
         let table = try XCTUnwrap(descendantTable(in: viewer))
-        let button = try XCTUnwrap(descendant(NSButton.self, in: viewer, where: { $0.imagePosition == .imageLeading }))
+        let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
         waitUntil { table.numberOfRows == 1 }
         table.selectAll(nil)
         let expand = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -438,25 +468,8 @@ final class DashboardLogEntryTests: XCTestCase {
             isARepeat: false, keyCode: 49))
         table.keyDown(with: expand)
         let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
-        let fields = try XCTUnwrap(cell.subviews.last).subviews.compactMap { $0 as? NSTextField }.filter(\.isSelectable)
-        XCTAssertEqual(fields.count, 2)
-        for field in fields {
-            XCTAssertTrue(window.makeFirstResponder(field))
-            field.selectText(nil)
-            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
-            let storage = try XCTUnwrap(editor.textStorage)
-            XCTAssertEqual(storage.string, field.stringValue)
-            let expected = field.attributedStringValue.attributes(at: 0, effectiveRange: nil)
-            storage.enumerateAttributes(in: NSRange(location: 0, length: storage.length)) { attrs, _, _ in
-                XCTAssertEqual(attrs[.font] as? NSFont, .monospacedSystemFont(ofSize: 11, weight: .regular))
-                XCTAssertEqual(attrs[.foregroundColor] as? NSColor, expected[.foregroundColor] as? NSColor)
-                XCTAssertEqual(attrs[.baselineOffset] as? NSNumber, expected[.baselineOffset] as? NSNumber)
-                XCTAssertEqual((attrs[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight, 15)
-                XCTAssertEqual((attrs[.paragraphStyle] as? NSParagraphStyle)?.maximumLineHeight, 15)
-            }
-        }
-        let activeField = try XCTUnwrap(fields.last)
-        let editor = try XCTUnwrap(activeField.currentEditor() as? NSTextView)
+        let editor = try XCTUnwrap(cell.subviews.last?.subviews.last as? DashboardLogDetailTextView)
+        XCTAssertTrue(window.makeFirstResponder(editor))
         editor.setSelectedRange(NSRange(location: 0, length: 5))
         source.set([prefix + "Ready; reason=timeout", prefix + "New entry"])
         time = 1
@@ -520,12 +533,7 @@ final class DashboardLogEntryTests: XCTestCase {
             cell.configure(entry: entry, timestamp: "11:01:19.242", layout: layout, filter: DashboardLogFilter(),
                            expandable: true, expanded: true, details: details, animate: false, toggle: {})
             let panel = try XCTUnwrap(cell.subviews.last)
-            let bounds = panel.bounds
-            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2),
-                pixelsHigh: Int(bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-            bitmap.size = bounds.size
-            panel.cacheDisplay(in: bounds, to: bitmap)
+            let bitmap = try renderAt2x(panel)
 
             func pixel(_ x: Int, _ y: Int) -> NSColor {
                 bitmap.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
@@ -565,6 +573,116 @@ final class DashboardLogEntryTests: XCTestCase {
             XCTAssertEqual(lowerGap, 6, accuracy: 1, appearance.rawValue)
             XCTAssertEqual(upperGap, lowerGap, accuracy: 1, appearance.rawValue)
         }
+    }
+
+    @MainActor
+    func testDetailTextUsesOneLayoutBeforeAndAfterFocus() throws {
+        let details: [DashboardLogDetailLine] = [
+            .init(kind: .field, key: "reason", value: "timeout"),
+            .init(kind: .field, key: "value", value: "123"),
+            .init(kind: .separator),
+            .init(kind: .metadata, value: "11-29 06:01:19.242 · UTC 11:01:19.242Z · Session A8DE3520")
+        ]
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let cell = try makeExpandedCell(details: details, width: 660)
+            let window = NSWindow(contentRect: cell.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: appearance)
+            window.contentView = cell
+            let panel = try XCTUnwrap(cell.subviews.last)
+            let blocks = panel.subviews.compactMap { $0 as? DashboardLogDetailTextView }
+            XCTAssertEqual(blocks.count, 2)
+            for block in blocks {
+                XCTAssertTrue(window.makeFirstResponder(nil))
+                let before = try renderAt2x(panel)
+                let storage = try XCTUnwrap(block.textStorage)
+                let attributes = storage.copy() as? NSAttributedString
+                XCTAssertTrue(window.makeFirstResponder(block))
+                XCTAssertTrue(window.firstResponder === block)
+                XCTAssertEqual(block.selectedRange().length, 0)
+                XCTAssertEqual(storage, attributes)
+                storage.enumerateAttributes(in: NSRange(location: 0, length: storage.length)) { attrs, _, _ in
+                    XCTAssertEqual(attrs[.font] as? NSFont, .monospacedSystemFont(ofSize: 11, weight: .regular))
+                    XCTAssertNotNil(attrs[.foregroundColor] as? NSColor)
+                    XCTAssertEqual((attrs[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight, 15)
+                    XCTAssertEqual((attrs[.paragraphStyle] as? NSParagraphStyle)?.maximumLineHeight, 15)
+                }
+                XCTAssertEqual(try bitmapBytes(renderAt2x(panel)), try bitmapBytes(before), appearance.rawValue)
+            }
+        }
+    }
+
+    @MainActor
+    func testNewEntriesButtonCapsTitleAndRendersOpaqueOverLightAndDarkContent() throws {
+        let original = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = original }
+        let button = DashboardLogNewEntriesButton()
+        let actions = DashboardLogTestActionTarget()
+        button.target = actions
+        button.action = #selector(DashboardLogTestActionTarget.press)
+        button.updateCount(100)
+        XCTAssertEqual(button.title, "99+ 条新日志")
+        XCTAssertEqual(button.accessibilityLabel(), "100 条新日志")
+        XCTAssertTrue(button.acceptsFirstResponder)
+        XCTAssertTrue(button.accessibilityPerformPress())
+        for character in [" ", "\r"] {
+            let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, characters: character, charactersIgnoringModifiers: character,
+                isARepeat: false, keyCode: character == " " ? 49 : 36))
+            button.keyDown(with: key)
+        }
+        XCTAssertEqual(actions.presses, 3)
+
+        let size = button.intrinsicContentSize
+        XCTAssertEqual(size.height, 24)
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: size.width + 30, height: size.height + 30))
+        host.wantsLayer = true
+        host.addSubview(button)
+        button.frame = NSRect(origin: NSPoint(x: 15, y: 15), size: size)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            host.appearance = NSAppearance(named: appearance)
+            host.layer?.backgroundColor = NSColor.black.cgColor
+            let black = try renderAt2x(host)
+            host.layer?.backgroundColor = NSColor.white.cgColor
+            let white = try renderAt2x(host)
+            let center = NSPoint(x: button.frame.midX, y: button.frame.midY)
+            for y in 30..<78 {
+                for x in 30..<Int(button.frame.maxX * 2) {
+                    let dx = (CGFloat(x) + 0.5) / 2 - center.x
+                    let dy = (CGFloat(y) + 0.5) / 2 - center.y
+                    let edgeDistance = max(0, abs(dx) - (size.width / 2 - 12))
+                    // Exclude the antialiased outline, where pixels intentionally blend.
+                    guard hypot(edgeDistance, dy) < 11.25 else { continue }
+                    XCTAssertEqual(black.colorAt(x: x, y: y), white.colorAt(x: x, y: y), appearance.rawValue)
+                }
+            }
+            XCTAssertNotEqual(black.colorAt(x: 0, y: 0), white.colorAt(x: 0, y: 0))
+        }
+    }
+
+    private func makeExpandedCell(details: [DashboardLogDetailLine], width: CGFloat) throws -> DashboardLogCellView {
+        let entry = try XCTUnwrap(DashboardLogEntry.parse(prefix + "Ready").first)
+        let layout = DashboardLogCellView.Layout(width: width, timeWidth: 86)
+        let height = DashboardLogRowView.headerHeight
+            + DashboardLogCellView.detailHeight(details, width: layout.panelWidth) + 2 * DashboardLogCellView.panelGap
+        let cell = DashboardLogCellView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        cell.configure(entry: entry, timestamp: "14:51:41.995", layout: layout, filter: DashboardLogFilter(),
+                       expandable: true, expanded: true, details: details, animate: false, toggle: {})
+        return cell
+    }
+
+    private func renderAt2x(_ view: NSView) throws -> NSBitmapImageRep {
+        let bounds = view.bounds
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2),
+            pixelsHigh: Int(bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = bounds.size
+        view.cacheDisplay(in: bounds, to: bitmap)
+        return bitmap
+    }
+
+    private func bitmapBytes(_ bitmap: NSBitmapImageRep) throws -> Data {
+        Data(bytes: try XCTUnwrap(bitmap.bitmapData), count: bitmap.bytesPerRow * bitmap.pixelsHigh)
     }
 
     private func postLogAppend() {
@@ -611,4 +729,9 @@ private final class LiveLogSource {
             return result
         }
     }
+}
+
+private final class DashboardLogTestActionTarget: NSObject {
+    private(set) var presses = 0
+    @objc func press() { presses += 1 }
 }

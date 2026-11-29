@@ -7,7 +7,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let levelPicker = NSPopUpButton()
     private let search = DashboardLogSearchField()
     private let count = NSTextField(labelWithString: "")
-    private let newLogsButton = NSButton(title: "", target: nil, action: nil)
+    private let newLogsButton = DashboardLogNewEntriesButton()
     private let statusIcon = NSImageView()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let statusStack = NSStackView()
@@ -189,11 +189,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         statusStack.addArrangedSubview(status)
         statusStack.isHidden = true
 
-        newLogsButton.bezelStyle = .push
-        newLogsButton.controlSize = .small
-        newLogsButton.font = .systemFont(ofSize: 11)
-        newLogsButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
-        newLogsButton.imagePosition = .imageLeading
         newLogsButton.target = self
         newLogsButton.action = #selector(jumpToNewLogs)
         newLogsButton.isHidden = true
@@ -223,7 +218,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             scroll.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -1),
             newLogsButton.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
-            newLogsButton.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -8),
+            newLogsButton.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -10),
             statusStack.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             statusStack.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             statusStack.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -48),
@@ -320,15 +315,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private var isSelectingDetailText: Bool {
-        guard let responder = viewer.window?.firstResponder else { return false }
-        if let field = responder as? DashboardLogDetailTextField {
-            return field.isSelectable && field.isDescendant(of: table)
-        }
-        if let editor = responder as? NSTextView, editor.isFieldEditor,
-           let field = editor.delegate as? DashboardLogDetailTextField {
-            return field.isDescendant(of: table)
-        }
-        return false
+        guard let text = viewer.window?.firstResponder as? DashboardLogDetailTextView else { return false }
+        return text.isDescendant(of: table)
     }
 
     private func stage(snapshot: SwitchLog.ReadResult, parsed: [DashboardLogEntry]) {
@@ -457,9 +445,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         if show {
             newLogsButton.isHidden = false
             let number = count.formatted()
-            let title = tr(.keyDashboardLogsPageNewLogs, arguments: [number])
-            newLogsButton.title = title
-            newLogsButton.setAccessibilityLabel(title)
+            newLogsButton.updateCount(count)
             if !announcedNewLogs {
                 announcedNewLogs = true
                 NSAccessibility.post(element: newLogsButton, notification: .announcementRequested, userInfo: [
@@ -907,8 +893,8 @@ final class DashboardLogTableView: NSTableView {
 
         let locationInCell = cell.convert(event.locationInWindow, from: nil)
         if point.y - rect(ofRow: row).minY >= DashboardLogRowView.headerHeight {
-            if let field = cell.hitTest(cell.superview?.convert(event.locationInWindow, from: nil) ?? point) as? NSTextField,
-               field.isSelectable {
+            if let field = cell.hitTest(cell.superview?.convert(event.locationInWindow, from: nil) ?? point) as? DashboardLogDetailTextView {
+                window?.makeFirstResponder(field)
                 field.mouseDown(with: event)
             } else {
                 window?.makeFirstResponder(self)
@@ -927,7 +913,7 @@ final class DashboardLogTableView: NSTableView {
     }
 
     override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
-        if let field = responder as? NSTextField, field.isSelectable, !field.isEditable, field.isDescendant(of: self) {
+        if let field = responder as? DashboardLogDetailTextView, field.isSelectable, !field.isEditable, field.isDescendant(of: self) {
             return true
         }
         return super.validateProposedFirstResponder(responder, for: event)
@@ -955,6 +941,145 @@ final class DashboardLogTableView: NSTableView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         menuForRow?(row(at: convert(event.locationInWindow, from: nil)))
+    }
+}
+
+final class DashboardLogNewEntriesButton: NSControl {
+    private static let titleFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    private static let icon = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+    private static let height: CGFloat = 24
+    private static let padding: CGFloat = 12
+    private static let spacing: CGFloat = 5
+
+    private(set) var title = ""
+    private var hover = false
+    private var pressed = false
+    private var trackingArea: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.22
+        layer?.shadowRadius = 6
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        focusRingType = .exterior
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func updateCount(_ count: Int) {
+        let number = count.formatted()
+        let newTitle = tr(.keyDashboardLogsPageNewLogs, arguments: [count > 99 ? 99.formatted() + "+" : number])
+        setAccessibilityLabel(tr(.keyDashboardLogsPageNewLogs, arguments: [number]))
+        if title != newTitle {
+            title = newTitle
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let textWidth = (title as NSString).size(withAttributes: [.font: Self.titleFont]).width
+        return NSSize(width: ceil(textWidth + (Self.icon?.size.width ?? 0) + Self.spacing + 2 * Self.padding),
+                      height: Self.height)
+    }
+
+    private var shape: NSBezierPath {
+        NSBezierPath(roundedRect: bounds, xRadius: Self.height / 2, yRadius: Self.height / 2)
+    }
+
+    override func layout() {
+        super.layout()
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Self.height / 2, cornerHeight: Self.height / 2,
+                                   transform: nil)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let amount: CGFloat = pressed ? 0.20 : (hover ? 0.10 : 0)
+        let accent = NSColor.controlAccentColor.withAlphaComponent(1)
+        (accent.blended(withFraction: amount, of: .black) ?? accent).setFill()
+        shape.fill()
+
+        let foreground = NSColor.alternateSelectedControlTextColor
+        var x = Self.padding
+        if let icon = Self.icon {
+            let rect = NSRect(x: x, y: bounds.midY - icon.size.height / 2, width: icon.size.width, height: icon.size.height)
+            NSGraphicsContext.saveGraphicsState()
+            rect.clip()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            let tinted = NSImage(size: rect.size, flipped: false) { bounds in
+                icon.draw(in: bounds)
+                foreground.setFill()
+                bounds.fill(using: .sourceIn)
+                return true
+            }
+            tinted.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            x = rect.maxX + Self.spacing
+        }
+        let attributes: [NSAttributedString.Key: Any] = [.font: Self.titleFont, .foregroundColor: foreground]
+        let text = title as NSString
+        let textHeight = text.size(withAttributes: attributes).height
+        text.draw(at: NSPoint(x: x, y: (bounds.height - textHeight) / 2), withAttributes: attributes)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hover = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hover = false
+        needsDisplay = true
+    }
+
+    override var acceptsFirstResponder: Bool { isEnabled }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { shape.fill() }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, let window else { return }
+        window.makeFirstResponder(self)
+        pressed = true
+        needsDisplay = true
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let inside = bounds.contains(convert(next.locationInWindow, from: nil))
+            if next.type == .leftMouseUp {
+                pressed = false
+                needsDisplay = true
+                if inside { _ = accessibilityPerformPress() }
+                return
+            }
+            pressed = inside
+            needsDisplay = true
+        }
+        pressed = false
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.charactersIgnoringModifiers {
+        case " ", "\r", "\u{3}": _ = accessibilityPerformPress()
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, let action else { return false }
+        return sendAction(action, to: target)
     }
 }
 
