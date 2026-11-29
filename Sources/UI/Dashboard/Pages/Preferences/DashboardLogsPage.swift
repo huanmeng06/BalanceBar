@@ -49,7 +49,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private var pendingUpdate: (result: SwitchLog.ReadResult, entries: [DashboardLogEntry])?
     private var latestEntries: [DashboardLogEntry]?
     private var nextLogID = 0
-    private var unseenEntries: [DashboardLogEntry] = []
+    private var unseenIDs: Set<Int> = []
     private(set) var followsTail = true
     private var isUserScrolling = false
     private var updatingRows = false
@@ -375,13 +375,15 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let previous = latestEntries ?? []
         let next = DashboardLogEntry.align(parsed, after: previous, nextID: &nextLogID)
         if case .data = snapshot {
+            let nextIDs = Set(next.map(\.id))
+            unseenIDs.formIntersection(nextIDs)
             if latestEntries != nil, !followsTail {
-                let previousIDs = Set(previous.map(\.id))
-                unseenEntries.append(contentsOf: next.filter { !previousIDs.contains($0.id) })
+                unseenIDs.formUnion(nextIDs.subtracting(previous.map(\.id)))
             }
             latestEntries = next
         } else if case .empty = snapshot {
             latestEntries = []
+            unseenIDs.removeAll()
         }
         pendingUpdate = (snapshot, next)
         applyPendingUpdate()
@@ -494,7 +496,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func clearNewLogsIfFollowing() {
         if followsTail {
-            unseenEntries.removeAll()
+            unseenIDs.removeAll()
             announcedNewLogs = false
         }
         updateNewLogsButton()
@@ -511,7 +513,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func updateNewLogsButton() {
-        let count = unseenEntries.lazy.filter(filter.matches).count
+        let count = (latestEntries ?? []).lazy.filter { unseenIDs.contains($0.id) && filter.matches($0) }.count
         let show = count > 0
         if show {
             newLogsButton.isHidden = false

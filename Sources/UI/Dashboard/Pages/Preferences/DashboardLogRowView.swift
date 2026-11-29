@@ -241,7 +241,13 @@ struct DashboardLogDetailLine {
     static let lineHeight: CGFloat = 15
 }
 
+private extension NSAttributedString.Key {
+    static let logCopiedText = Self("BalanceBar.logCopiedText")
+}
+
 struct DashboardLogDetailLayout {
+    private static let fieldLineBreak = try! NSRegularExpression(pattern: #"\r\n|\r|\n"#)
+
     let keyWidth: CGFloat
     let body: NSAttributedString
     let bodyAccessibilityLabel: String
@@ -278,19 +284,31 @@ struct DashboardLogDetailLayout {
                 spoken.append("\(line.key): \(line.value)")
                 let keyWidth = (line.key as NSString).size(withAttributes: [.font: line.font]).width
                 let wrapsKey = keyWidth > self.keyWidth || valueX >= contentWidth
-                body.append(NSAttributedString(string: line.key + "\t" + (wrapsKey ? "\u{2028}" : ""), attributes: [
+                let key = NSMutableAttributedString(string: line.key + "\t" + (wrapsKey ? "\u{2028}" : ""), attributes: [
                     .font: line.font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style
-                ]))
+                ])
+                if wrapsKey {
+                    key.addAttribute(.logCopiedText, value: "", range: NSRange(location: key.length - 1, length: 1))
+                }
+                body.append(key)
             default:
                 continue
             }
-            let value = line.kind == .field
-                ? line.value.replacingOccurrences(of: "\r\n", with: "\u{2028}")
-                    .replacingOccurrences(of: "\n", with: "\u{2028}")
-                    .replacingOccurrences(of: "\r", with: "\u{2028}")
-                : line.value
-            body.append(DashboardLogCellView.highlighted(value + (index < bodyLines.count - 1 ? "\n" : ""),
-                font: line.font, color: .labelColor, filter: filter, paragraph: style))
+            let value = NSMutableAttributedString(attributedString: DashboardLogCellView.highlighted(
+                line.value, font: line.font, color: .labelColor, filter: filter, paragraph: style))
+            if line.kind == .field {
+                let range = NSRange(location: 0, length: value.length)
+                let original = line.value as NSString
+                for match in Self.fieldLineBreak.matches(in: line.value, range: range).reversed() {
+                    value.replaceCharacters(in: match.range, with: "\u{2028}")
+                    value.addAttribute(.logCopiedText, value: original.substring(with: match.range),
+                                       range: NSRange(location: match.range.location, length: 1))
+                }
+            }
+            body.append(value)
+            if index < bodyLines.count - 1 {
+                body.append(NSAttributedString(string: "\n", attributes: [.font: line.font, .paragraphStyle: style]))
+            }
         }
         self.body = body
         bodyAccessibilityLabel = spoken.joined(separator: "\n")
@@ -382,11 +400,20 @@ final class DashboardLogDetailTextView: NSTextView {
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
 
     override func writeSelection(to pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string else { return false }
-        let selected = selectedRanges.map { (string as NSString).substring(with: $0.rangeValue) }
-        // Drop the layout break after an overlong key while keeping its tab delimiter.
-        let text = selected.joined(separator: "\n").replacingOccurrences(of: "\t\u{2028}", with: "\t")
-        return pasteboard.setString(text.replacingOccurrences(of: "\u{2028}", with: "\n"), forType: type)
+        guard type == .string, let storage = textStorage else { return false }
+        let source = storage.string as NSString
+        let selected = selectedRanges.map { selection in
+            var text = ""
+            storage.enumerateAttribute(.logCopiedText, in: selection.rangeValue) { replacement, range, _ in
+                if let replacement = replacement as? String {
+                    text += String(repeating: replacement, count: range.length)
+                } else {
+                    text += source.substring(with: range)
+                }
+            }
+            return text
+        }
+        return pasteboard.setString(selected.joined(separator: "\n"), forType: type)
     }
 }
 

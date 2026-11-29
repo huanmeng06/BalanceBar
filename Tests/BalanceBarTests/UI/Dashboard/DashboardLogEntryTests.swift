@@ -197,6 +197,28 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
+    func testDetailCopyPreservesValueLineBreaksAndRemovesLayoutBreaks() throws {
+        let longKey = String(repeating: "w", count: 32)
+        let details: [DashboardLogDetailLine] = [
+            .init(kind: .field, key: "reason", value: "\nsecond line\r\nthird line\rfourth\u{2028}fifth"),
+            .init(kind: .field, key: longKey, value: "ordinary value")
+        ]
+        let document = DashboardLogDetailDocument(details: details, filter: .init(), width: 660)
+        let body = try XCTUnwrap(document.subviews.first as? DashboardLogDetailTextView)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.declareTypes([.string], owner: nil)
+        body.setSelectedRange(NSRange(location: 0, length: (body.string as NSString).length))
+        XCTAssertTrue(body.writeSelection(to: pasteboard, type: .string))
+        XCTAssertEqual(pasteboard.string(forType: .string), details.map { "\($0.key)\t\($0.value)" }.joined(separator: "\n"))
+
+        let breakOnly = (body.string as NSString).range(of: "\u{2028}")
+        body.setSelectedRange(breakOnly)
+        XCTAssertTrue(body.writeSelection(to: pasteboard, type: .string))
+        XCTAssertEqual(pasteboard.string(forType: .string), "\n")
+    }
+
+    @MainActor
     func testDetailsCombineMetadataAndOmitItWithoutSession() throws {
         let previous = AppLanguage.selected
         AppLanguage.selected = .english
@@ -330,6 +352,41 @@ final class DashboardLogEntryTests: XCTestCase {
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         waitUntil { button.isHidden }
         XCTAssertEqual(scroll.contentView.bounds.maxY, table.bounds.maxY, accuracy: 2)
+    }
+
+    @MainActor
+    func testUnreadCountStaysWithinSuccessivePreviewWindows() throws {
+        let previous = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = previous }
+
+        func record(_ index: Int) -> String {
+            prefix + "Log \(index); result=\(index.isMultiple(of: 2) ? "match" : "other")"
+        }
+        let source = LiveLogSource((0..<40).map(record))
+        var time: TimeInterval = 0
+        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
+        let viewer = page.makeViewer()
+        viewer.frame.size = NSSize(width: 620, height: 362)
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        let search = try XCTUnwrap(descendant(NSSearchField.self, in: viewer))
+        let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
+        waitUntil { table.numberOfRows == 40 }
+        table.selectRowIndexes(IndexSet(integer: 38), byExtendingSelection: false)
+        search.stringValue = "result=match"
+        search.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: search))
+        waitUntil { table.numberOfRows == 20 }
+
+        for step in 1...5 {
+            let start = step * 20
+            source.set((start..<(start + 40)).map(record))
+            time += 1
+            postLogAppend()
+            waitUntil { table.view(atColumn: 0, row: 19, makeIfNecessary: true)?
+                .subviews.first?.accessibilityLabel()?.contains("Log \(start + 38)") == true }
+            XCTAssertEqual(button.title, step == 1 ? "10 new log entries" : "20 new log entries")
+        }
     }
 
     @MainActor
