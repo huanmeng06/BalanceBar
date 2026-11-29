@@ -307,7 +307,7 @@ struct DashboardLogDetailLayout {
             }
             body.append(value)
             if index < bodyLines.count - 1 {
-                body.append(NSAttributedString(string: "\n", attributes: [.font: line.font, .paragraphStyle: style]))
+                body.append(NSAttributedString(string: "\n", attributes: [.font: line.font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]))
             }
         }
         self.body = body
