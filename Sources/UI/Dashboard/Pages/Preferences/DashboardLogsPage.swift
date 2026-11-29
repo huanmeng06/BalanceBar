@@ -192,6 +192,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         newLogsButton.target = self
         newLogsButton.action = #selector(jumpToNewLogs)
         newLogsButton.isHidden = true
+        newLogsButton.acceptsPointer = false
         newLogsButton.alphaValue = 0
 
         viewer.addSubview(box)
@@ -433,7 +434,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     @objc private func jumpToNewLogs() {
-        viewer.window?.makeFirstResponder(table)
+        if isSelectingDetailText || viewer.window?.firstResponder === newLogsButton {
+            viewer.window?.makeFirstResponder(table)
+        }
         applyPendingUpdate()
         scrollToBottom()
         clearNewLogsAtBottom()
@@ -456,6 +459,12 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
         guard show != showingNewLogs else { return }
         showingNewLogs = show
+        newLogsButton.acceptsPointer = show
+        if let point = viewer.window?.mouseLocationOutsideOfEventStream {
+            table.enumerateAvailableRowViews { row, _ in
+                (row as? DashboardLogRowView)?.updateHover(at: point)
+            }
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.15
             newLogsButton.animator().alphaValue = show ? 1 : 0
@@ -951,25 +960,89 @@ final class DashboardLogNewEntriesButton: NSControl {
     private static let height: CGFloat = 24
     private static let padding: CGFloat = 12
     private static let spacing: CGFloat = 5
+    private static let pressDuration: TimeInterval = 0.08
+
+    private enum Appearance {
+        case resting, hovering, pressed
+
+        var darkening: CGFloat {
+            switch self {
+            case .resting: return 0
+            case .hovering: return 0.08
+            case .pressed: return 0.18
+            }
+        }
+
+        var shadow: (opacity: Float, radius: CGFloat, offset: CGSize) {
+            switch self {
+            case .resting: return (0.22, 6, CGSize(width: 0, height: -2))
+            case .hovering: return (0.26, 8, CGSize(width: 0, height: -3))
+            case .pressed: return (0.14, 3, CGSize(width: 0, height: -1))
+            }
+        }
+    }
 
     private(set) var title = ""
+    let pillLayer = CALayer()
+    private let fillLayer = CAShapeLayer()
+    private let contentLayer = CALayer()
+    private let reduceMotion: () -> Bool
+    private let setCursor: (NSCursor) -> Void
     private var hover = false
     private var pressed = false
     private var trackingArea: NSTrackingArea?
+    private var keyRelease: DispatchWorkItem?
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    var acceptsPointer = true {
+        didSet {
+            guard oldValue != acceptsPointer else { return }
+            window?.invalidateCursorRects(for: self)
+            if acceptsPointer {
+                hover = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
+                updatePill()
+            } else if pressed {
+                keyRelease?.cancel()
+                keyRelease = nil
+                hover = false
+                endPress(activate: false)
+            }
+        }
+    }
+
+    override convenience init(frame frameRect: NSRect) {
+        self.init(frame: frameRect, reduceMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion })
+    }
+
+    init(frame: NSRect = .zero, reduceMotion: @escaping () -> Bool,
+         setCursor: @escaping (NSCursor) -> Void = { $0.set() }) {
+        self.reduceMotion = reduceMotion
+        self.setCursor = setCursor
+        super.init(frame: frame)
         wantsLayer = true
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.22
-        layer?.shadowRadius = 6
-        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        clipsToBounds = false
+        layer?.masksToBounds = false
+        pillLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        pillLayer.shadowColor = NSColor.black.cgColor
+        pillLayer.addSublayer(fillLayer)
+        pillLayer.addSublayer(contentLayer)
+        layer?.addSublayer(pillLayer)
         focusRingType = .exterior
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
+        updatePill()
+        NotificationCenter.default.addObserver(self, selector: #selector(updateColors),
+            name: NSColor.systemColorsDidChangeNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(reduceMotionDidChange),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        keyRelease?.cancel()
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
 
     func updateCount(_ count: Int) {
         let number = count.formatted()
@@ -978,7 +1051,7 @@ final class DashboardLogNewEntriesButton: NSControl {
         if title != newTitle {
             title = newTitle
             invalidateIntrinsicContentSize()
-            needsDisplay = true
+            updateContent()
         }
     }
 
@@ -988,97 +1061,229 @@ final class DashboardLogNewEntriesButton: NSControl {
                       height: Self.height)
     }
 
-    private var shape: NSBezierPath {
-        NSBezierPath(roundedRect: bounds, xRadius: Self.height / 2, yRadius: Self.height / 2)
+    private var shape: CGPath {
+        CGPath(roundedRect: bounds, cornerWidth: Self.height / 2, cornerHeight: Self.height / 2, transform: nil)
     }
 
     override func layout() {
         super.layout()
-        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Self.height / 2, cornerHeight: Self.height / 2,
-                                   transform: nil)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pillLayer.bounds = bounds
+        pillLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        pillLayer.shadowPath = shape
+        fillLayer.frame = bounds
+        fillLayer.path = shape
+        contentLayer.frame = bounds
+        CATransaction.commit()
+        updateContent()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let amount: CGFloat = pressed ? 0.20 : (hover ? 0.10 : 0)
-        let accent = NSColor.controlAccentColor.withAlphaComponent(1)
-        (accent.blended(withFraction: amount, of: .black) ?? accent).setFill()
-        shape.fill()
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateContent()
+    }
 
-        let foreground = NSColor.alternateSelectedControlTextColor
-        var x = Self.padding
-        if let icon = Self.icon {
-            let rect = NSRect(x: x, y: bounds.midY - icon.size.height / 2, width: icon.size.width, height: icon.size.height)
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateContent()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    @objc private func updateColors() {
+        updatePill()
+        updateContent()
+    }
+
+    @objc private func reduceMotionDidChange() {
+        if reduceMotion() { updatePill() }
+    }
+
+    private func updateContent() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let scale = window?.backingScaleFactor ?? 2
+        guard let bitmap = CGContext(data: nil, width: Int(ceil(bounds.width * scale)),
+                                     height: Int(ceil(bounds.height * scale)), bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        bitmap.scaleBy(x: scale, y: scale)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
             NSGraphicsContext.saveGraphicsState()
-            rect.clip()
-            NSGraphicsContext.current?.compositingOperation = .sourceOver
-            let tinted = NSImage(size: rect.size, flipped: false) { bounds in
-                icon.draw(in: bounds)
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+            let foreground = NSColor.alternateSelectedControlTextColor
+            var x = Self.padding
+            if let icon = Self.icon {
+                let rect = NSRect(x: x, y: bounds.midY - icon.size.height / 2,
+                                  width: icon.size.width, height: icon.size.height)
+                icon.draw(in: rect)
                 foreground.setFill()
-                bounds.fill(using: .sourceIn)
-                return true
+                rect.fill(using: .sourceIn)
+                x = rect.maxX + Self.spacing
             }
-            tinted.draw(in: rect)
+            let attributes: [NSAttributedString.Key: Any] = [.font: Self.titleFont, .foregroundColor: foreground]
+            let text = title as NSString
+            let textHeight = text.size(withAttributes: attributes).height
+            text.draw(at: NSPoint(x: x, y: (bounds.height - textHeight) / 2), withAttributes: attributes)
             NSGraphicsContext.restoreGraphicsState()
-            x = rect.maxX + Self.spacing
         }
-        let attributes: [NSAttributedString.Key: Any] = [.font: Self.titleFont, .foregroundColor: foreground]
-        let text = title as NSString
-        let textHeight = text.size(withAttributes: attributes).height
-        text.draw(at: NSPoint(x: x, y: (bounds.height - textHeight) / 2), withAttributes: attributes)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pillLayer.contentsScale = scale
+        contentLayer.contentsScale = scale
+        contentLayer.contents = bitmap.makeImage()
+        CATransaction.commit()
+    }
+
+    private func updatePill(duration: TimeInterval = 0, spring: Bool = false) {
+        let appearance: Appearance = pressed ? .pressed : (hover ? .hovering : .resting)
+        let shouldReduceMotion = reduceMotion()
+        let duration = shouldReduceMotion ? 0 : duration
+        let scale: CGFloat = pressed && !shouldReduceMotion ? 0.95 : 1
+        let shadow = appearance.shadow
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        setLayerValue(scale, for: "transform.scale", on: pillLayer, duration: duration, spring: spring)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let accent = NSColor.controlAccentColor.withAlphaComponent(1)
+            let fill = accent.blended(withFraction: appearance.darkening, of: .black) ?? accent
+            setLayerValue(fill.cgColor, for: "fillColor", on: fillLayer, duration: duration)
+        }
+        setLayerValue(shadow.opacity, for: "shadowOpacity", on: pillLayer, duration: duration)
+        setLayerValue(shadow.radius, for: "shadowRadius", on: pillLayer, duration: duration)
+        setLayerValue(NSValue(size: shadow.offset), for: "shadowOffset", on: pillLayer, duration: duration)
+        CATransaction.commit()
+    }
+
+    private func setLayerValue(_ value: Any, for key: String, on layer: CALayer,
+                               duration: TimeInterval, spring: Bool = false) {
+        let from = layer.presentation()?.value(forKeyPath: key) ?? layer.value(forKeyPath: key)
+        layer.setValue(value, forKeyPath: key)
+        guard duration > 0, let from else {
+            layer.removeAnimation(forKey: key)
+            return
+        }
+        let animation: CABasicAnimation
+        if spring {
+            let bounce = CASpringAnimation(keyPath: key)
+            bounce.mass = 1
+            bounce.stiffness = 420
+            bounce.damping = 20
+            bounce.initialVelocity = 0
+            bounce.duration = 0.3
+            animation = bounce
+        } else {
+            animation = CABasicAnimation(keyPath: key)
+            animation.duration = duration
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        }
+        animation.fromValue = from
+        animation.toValue = value
+        layer.add(animation, forKey: key)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        acceptsPointer ? super.hitTest(point) : nil
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if acceptsPointer { addCursorRect(bounds, cursor: .pointingHand) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if acceptsPointer { setCursor(.pointingHand) }
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .cursorUpdate, .inVisibleRect, .activeInKeyWindow], owner: self)
         addTrackingArea(area)
         trackingArea = area
     }
 
+    func setHover(_ hovering: Bool) {
+        guard hover != hovering else { return }
+        hover = hovering
+        if !pressed { updatePill(duration: 0.12) }
+    }
+
     override func mouseEntered(with event: NSEvent) {
-        hover = true
-        needsDisplay = true
+        if acceptsPointer { setHover(true) }
     }
 
-    override func mouseExited(with event: NSEvent) {
-        hover = false
-        needsDisplay = true
-    }
+    override func mouseExited(with event: NSEvent) { setHover(false) }
 
-    override var acceptsFirstResponder: Bool { isEnabled }
+    override var acceptsFirstResponder: Bool { isEnabled && acceptsPointer }
     override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { shape.fill() }
+    override func drawFocusRingMask() { NSBezierPath(cgPath: shape).fill() }
+
+    func beginPress() {
+        guard !pressed, isEnabled, acceptsPointer else { return }
+        pressed = true
+        updatePill(duration: Self.pressDuration)
+    }
+
+    func endPress(activate: Bool) {
+        guard pressed else { return }
+        pressed = false
+        updatePill(duration: activate ? 0.15 : 0.12, spring: activate)
+        if activate { _ = accessibilityPerformPress() }
+    }
 
     override func mouseDown(with event: NSEvent) {
-        guard isEnabled, let window else { return }
-        window.makeFirstResponder(self)
-        pressed = true
-        needsDisplay = true
+        guard isEnabled, acceptsPointer, let window else { return }
+        if keyRelease != nil {
+            keyRelease?.cancel()
+            keyRelease = nil
+            endPress(activate: false)
+        }
+        hover = true
+        beginPress()
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            let inside = bounds.contains(convert(next.locationInWindow, from: nil))
+            let inside = acceptsPointer && bounds.contains(convert(next.locationInWindow, from: nil))
+            hover = inside
             if next.type == .leftMouseUp {
-                pressed = false
-                needsDisplay = true
-                if inside { _ = accessibilityPerformPress() }
+                endPress(activate: inside)
                 return
             }
-            pressed = inside
-            needsDisplay = true
+            if inside {
+                beginPress()
+            } else {
+                endPress(activate: false)
+            }
         }
-        pressed = false
-        needsDisplay = true
+        endPress(activate: false)
     }
 
     override func keyDown(with event: NSEvent) {
         switch event.charactersIgnoringModifiers {
-        case " ", "\r", "\u{3}": _ = accessibilityPerformPress()
-        default: super.keyDown(with: event)
+        case " ", "\r", "\u{3}":
+            guard !event.isARepeat, keyRelease == nil, !pressed, isEnabled, acceptsPointer else { return }
+            beginPress()
+            if reduceMotion() {
+                endPress(activate: true)
+            } else {
+                let release = DispatchWorkItem { [weak self] in
+                    self?.keyRelease = nil
+                    self?.endPress(activate: true)
+                }
+                keyRelease = release
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.pressDuration, execute: release)
+            }
+        default:
+            super.keyDown(with: event)
         }
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard isEnabled, let action else { return false }
+        guard isEnabled, acceptsPointer, let action else { return false }
         return sendAction(action, to: target)
     }
 }

@@ -616,7 +616,7 @@ final class DashboardLogEntryTests: XCTestCase {
         let original = AppLanguage.selected
         AppLanguage.selected = .simplifiedChinese
         defer { AppLanguage.selected = original }
-        let button = DashboardLogNewEntriesButton()
+        let button = DashboardLogNewEntriesButton(reduceMotion: { true })
         let actions = DashboardLogTestActionTarget()
         button.target = actions
         button.action = #selector(DashboardLogTestActionTarget.press)
@@ -639,6 +639,7 @@ final class DashboardLogEntryTests: XCTestCase {
         host.wantsLayer = true
         host.addSubview(button)
         button.frame = NSRect(origin: NSPoint(x: 15, y: 15), size: size)
+        button.layoutSubtreeIfNeeded()
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             host.appearance = NSAppearance(named: appearance)
             host.layer?.backgroundColor = NSColor.black.cgColor
@@ -658,6 +659,134 @@ final class DashboardLogEntryTests: XCTestCase {
             }
             XCTAssertNotEqual(black.colorAt(x: 0, y: 0), white.colorAt(x: 0, y: 0))
         }
+    }
+
+    @MainActor
+    func testNewEntriesButtonOwnsCursorAndSuppressesCoveredRowHoverUntilFadeOut() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 160),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = try XCTUnwrap(window.contentView)
+        let row = DashboardLogRowView(frame: NSRect(x: 0, y: 30, width: 400, height: 90))
+        host.addSubview(row)
+        let text = DashboardLogDetailTextView(frame: NSRect(x: 50, y: 25, width: 300, height: 40),
+                                              text: NSAttributedString(string: "Selectable log text"), singleLine: true)
+        row.addSubview(text)
+        var cursors: [NSCursor] = []
+        let button = DashboardLogNewEntriesButton(frame: NSRect(x: 130, y: 93, width: 140, height: 24),
+                                                  reduceMotion: { true }, setCursor: { cursors.append($0) })
+        host.addSubview(button)
+        let point = row.convert(NSPoint(x: 200, y: 12), to: nil)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        XCTAssertIdentical(dashboardLogHitView(in: window, at: point), button)
+        text.cursorUpdate(with: event)
+        text.mouseMoved(with: event)
+        XCTAssertEqual(cursors, [.pointingHand, .pointingHand])
+        row.updateHover(at: point)
+        XCTAssertFalse(row.hovered)
+
+        button.acceptsPointer = false
+        XCTAssertFalse(button.isHidden)
+        XCTAssertNil(button.hitTest(point))
+        XCTAssertNotIdentical(dashboardLogHitView(in: window, at: point), button)
+        row.updateHover(at: point)
+        XCTAssertTrue(row.hovered)
+    }
+
+    @MainActor
+    func testNewEntriesButtonPressReleaseAndReducedMotion() throws {
+        var reduced = false
+        let button = DashboardLogNewEntriesButton(frame: NSRect(x: 40, y: 30, width: 140, height: 24),
+                                                  reduceMotion: { reduced })
+        button.layoutSubtreeIfNeeded()
+        let pill = button.pillLayer
+        let actions = DashboardLogTestActionTarget()
+        button.target = actions
+        button.action = #selector(DashboardLogTestActionTarget.press)
+        XCTAssertEqual(pill.anchorPoint, CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(pill.position, NSPoint(x: 70, y: 12))
+        button.frame.size.width = 180
+        button.needsLayout = true
+        button.layoutSubtreeIfNeeded()
+        XCTAssertEqual(pill.position, NSPoint(x: 90, y: 12))
+        XCTAssertEqual(pill.anchorPoint, CGPoint(x: 0.5, y: 0.5))
+
+        button.setHover(true)
+        XCTAssertEqual(pill.shadowRadius, 8)
+        button.beginPress()
+        XCTAssertEqual(try XCTUnwrap(pill.value(forKeyPath: "transform.scale") as? Double), 0.95, accuracy: 0.001)
+        XCTAssertEqual(pill.shadowRadius, 3)
+        XCTAssertEqual(pill.animation(forKey: "transform.scale")?.duration, 0.08)
+        button.endPress(activate: true)
+        XCTAssertEqual(actions.presses, 1)
+        XCTAssertEqual(pill.value(forKeyPath: "transform.scale") as? Double, 1)
+        XCTAssertEqual(pill.shadowRadius, 8)
+        let spring = try XCTUnwrap(pill.animation(forKey: "transform.scale") as? CASpringAnimation)
+        XCTAssertEqual(spring.stiffness, 420)
+        XCTAssertEqual(spring.damping, 20)
+        XCTAssertEqual(spring.duration, 0.3)
+        button.endPress(activate: true)
+        button.beginPress()
+        button.setHover(false)
+        button.endPress(activate: false)
+        XCTAssertEqual(actions.presses, 1)
+        XCTAssertEqual(pill.shadowRadius, 6)
+        XCTAssertEqual(pill.animation(forKey: "transform.scale")?.duration, 0.12)
+
+        reduced = true
+        button.beginPress()
+        XCTAssertEqual(pill.value(forKeyPath: "transform.scale") as? Double, 1)
+        XCTAssertEqual(pill.shadowRadius, 3)
+        XCTAssertTrue(pill.animationKeys()?.isEmpty ?? true)
+        button.endPress(activate: false)
+        XCTAssertEqual(actions.presses, 1)
+    }
+
+    @MainActor
+    func testNewEntriesButtonMouseTrackingPreservesListFocusAndKeyboardReleasesAfterPress() throws {
+        let window = DashboardLogButtonTestWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 160),
+                                                   styleMask: [.titled], backing: .buffered, defer: false)
+        let page = DashboardLogsPage(visibility: { _ in true }) {
+            .data(self.prefix + "Focusable row; detail=example", truncated: false, warnings: [])
+        }
+        let host = page.makeViewer()
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: host))
+        waitUntil { table.numberOfRows == 1 }
+        let button = DashboardLogNewEntriesButton(frame: NSRect(x: 130, y: 93, width: 140, height: 24),
+                                                  reduceMotion: { false })
+        host.addSubview(button)
+        let actions = DashboardLogTestActionTarget()
+        button.target = actions
+        button.action = #selector(DashboardLogTestActionTarget.press)
+        XCTAssertTrue(window.makeFirstResponder(table))
+        XCTAssertIdentical(window.firstResponder, table)
+        func mouse(_ type: NSEvent.EventType, x: CGFloat) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 105), modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let down = try mouse(.leftMouseDown, x: 200)
+        window.trackingEvents = try [mouse(.leftMouseDragged, x: 280), mouse(.leftMouseUp, x: 280)]
+        button.mouseDown(with: down)
+        XCTAssertEqual(actions.presses, 0)
+        XCTAssertIdentical(window.firstResponder, table)
+        window.trackingEvents = try [mouse(.leftMouseDragged, x: 280), mouse(.leftMouseDragged, x: 200),
+                                     mouse(.leftMouseUp, x: 200)]
+        button.mouseDown(with: down)
+        XCTAssertEqual(actions.presses, 1)
+        XCTAssertIdentical(window.firstResponder, table)
+
+        XCTAssertTrue(window.makeFirstResponder(button))
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        button.keyDown(with: key)
+        XCTAssertEqual(actions.presses, 1)
+        XCTAssertEqual(button.pillLayer.animation(forKey: "transform.scale")?.duration, 0.08)
+        waitUntil { actions.presses == 2 }
+        XCTAssertTrue(button.pillLayer.animation(forKey: "transform.scale") is CASpringAnimation
+            || button.pillLayer.value(forKeyPath: "transform.scale") as? Double == 1)
+        withExtendedLifetime(page) {}
     }
 
     private func makeExpandedCell(details: [DashboardLogDetailLine], width: CGFloat) throws -> DashboardLogCellView {
@@ -734,4 +863,12 @@ private final class LiveLogSource {
 private final class DashboardLogTestActionTarget: NSObject {
     private(set) var presses = 0
     @objc func press() { presses += 1 }
+}
+
+private final class DashboardLogButtonTestWindow: NSWindow {
+    var trackingEvents: [NSEvent] = []
+
+    override func nextEvent(matching mask: NSEvent.EventTypeMask) -> NSEvent? {
+        trackingEvents.isEmpty ? nil : trackingEvents.removeFirst()
+    }
 }

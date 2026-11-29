@@ -5,7 +5,8 @@ final class DashboardLogRowView: NSTableRowView {
     static let inset: CGFloat = 4
 
     var level: DashboardLogEntry.Level?
-    private var hovered = false
+    private(set) var hovered = false
+    private var hoverTrackingArea: NSTrackingArea?
 
     private var headerRect: NSRect {
         NSRect(x: Self.inset, y: 0, width: max(0, bounds.width - 2 * Self.inset), height: Self.headerHeight)
@@ -13,18 +14,25 @@ final class DashboardLogRowView: NSTableRowView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(
-            rect: headerRect, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self
-        ))
-        updateHover()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(rect: headerRect,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow], owner: self)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+        if let window { updateHover(at: window.mouseLocationOutsideOfEventStream) }
     }
 
-    override func mouseEntered(with event: NSEvent) { updateHover() }
-    override func mouseExited(with event: NSEvent) { updateHover() }
+    override func mouseEntered(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseExited(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseMoved(with event: NSEvent) { updateHover(at: event.locationInWindow) }
 
-    private func updateHover() {
-        hovered = window.map { headerRect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
+    func updateHover(at point: NSPoint) {
+        let hit = dashboardLogHitView(in: window, at: point)
+        // Transparent headers can be hit through to the table itself.
+        let overRow = hit === self || hit?.isDescendant(of: self) == true || hit is DashboardLogTableView
+        let hovering = headerRect.contains(convert(point, from: nil)) && overRow
+        guard hovering != hovered else { return }
+        hovered = hovering
         needsDisplay = true
     }
 
@@ -528,6 +536,21 @@ final class DashboardLogDetailTextView: NSTextView {
 
     required init?(coder: NSCoder) { nil }
 
+    override func cursorUpdate(with event: NSEvent) {
+        if !routeCursorUpdate(with: event) { super.cursorUpdate(with: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if !routeCursorUpdate(with: event) { super.mouseMoved(with: event) }
+    }
+
+    private func routeCursorUpdate(with event: NSEvent) -> Bool {
+        guard let hit = dashboardLogHitView(in: window, at: event.locationInWindow),
+              hit !== self, !hit.isDescendant(of: self) else { return false }
+        hit.cursorUpdate(with: event)
+        return true
+    }
+
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
 
     override func writeSelection(to pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
@@ -577,4 +600,9 @@ extension DashboardLogCellView {
     static func detailHeight(_ details: [DashboardLogDetailLine], width: CGFloat) -> CGFloat {
         DashboardLogDetailLayout(details: details, width: width).height
     }
+}
+
+func dashboardLogHitView(in window: NSWindow?, at point: NSPoint) -> NSView? {
+    guard let content = window?.contentView else { return nil }
+    return content.hitTest(content.superview?.convert(point, from: nil) ?? point)
 }
