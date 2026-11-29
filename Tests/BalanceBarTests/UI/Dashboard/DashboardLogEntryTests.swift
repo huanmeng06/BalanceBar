@@ -699,17 +699,20 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testDetailHeightFollowsContentAndWidthWhileListHeightStaysFixed() throws {
+    func testViewportHeightIsIndependentOfSelectionAndLongDetailsScroll() throws {
         let shortFields = (1...5).map { "field_\($0)=short" }
-        let longFields = (1...20).map { "field_\($0)=" + String(repeating: "long value ", count: 15) }
+        let longFields = (1...40).map { "field_\($0)=" + String(repeating: "long value ", count: 15) }
         let rows = [prefix + (["Five fields"] + shortFields).joined(separator: "; "),
-                    prefix + (["Twenty fields"] + longFields).joined(separator: "; ")]
+                    prefix + (["Forty fields"] + longFields).joined(separator: "; ")]
         let page = DashboardLogsPage(visibility: { _ in true }) {
             .data(rows.joined(separator: "\n"), truncated: false, warnings: [])
         }
         let viewer = page.makeViewer()
         let host = DashboardAdvancedPage.makePinnedLogViewer(viewer)
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 650, height: 1200))
+        let pageScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 650, height: 760))
+        pageScroll.automaticallyAdjustsContentInsets = false
+        pageScroll.documentView = container
         container.addSubview(host)
         NSLayoutConstraint.activate([
             host.topAnchor.constraint(equalTo: container.topAnchor),
@@ -731,7 +734,7 @@ final class DashboardLogEntryTests: XCTestCase {
             XCTAssertEqual(list.frame.height, 40, accuracy: 0.5, line: line)
         }
         layout()
-        assertHeights(40)
+        assertHeights(634)
 
         table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         layout()
@@ -742,34 +745,51 @@ final class DashboardLogEntryTests: XCTestCase {
         manager.ensureLayout(for: textContainer)
         XCTAssertLessThanOrEqual(manager.usedRect(for: textContainer).maxY, text.frame.height)
         XCTAssertEqual(text.string.split(separator: "\n").count, 6)
-        XCTAssertNil(short.enclosingScrollView)
-        XCTAssertEqual(short.superview?.frame.height, short.frame.height)
-        assertHeights(short.frame.height)
+        let details = try XCTUnwrap(short.enclosingScrollView as? DashboardLogDetailScrollView)
+        XCTAssertLessThan(short.frame.height, details.contentView.bounds.height)
+        assertHeights(634)
 
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         layout()
         let long = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
         let wideHeight = long.frame.height
         XCTAssertGreaterThan(wideHeight, 300)
-        assertHeights(wideHeight)
+        XCTAssertGreaterThan(wideHeight, details.contentView.bounds.height)
+        details.contentView.scroll(to: NSPoint(x: 0, y: 100))
+        XCTAssertEqual(details.contentView.bounds.minY, 100)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        XCTAssertEqual(details.contentView.bounds.minY, 0)
+        assertHeights(634)
 
         container.frame.size.width = 470
         layout()
-        XCTAssertIdentical(descendant(DashboardLogDetailDocument.self, in: viewer), long)
-        XCTAssertGreaterThan(long.frame.height, wideHeight)
-        let narrowHeight = long.frame.height
-        assertHeights(narrowHeight)
+        let resized = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
+        XCTAssertGreaterThan(resized.frame.height, wideHeight)
+        let narrowHeight = resized.frame.height
+        assertHeights(634)
         viewer.needsLayout = true
         layout()
-        XCTAssertEqual(long.frame.height, narrowHeight)
+        XCTAssertEqual(resized.frame.height, narrowHeight)
 
         table.selectAll(nil)
         layout()
         XCTAssertNil(descendant(DashboardLogDetailDocument.self, in: viewer))
-        assertHeights(40)
+        assertHeights(634)
         table.deselectAll(nil)
+        pageScroll.frame.size.height = 600
+        viewer.needsLayout = true
         layout()
-        assertHeights(40)
+        assertHeights(474)
+        layout()
+        assertHeights(474)
+    }
+
+    func testDetailPaneHeightUsesTheViewportAndMinimum() {
+        XCTAssertEqual(DashboardAdvancedPage.logDetailPaneHeight(visibleHeight: 480, listHeight: 260), 134)
+        XCTAssertEqual(DashboardAdvancedPage.logDetailPaneHeight(visibleHeight: 760, listHeight: 260), 414)
+        XCTAssertEqual(DashboardAdvancedPage.logDetailPaneHeight(visibleHeight: 760, listHeight: 80), 594)
+        XCTAssertEqual(DashboardAdvancedPage.logDetailPaneHeight(visibleHeight: 300, listHeight: 260), 120)
     }
 
     func testListHeightIncludesNoticesAndCapsVisibleRows() {
@@ -820,7 +840,7 @@ final class DashboardLogEntryTests: XCTestCase {
         waitUntil { table.numberOfRows == 2 }
         XCTAssertEqual(scroll.frame.height, 40)
         XCTAssertLessThanOrEqual(table.rect(ofRow: 1).maxY, scroll.contentView.bounds.maxY)
-        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 40, detailHeight: 40))
+        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 40, detailHeight: 240))
         XCTAssertTrue(clear.isHidden)
 
         source.set(lines + (0..<14).map(error), truncated: true)

@@ -6,6 +6,10 @@ final class DashboardAdvancedPage {
     static func logViewerHeight(listHeight: CGFloat, detailHeight: CGFloat?) -> CGFloat {
         12 + 36 + 1 + listHeight + (detailHeight.map { 1 + $0 } ?? 0) + 12
     }
+    static func logDetailPaneHeight(visibleHeight: CGFloat, listHeight: CGFloat) -> CGFloat {
+        max(120, visibleHeight - 24 - logViewerHeight(listHeight: listHeight, detailHeight: 0))
+    }
+
     static let logViewerHostIdentifier = NSUserInterfaceItemIdentifier(
         "dashboard.advanced.logViewer"
     )

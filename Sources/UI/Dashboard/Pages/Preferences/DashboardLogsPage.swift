@@ -9,7 +9,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let detailDivider = NSBox()
     private lazy var detailDividerHeight = detailDivider.heightAnchor.constraint(equalToConstant: 0)
     private lazy var statusCenter = statusStack.centerYAnchor.constraint(equalTo: scroll.centerYAnchor)
-    private let detailPane = DashboardLogDetailPane()
+    private let detailPane = NSView()
+    private let detailScroll = DashboardLogDetailScrollView()
+    private var measuredViewportHeight: CGFloat?
     private let detailPlaceholder = NSTextField(labelWithString: "")
     private var detailKey: DetailSelection?
     private var detailDocument: DashboardLogDetailDocument?
@@ -227,6 +229,14 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         detailPlaceholder.textColor = .secondaryLabelColor
         detailPlaceholder.font = .systemFont(ofSize: 12)
         detailPlaceholder.alignment = .center
+        detailScroll.hasVerticalScroller = true
+        detailScroll.autohidesScrollers = true
+        detailScroll.drawsBackground = false
+        detailScroll.borderType = .noBorder
+        detailScroll.verticalScrollElasticity = .none
+        detailScroll.automaticallyAdjustsContentInsets = false
+        detailPane.addSubview(detailScroll)
+        detailScroll.translatesAutoresizingMaskIntoConstraints = false
         detailPane.addSubview(detailPlaceholder)
         detailPlaceholder.translatesAutoresizingMaskIntoConstraints = false
         viewer.layoutDetails = { [weak self] in self?.layoutDetails() }
@@ -237,6 +247,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
         NSLayoutConstraint.activate([
             detailHeight,
+            detailScroll.topAnchor.constraint(equalTo: detailPane.topAnchor),
+            detailScroll.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor),
+            detailScroll.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor),
+            detailScroll.bottomAnchor.constraint(equalTo: detailPane.bottomAnchor),
             detailPlaceholder.centerYAnchor.constraint(equalTo: detailPane.centerYAnchor),
             detailPlaceholder.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor, constant: 12),
             detailPlaceholder.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor, constant: -12)
@@ -674,6 +688,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         detailDivider.isHidden = !hasEntries
         detailPane.isHidden = !hasEntries
         detailDividerHeight.constant = hasEntries ? 1 : 0
+        resizeDetailPane(listHeight: height)
         guard listHeight.constant != height else { return false }
         listHeight.constant = height
         viewer.listHeight = height
@@ -812,33 +827,43 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         if let focused = viewer.window?.firstResponder as? NSView, focused.isDescendant(of: detailPane) {
             viewer.window?.makeFirstResponder(table)
         }
-        detailDocument?.removeFromSuperview()
+        detailScroll.documentView = nil
         detailDocument = nil
         detailPlaceholder.isHidden = selected != nil
         if let selected {
             let document = DashboardLogDetailDocument(details: detailLines(for: selected), filter: filter,
-                                                      width: detailPane.bounds.width)
-            detailPane.addSubview(document)
+                                                      width: detailScroll.contentSize.width)
+            detailScroll.documentView = document
             detailDocument = document
-            setDetailHeight(document.frame.height)
+            detailScroll.contentView.scroll(to: .zero)
+            detailScroll.reflectScrolledClipView(detailScroll.contentView)
             viewer.needsLayout = true
         } else {
             detailPlaceholder.stringValue = selection.count > 1
                 ? tr(.keyDashboardLogsPageMultipleSelection, arguments: [selection.count.formatted()])
                 : tr(.keyDashboardLogsPageSelectEntry)
-            setDetailHeight(key == .hidden ? nil : DashboardLogViewer.placeholderHeight)
         }
     }
 
     private func layoutDetails() {
+        let viewport = viewer.enclosingScrollView
+        let visibleHeight = viewport.map { $0.contentView.bounds.height - $0.contentInsets.top - $0.contentInsets.bottom }
+            .flatMap { $0 > 0 ? $0 : nil }
+        if abs((visibleHeight ?? 0) - (measuredViewportHeight ?? 0)) > 0.5 {
+            measuredViewportHeight = visibleHeight
+            resizeDetailPane(listHeight: listHeight.constant)
+        }
         guard let document = detailDocument else { return }
-        let width = detailPane.bounds.width
+        let width = detailScroll.contentSize.width
         guard abs(document.frame.width - width) > 0.5 else { return }
         document.setFrameSize(NSSize(width: width, height: document.frame.height))
-        setDetailHeight(document.frame.height)
     }
 
-    private func setDetailHeight(_ height: CGFloat?) {
+    private func resizeDetailPane(listHeight: CGFloat) {
+        let height = visibleEntries.isEmpty ? nil : measuredViewportHeight.map {
+            DashboardAdvancedPage.logDetailPaneHeight(visibleHeight: $0, listHeight: listHeight)
+        } ?? 240
+
         guard viewer.detailHeight != height else { return }
         detailHeight.constant = height ?? 0
         viewer.detailHeight = height
@@ -930,7 +955,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 }
 
 private final class DashboardLogViewer: NSView {
-    static let placeholderHeight: CGFloat = 40
     var listHeight: CGFloat = 96 {
         didSet { invalidateIntrinsicContentSize() }
     }
@@ -938,6 +962,7 @@ private final class DashboardLogViewer: NSView {
         didSet { invalidateIntrinsicContentSize() }
     }
     var layoutDetails: (() -> Void)?
+    private var viewportObservation: NSObjectProtocol?
     var visibilityDidChange: (() -> Void)?
     #if DEBUG
     var windowDidChange: (() -> Void)?
@@ -958,8 +983,23 @@ private final class DashboardLogViewer: NSView {
             && !isHiddenOrHasHiddenAncestor
     }
 
+    deinit {
+        if let viewportObservation { NotificationCenter.default.removeObserver(viewportObservation) }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let viewportObservation { NotificationCenter.default.removeObserver(viewportObservation) }
+        viewportObservation = nil
+        if window != nil, let clip = enclosingScrollView?.contentView {
+            clip.postsFrameChangedNotifications = true
+            viewportObservation = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: clip, queue: nil
+            ) { [weak self] _ in
+                self?.needsLayout = true
+            }
+        }
+        needsLayout = true
         #if DEBUG
         windowDidChange?()
         #endif
@@ -977,8 +1017,14 @@ private final class DashboardLogViewer: NSView {
     }
 }
 
-private final class DashboardLogDetailPane: NSView {
-    override var isFlipped: Bool { true }
+final class DashboardLogDetailScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        if let documentView, documentView.frame.height > contentView.bounds.height {
+            super.scrollWheel(with: event)
+        } else {
+            nextResponder?.scrollWheel(with: event)
+        }
+    }
 }
 
 private final class DashboardLogScrollView: NSScrollView {
