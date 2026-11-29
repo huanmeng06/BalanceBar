@@ -44,8 +44,25 @@ final class DashboardLogRowView: NSTableRowView {
         fillHeader(color)
     }
 
-    override var interiorBackgroundStyle: NSView.BackgroundStyle {
-        isSelected && isEmphasized ? .emphasized : .normal
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+
+    override var isSelected: Bool {
+        didSet { syncCellEmphasis() }
+    }
+
+    override var isEmphasized: Bool {
+        didSet { syncCellEmphasis() }
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        (subview as? DashboardLogCellView)?.isRowEmphasized = isSelected && isEmphasized
+    }
+
+    private func syncCellEmphasis() {
+        for case let cell as DashboardLogCellView in subviews {
+            cell.isRowEmphasized = isSelected && isEmphasized
+        }
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
@@ -61,6 +78,9 @@ final class DashboardLogRowView: NSTableRowView {
 final class DashboardLogCellView: NSTableCellView {
     static let messageFont = NSFont.systemFont(ofSize: 11.5)
     static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    static let categoryWidth: CGFloat = 150
+    static let disclosureDuration: TimeInterval = 0.2
+    static let disclosureTiming = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
     private static let valueFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
 
     struct Layout {
@@ -68,7 +88,7 @@ final class DashboardLogCellView: NSTableCellView {
         var timeWidth: CGFloat
 
         var categoryX: CGFloat { DashboardLogRowView.inset + 6 + timeWidth + 6 + 56 + 6 }
-        var messageX: CGFloat { categoryX + 120 + 6 }
+        var messageX: CGFloat { categoryX + DashboardLogCellView.categoryWidth + 6 }
         var chevronX: CGFloat { max(messageX, width - DashboardLogRowView.inset - 6 - 14) }
         var messageWidth: CGFloat { max(0, chevronX - 6 - messageX) }
         var panelWidth: CGFloat { max(1, width - categoryX - 28) }
@@ -80,26 +100,38 @@ final class DashboardLogCellView: NSTableCellView {
     private let category = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
     private let dot = NSView()
-    private let chevron = NSImageView()
-    /// Fixed 14pt slot the chevron rotates inside; layout moves the slot, never the rotated image.
-    private let chevronSlot = DashboardLogFlippedView()
+    private let chevronSlot = DashboardLogChevronSlot()
+    private let chevron = CALayer()
+    private static let chevronSymbol = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
     private var panel: NSView?
     private var entry: DashboardLogEntry?
     private var filter = DashboardLogFilter()
-    private var chevronExpanded = false
-    private var style: NSView.BackgroundStyle = .normal
+    private var disclosureTrackingArea: NSTrackingArea?
+    private var disclosureHovered = false
+    private var chevronColor: CGColor?
+    private var chevronScale: CGFloat = 0
+
+    var isRowEmphasized = false {
+        didSet { if oldValue != isRowEmphasized { updateColors() } }
+    }
 
     override var isFlipped: Bool { true }
 
-    /// Kept local on purpose: NSTableCellView would forward the emphasized style to every
-    /// descendant control, which turns the detail panel's text white on its light fill.
-    /// Header colors are applied explicitly in `updateColors()`.
-    override var backgroundStyle: NSView.BackgroundStyle {
-        get { style }
-        set {
-            style = newValue
-            updateColors()
-        }
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        let row = superview as? DashboardLogRowView
+        isRowEmphasized = row?.isSelected == true && row?.isEmphasized == true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateChevronImage()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateChevronImage()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -123,11 +155,11 @@ final class DashboardLogCellView: NSTableCellView {
         message.font = Self.messageFont
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
-        chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
-        chevron.imageScaling = .scaleNone
-        chevron.frame = NSRect(x: 0, y: 0, width: 14, height: 14)
-        chevronSlot.addSubview(chevron)
+        chevronSlot.wantsLayer = true
+        chevron.bounds = NSRect(x: 0, y: 0, width: 14, height: 14)
+        chevron.position = NSPoint(x: 7, y: 7)
+        chevron.contentsGravity = .center
+        chevronSlot.layer?.addSublayer(chevron)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -144,28 +176,16 @@ final class DashboardLogCellView: NSTableCellView {
         let levelX = layout.categoryX - 62
         dot.frame = NSRect(x: levelX, y: 7, width: 6, height: 6)
         level.frame = NSRect(x: levelX + 10, y: 3, width: 46, height: 14)
-        category.frame = NSRect(x: layout.categoryX, y: 3, width: 120, height: 14)
+        category.frame = NSRect(x: layout.categoryX, y: 3, width: Self.categoryWidth, height: 14)
         message.frame = NSRect(x: layout.messageX, y: 3, width: layout.messageWidth, height: 14)
         chevronSlot.frame = NSRect(x: layout.chevronX, y: 3, width: 14, height: 14)
+        category.toolTip = entry.category.isEmpty ? nil : entry.category
         time.stringValue = timestamp
         level.stringValue = entry.level?.rawValue ?? ""
         dot.isHidden = entry.level == nil
         chevronSlot.isHidden = !expandable
-        if expanded != chevronExpanded {
-            chevronExpanded = expanded
-            // frameCenterRotation turns around the image's own center; in the flipped slot
-            // +90° is clockwise, so chevron.right points down when expanded.
-            let rotation: CGFloat = expanded ? 90 : 0
-            if animate {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.15
-                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    chevron.animator().frameCenterRotation = rotation
-                }
-            } else {
-                chevron.frameCenterRotation = rotation
-            }
-        }
+        setChevronExpanded(expanded, animate: animate)
+        updateDisclosureTrackingArea()
         updateColors()
 
         header.setAccessibilityLabel([
@@ -186,16 +206,109 @@ final class DashboardLogCellView: NSTableCellView {
         }
     }
 
+    private var disclosureRect: NSRect {
+        let left = chevronSlot.frame.minX - 7
+        return NSRect(x: left, y: 0, width: max(0, header.frame.width - left),
+                      height: DashboardLogRowView.headerHeight)
+    }
+
+    func containsDisclosure(at point: NSPoint) -> Bool {
+        !chevronSlot.isHidden && disclosureRect.contains(point)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        updateDisclosureTrackingArea()
+    }
+
+    private func updateDisclosureTrackingArea() {
+        if let area = disclosureTrackingArea {
+            removeTrackingArea(area)
+            disclosureTrackingArea = nil
+        }
+        if !chevronSlot.isHidden && !disclosureRect.isEmpty {
+            let area = NSTrackingArea(rect: disclosureRect, options: [.mouseEnteredAndExited, .activeInKeyWindow],
+                                      owner: self)
+            addTrackingArea(area)
+            disclosureTrackingArea = area
+        }
+        let hovered = window.map { containsDisclosure(at: convert($0.mouseLocationOutsideOfEventStream, from: nil)) }
+        setDisclosureHovered(hovered == true)
+    }
+
+    override func mouseEntered(with event: NSEvent) { setDisclosureHovered(true) }
+    override func mouseExited(with event: NSEvent) { setDisclosureHovered(false) }
+
+    private func setDisclosureHovered(_ hovered: Bool) {
+        guard disclosureHovered != hovered else { return }
+        disclosureHovered = hovered
+        updateChevronImage()
+    }
+
+    private func setChevronExpanded(_ expanded: Bool, animate: Bool) {
+        let keyPath = "transform.rotation.z"
+        let target = expanded ? -CGFloat.pi / 2 : 0
+        let current = chevron.value(forKeyPath: keyPath) as? CGFloat ?? 0
+        guard abs(current - target) > 0.0001 else { return }
+        let from = chevron.presentation()?.value(forKeyPath: keyPath) as? CGFloat ?? current
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        chevron.setValue(target, forKeyPath: keyPath)
+        if animate {
+            let animation = CABasicAnimation(keyPath: keyPath)
+            animation.fromValue = from
+            animation.toValue = target
+            animation.duration = Self.disclosureDuration
+            animation.timingFunction = Self.disclosureTiming
+            chevron.add(animation, forKey: "disclosure")
+        } else {
+            chevron.removeAnimation(forKey: "disclosure")
+        }
+        CATransaction.commit()
+    }
+
+    private func updateChevronImage() {
+        guard !chevronSlot.isHidden, let symbol = Self.chevronSymbol else { return }
+        let color: NSColor = isRowEmphasized ? .alternateSelectedControlTextColor
+            : (disclosureHovered ? .secondaryLabelColor : .tertiaryLabelColor)
+        let scale = window?.backingScaleFactor ?? 2
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let resolvedColor = color.cgColor
+            guard resolvedColor != chevronColor || scale != chevronScale else { return }
+            let size = chevron.bounds.size
+            guard let bitmap = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                                         bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            bitmap.scaleBy(x: scale, y: scale)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+            let origin = NSPoint(x: (size.width - symbol.size.width) / 2, y: (size.height - symbol.size.height) / 2)
+            symbol.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
+            NSGraphicsContext.restoreGraphicsState()
+            bitmap.setBlendMode(.sourceIn)
+            bitmap.setFillColor(resolvedColor)
+            bitmap.fill(NSRect(origin: .zero, size: size))
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            chevron.contentsScale = scale
+            chevron.contents = bitmap.makeImage()
+            CATransaction.commit()
+            chevronColor = resolvedColor
+            chevronScale = scale
+        }
+    }
+
     private func updateColors() {
         guard let entry else { return }
-        let emphasized = backgroundStyle == .emphasized
+        let emphasized = isRowEmphasized
         let selectedText = NSColor.alternateSelectedControlTextColor
         time.textColor = emphasized ? selectedText : .secondaryLabelColor
         level.textColor = emphasized ? selectedText : entry.level?.color
         effectiveAppearance.performAsCurrentDrawingAppearance {
             dot.layer?.backgroundColor = level.textColor?.cgColor
         }
-        chevron.contentTintColor = emphasized ? selectedText : .tertiaryLabelColor
+        updateChevronImage()
         category.attributedStringValue = Self.highlighted(entry.category, font: Self.valueFont,
             color: emphasized ? selectedText : .secondaryLabelColor, filter: filter, emphasized: emphasized)
         message.attributedStringValue = Self.highlighted(DashboardLogEntry.displayText(entry.message, folded: true),
@@ -204,12 +317,13 @@ final class DashboardLogCellView: NSTableCellView {
 
     fileprivate static func highlighted(
         _ text: String, font: NSFont, color: NSColor, filter: DashboardLogFilter,
-        emphasized: Bool = false, wrapping: NSLineBreakMode = .byTruncatingTail
+        emphasized: Bool = false, wrapping: NSLineBreakMode = .byTruncatingTail,
+        paragraph: NSParagraphStyle? = nil
     ) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = wrapping
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = wrapping
         let result = NSMutableAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: color, .paragraphStyle: paragraph
+            .font: font, .foregroundColor: color, .paragraphStyle: paragraph ?? style
         ])
         let highlight = emphasized ? NSColor.white.withAlphaComponent(0.28) : NSColor.systemYellow.withAlphaComponent(0.30)
         for range in filter.highlightRanges(in: text) {
@@ -219,8 +333,7 @@ final class DashboardLogCellView: NSTableCellView {
     }
 }
 
-private final class DashboardLogFlippedView: NSView {
-    override var isFlipped: Bool { true }
+private final class DashboardLogChevronSlot: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
@@ -278,23 +391,78 @@ struct DashboardLogDetailLine {
         }
     }
 
-    var valueOffset: CGFloat { key.isEmpty ? 0 : 70 }
+    static let lineHeight: CGFloat = 15
 
-    func height(contentWidth: CGFloat) -> CGFloat {
+    func paragraph(wrapping: NSLineBreakMode? = nil) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = wrapping ?? lineBreak
+        style.minimumLineHeight = Self.lineHeight
+        style.maximumLineHeight = Self.lineHeight
+        return style
+    }
+
+    func height(valueWidth: CGFloat) -> CGFloat {
         switch kind {
         case .separator: return 1
-        case .metadata: return 14
+        case .metadata: return Self.lineHeight
         case .message, .field:
-            let width = max(1, contentWidth - valueOffset)
-            let paragraph = NSMutableParagraphStyle()
-            paragraph.lineBreakMode = lineBreak
             let rect = (value as NSString).boundingRect(
-                with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                with: NSSize(width: max(1, valueWidth - 4), height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font, .paragraphStyle: paragraph]
+                attributes: [.font: font, .paragraphStyle: paragraph()]
             )
-            return max(14, ceil(rect.height) + 1)
+            return max(Self.lineHeight, ceil(rect.height / Self.lineHeight) * Self.lineHeight)
         }
+    }
+}
+
+struct DashboardLogDetailLayout {
+    struct Row {
+        let keyFrame: NSRect?
+        let valueFrame: NSRect
+    }
+
+    let keyWidth: CGFloat
+    let rows: [Row]
+    let height: CGFloat
+
+    init(details: [DashboardLogDetailLine], width: CGFloat) {
+        let contentWidth = max(1, width - 20)
+        let widestKey = details.lazy.filter { $0.kind == .field }.map {
+            ($0.key as NSString).size(withAttributes: [.font: $0.font]).width
+        }.max() ?? 0
+        keyWidth = min(180, max(40, ceil(widestKey)))
+        let fieldValueOffset = keyWidth + 12
+        var y: CGFloat = 8
+        var frames: [Row] = []
+        for (index, line) in details.enumerated() {
+            if index > 0 { y += details[index - 1].kind == line.kind ? 2 : 6 }
+            let offset = line.kind == .field ? fieldValueOffset : 0
+            let valueWidth = max(1, contentWidth - offset)
+            let lineHeight = line.height(valueWidth: valueWidth)
+            // NSTextField draws text with an inset. The key can use 4pt of the gap.
+            let keyFrame = line.kind == .field
+                ? NSRect(x: 10, y: y, width: keyWidth + 4, height: DashboardLogDetailLine.lineHeight)
+                : nil
+            frames.append(Row(keyFrame: keyFrame, valueFrame: NSRect(x: 10 + offset, y: y, width: valueWidth, height: lineHeight)))
+            y += lineHeight
+        }
+        rows = frames
+        height = y + 8
+    }
+}
+
+private final class DashboardLogDetailTextField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { DashboardLogDetailTextCell.self }
+        set {}
+    }
+}
+
+private final class DashboardLogDetailTextCell: NSTextFieldCell {
+    override var backgroundStyle: NSView.BackgroundStyle {
+        get { .normal }
+        set {}
     }
 }
 
@@ -302,48 +470,44 @@ private final class DashboardLogDetailPanel: NSView {
     override var isFlipped: Bool { true }
 
     init(details: [DashboardLogDetailLine], filter: DashboardLogFilter, width: CGFloat) {
-        super.init(frame: NSRect(x: 0, y: 0, width: width,
-                                 height: Self.height(details: details, width: width)))
-        var y: CGFloat = 7
-        for (index, line) in details.enumerated() {
-            if index > 0 { y += Self.spacing(after: details[index - 1], before: line) }
-            let contentWidth = max(1, width - 20)
-            let height = line.height(contentWidth: contentWidth)
+        let layout = DashboardLogDetailLayout(details: details, width: width)
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: layout.height))
+        for (line, frames) in zip(details, layout.rows) {
             if line.kind == .separator {
-                let separator = NSBox(frame: NSRect(x: 10, y: y, width: contentWidth, height: 1))
+                let separator = NSBox(frame: frames.valueFrame)
                 separator.boxType = .separator
                 addSubview(separator)
-            } else {
-                if !line.key.isEmpty {
-                    let key = NSTextField(labelWithString: line.key)
-                    key.font = .systemFont(ofSize: 11)
-                    key.textColor = .secondaryLabelColor
-                    key.lineBreakMode = .byTruncatingTail
-                    key.toolTip = line.key
-                    key.setAccessibilityElement(false)
-                    key.frame = NSRect(x: 10, y: y, width: 64, height: 14)
-                    addSubview(key)
-                }
-                let value = NSTextField(wrappingLabelWithString: "")
-                value.isSelectable = true
-                value.maximumNumberOfLines = line.kind == .metadata ? 1 : 0
-                value.lineBreakMode = line.lineBreak
-                if let cell = value.cell as? NSTextFieldCell {
-                    cell.usesSingleLineMode = line.kind == .metadata
-                    cell.wraps = line.kind != .metadata
-                    cell.isScrollable = false
-                }
-                value.attributedStringValue = DashboardLogCellView.highlighted(
-                    line.value, font: line.font, color: line.kind == .metadata ? .secondaryLabelColor : .labelColor,
-                    filter: line.kind == .metadata ? DashboardLogFilter() : filter, wrapping: line.lineBreak
-                )
-                if !line.key.isEmpty { value.setAccessibilityLabel("\(line.key): \(line.value)") }
-                value.toolTip = line.tooltip
-                value.frame = NSRect(x: 10 + line.valueOffset, y: y,
-                                     width: max(1, contentWidth - line.valueOffset), height: height)
-                addSubview(value)
+                continue
             }
-            y += height
+            if let keyFrame = frames.keyFrame {
+                let key = DashboardLogDetailTextField(labelWithString: "")
+                key.lineBreakMode = .byTruncatingTail
+                key.maximumNumberOfLines = 1
+                key.attributedStringValue = NSAttributedString(string: line.key, attributes: [
+                    .font: line.font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: line.paragraph(wrapping: .byTruncatingTail)
+                ])
+                key.toolTip = line.key
+                key.setAccessibilityElement(false)
+                key.frame = keyFrame
+                addSubview(key)
+            }
+            let value = DashboardLogDetailTextField(wrappingLabelWithString: "")
+            value.isSelectable = true
+            value.maximumNumberOfLines = line.kind == .metadata ? 1 : 0
+            value.lineBreakMode = line.lineBreak
+            if let cell = value.cell as? NSTextFieldCell {
+                cell.usesSingleLineMode = line.kind == .metadata
+                cell.wraps = line.kind != .metadata
+                cell.isScrollable = false
+            }
+            value.attributedStringValue = DashboardLogCellView.highlighted(
+                line.value, font: line.font, color: line.kind == .metadata ? .tertiaryLabelColor : .labelColor,
+                filter: line.kind == .metadata ? DashboardLogFilter() : filter, paragraph: line.paragraph()
+            )
+            if !line.key.isEmpty { value.setAccessibilityLabel("\(line.key): \(line.value)") }
+            value.toolTip = line.tooltip
+            value.frame = frames.valueFrame
+            addSubview(value)
         }
     }
 
@@ -357,21 +521,10 @@ private final class DashboardLogDetailPanel: NSView {
         outline.stroke()
     }
 
-    static func height(details: [DashboardLogDetailLine], width: CGFloat) -> CGFloat {
-        details.enumerated().reduce(CGFloat(14)) { height, item in
-            let (index, line) = item
-            let gap = index > 0 ? spacing(after: details[index - 1], before: line) : 0
-            return height + gap + line.height(contentWidth: max(1, width - 20))
-        }
-    }
-
-    private static func spacing(after previous: DashboardLogDetailLine, before next: DashboardLogDetailLine) -> CGFloat {
-        previous.kind == next.kind ? 2 : 6
-    }
 }
 
 extension DashboardLogCellView {
     static func detailHeight(_ details: [DashboardLogDetailLine], width: CGFloat) -> CGFloat {
-        DashboardLogDetailPanel.height(details: details, width: width)
+        DashboardLogDetailLayout(details: details, width: width).height
     }
 }

@@ -65,16 +65,16 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let background = NSView()
         box.contentView = background
 
-        let bar = NSStackView(views: [levelPicker, search, NSView(), count])
-        bar.orientation = .horizontal
-        bar.spacing = 8
-        bar.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 10)
-        bar.alignment = .centerY
-        // controlSize alone keeps the regular font, which props the controls back up to
-        // regular height; small controls need the small system font too.
+        let bar = NSView()
+        for control in [levelPicker, search, count] as [NSView] {
+            bar.addSubview(control)
+            control.translatesAutoresizingMaskIntoConstraints = false
+        }
         let smallFont = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small))
         levelPicker.controlSize = .small
         levelPicker.font = smallFont
+        let toolbarLabelPriority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultHigh.rawValue + 1)
+        levelPicker.setContentCompressionResistancePriority(toolbarLabelPriority, for: .horizontal)
         levelPicker.isEnabled = false
         levelPicker.target = self
         levelPicker.action = #selector(applyFilter)
@@ -88,10 +88,20 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         count.textColor = .secondaryLabelColor
         count.alignment = .right
         count.isHidden = true
-        count.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        count.setContentCompressionResistancePriority(toolbarLabelPriority, for: .horizontal)
         let preferredSearchWidth = search.widthAnchor.constraint(equalToConstant: 220)
         preferredSearchWidth.priority = .defaultHigh
-        NSLayoutConstraint.activate([preferredSearchWidth, search.widthAnchor.constraint(greaterThanOrEqualToConstant: 120)])
+        NSLayoutConstraint.activate([
+            levelPicker.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 10),
+            levelPicker.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            search.leadingAnchor.constraint(equalTo: levelPicker.trailingAnchor, constant: 8),
+            search.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            preferredSearchWidth,
+            search.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
+            count.leadingAnchor.constraint(greaterThanOrEqualTo: search.trailingAnchor, constant: 12),
+            count.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
+            count.centerYAnchor.constraint(equalTo: bar.centerYAnchor)
+        ])
 
         let divider = NSBox()
         divider.boxType = .separator
@@ -156,7 +166,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             bar.topAnchor.constraint(equalTo: background.topAnchor, constant: 1),
             bar.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 1),
             bar.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -1),
-            bar.heightAnchor.constraint(equalToConstant: 28),
+            bar.heightAnchor.constraint(equalToConstant: 36),
             divider.topAnchor.constraint(equalTo: bar.bottomAnchor),
             divider.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
@@ -389,14 +399,18 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         var lines: [DashboardLogDetailLine] = []
         if showMessage { lines.append(.init(kind: .message, value: DashboardLogEntry.displayText(entry.message))) }
         lines += entry.fields.map { .init(kind: .field, key: $0.key, value: DashboardLogEntry.displayText($0.value)) }
-        if let session = entry.session {
+        if let session = entry.session, !session.isEmpty {
+            let local = entry.date.map(datedClock.string(from:)) ?? entry.rawTimestamp
+            let utc = entry.date.map(utcClock.string(from:)) ?? entry.rawTimestamp
+            let sessionLabel = tr(.keyDashboardLogsPageSession)
+            let tooltip = [
+                "\(tr(.keyDashboardLogsPageLocalTime)) \(local)",
+                "UTC \(entry.rawTimestamp)",
+                "\(sessionLabel) \(session)"
+            ].joined(separator: "\n")
             lines.append(.init(kind: .separator))
-            lines.append(.init(kind: .metadata, key: tr(.keyDashboardLogsPageLocalTime),
-                value: entry.date.map(datedClock.string(from:)) ?? entry.rawTimestamp))
-            lines.append(.init(kind: .metadata, key: "UTC",
-                value: entry.date.map(utcClock.string(from:)) ?? entry.rawTimestamp))
-            lines.append(.init(kind: .metadata, key: tr(.keyDashboardLogsPageSession),
-                value: String(session.prefix(8)), tooltip: session))
+            lines.append(.init(kind: .metadata,
+                value: "\(local) · UTC \(utc) · \(sessionLabel) \(session.prefix(8))", tooltip: tooltip))
         }
         return lines
     }
@@ -452,7 +466,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         // Pin the clip origin while rows change height so the list never jumps on its own.
         let origin = scroll.contentView.bounds.origin
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = animate ? 0.15 : 0
+            context.duration = animate ? DashboardLogCellView.disclosureDuration : 0
+            context.timingFunction = DashboardLogCellView.disclosureTiming
             table.noteHeightOfRows(withIndexesChanged: changed)
             for row in changed {
                 if let view = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
@@ -582,7 +597,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
 }
 
-private final class DashboardLogTableView: NSTableView {
+final class DashboardLogTableView: NSTableView {
     var onToggle: ((Int) -> Void)?
     var onKeyExpansion: ((Bool?) -> Void)?
     var onCopy: (() -> Void)?
@@ -602,11 +617,35 @@ private final class DashboardLogTableView: NSTableView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        handleMouseDown(with: event) { super.mouseDown(with: $0) }
+    }
+
+    func handleMouseDown(with event: NSEvent, selectUsingAppKit: (NSEvent) -> Void) {
         let point = convert(event.locationInWindow, from: nil)
         let row = row(at: point)
-        if row >= 0, point.y - rect(ofRow: row).minY >= DashboardLogRowView.headerHeight { return }
-        super.mouseDown(with: event)
-        if row >= 0, event.modifierFlags.intersection([.command, .shift]).isEmpty {
+        guard row >= 0,
+              let cell = view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView else {
+            selectUsingAppKit(event)
+            return
+        }
+
+        let locationInCell = cell.convert(event.locationInWindow, from: nil)
+        if point.y - rect(ofRow: row).minY >= DashboardLogRowView.headerHeight {
+            if let field = cell.hitTest(cell.superview?.convert(event.locationInWindow, from: nil) ?? point) as? NSTextField,
+               field.isSelectable {
+                field.mouseDown(with: event)
+            } else {
+                window?.makeFirstResponder(self)
+                selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            }
+            return
+        }
+        if cell.containsDisclosure(at: locationInCell) {
+            onToggle?(row)
+            return
+        }
+        selectUsingAppKit(event)
+        if event.clickCount == 2 {
             onToggle?(row)
         }
     }
