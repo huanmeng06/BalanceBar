@@ -476,7 +476,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             scrollToBottom()
         }
         updatingRows = false
-        clearNewLogsIfFollowing()
+        if followsTail {
+            clearNewLogsIfFollowing()
+        } else {
+            markVisibleNewLogsSeen()
+        }
     }
 
     private func updateStatus(snapshot: SwitchLog.ReadResult) {
@@ -513,6 +517,24 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     @objc private func clipDidScroll() {
         if isUserScrolling { updateTailFromUserScroll() }
+        if !followsTail { markVisibleNewLogsSeen() }
+    }
+
+    private func markVisibleNewLogsSeen() {
+        guard !updatingRows, !unseenIDs.isEmpty else { return }
+        let bounds = scroll.contentView.bounds
+        let visible = table.rows(in: bounds)
+        guard visible.location != NSNotFound, visible.length > 0 else { return }
+
+        // Read through the last fully revealed row in the filtered list.
+        var lastSeen = NSMaxRange(visible) - 1
+        if table.rect(ofRow: lastSeen).maxY > bounds.maxY + 0.5 { lastSeen -= 1 }
+        guard lastSeen >= notices.count else { return }
+        for entry in visibleEntries.prefix(lastSeen - notices.count + 1) {
+            unseenIDs.remove(entry.id)
+        }
+        if unseenIDs.isEmpty { announcedNewLogs = false }
+        updateNewLogsButton()
     }
 
     private func updateTailFromUserScroll() {

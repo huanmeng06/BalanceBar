@@ -355,6 +355,95 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
+    func testNonLiveScrollMarksFullyRevealedRowsSeenWithoutFollowing() throws {
+        let previous = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = previous }
+
+        let rows = (0..<160).map { prefix + "Event \($0)" }
+        let source = LiveLogSource(Array(rows.prefix(100)))
+        var time: TimeInterval = 0
+        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
+        let viewer = page.makeViewer()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 580),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = viewer
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        let scroll = try XCTUnwrap(table.enclosingScrollView)
+        let clip = scroll.contentView
+        let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
+        waitUntil { table.numberOfRows == 100 }
+
+        table.selectRowIndexes(IndexSet(integer: 50), byExtendingSelection: false)
+        table.scrollRowToVisible(50)
+        let originalY = clip.bounds.minY
+        source.set(Array(rows.prefix(150)))
+        time = 1
+        postLogAppend()
+        waitUntil { table.numberOfRows == 150 }
+        XCTAssertEqual(clip.bounds.minY, originalY, accuracy: 0.5)
+        XCTAssertEqual(button.title, "50 new log entries")
+
+        let lastSeen = table.rect(ofRow: 119)
+        clip.scroll(to: NSPoint(x: 0, y: lastSeen.maxY + 10 - clip.bounds.height))
+        XCTAssertEqual(button.title, "30 new log entries")
+        XCTAssertFalse(page.followsTail)
+
+        XCTAssertTrue(window.makeFirstResponder(table))
+        table.selectRowIndexes(IndexSet(integer: 119), byExtendingSelection: false)
+        let arrow = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+        let down = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: arrow,
+            charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: 125))
+        for _ in 120..<150 { table.keyDown(with: down) }
+        XCTAssertEqual(table.selectedRow, 149)
+        waitUntil { button.isHidden }
+        XCTAssertFalse(page.followsTail)
+
+        source.set(Array(rows.prefix(155)))
+        time = 2
+        postLogAppend()
+        waitUntil { table.numberOfRows == 155 }
+        XCTAssertEqual(button.title, "5 new log entries")
+        table.scrollRowToVisible(154)
+        waitUntil { button.isHidden }
+        XCTAssertFalse(page.followsTail)
+    }
+
+    @MainActor
+    func testNewRowsThatFitInPreviewAreSeenBeforeListGrows() throws {
+        let previous = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = previous }
+
+        let rows = (0..<18).map { prefix + "Event \($0)" }
+        let source = LiveLogSource(Array(rows.prefix(3)))
+        var time: TimeInterval = 0
+        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
+        let viewer = page.makeViewer()
+        viewer.frame.size = NSSize(width: 620, height: 580)
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
+        waitUntil { table.numberOfRows == 3 }
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+
+        source.set(Array(rows.prefix(5)))
+        time = 1
+        postLogAppend()
+        waitUntil { table.numberOfRows == 5 }
+        XCTAssertTrue(button.isHidden)
+
+        source.set(rows)
+        time = 2
+        postLogAppend()
+        waitUntil { table.numberOfRows == 18 }
+        XCTAssertEqual(button.title, "5 new log entries")
+        XCTAssertFalse(page.followsTail)
+    }
+
+    @MainActor
     func testUnreadCountStaysWithinSuccessivePreviewWindows() throws {
         let previous = AppLanguage.selected
         AppLanguage.selected = .english
@@ -385,7 +474,9 @@ final class DashboardLogEntryTests: XCTestCase {
             postLogAppend()
             waitUntil { table.view(atColumn: 0, row: 19, makeIfNecessary: true)?
                 .subviews.first?.accessibilityLabel()?.contains("Log \(start + 38)") == true }
-            XCTAssertEqual(button.title, step == 1 ? "10 new log entries" : "20 new log entries")
+            // The first refresh reveals two new rows. Later trims discard the
+            // anchor and reveal the first 13 rows of the 20 matching entries.
+            XCTAssertEqual(button.title, step == 1 ? "8 new log entries" : "7 new log entries")
         }
     }
 
