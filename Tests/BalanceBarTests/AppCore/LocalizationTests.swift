@@ -28,7 +28,7 @@ final class LocalizationTests: XCTestCase {
             }
             for (key, arguments) in [
                 (LocalizationKey.keyDashboardLogsPageCount, ["16"]),
-                (.keyDashboardLogsPageFilteredCount, ["9", "16"]),
+                (.keyDashboardLogsPageMatches, ["9"]),
                 (.keyDashboardLogsPageCopyLines, ["9"]),
                 (.keyDashboardLogsPageNewLogs, ["9"]),
                 (.keyDashboardLogsPageNewLogsAnnouncement, ["9"]),
@@ -1395,7 +1395,7 @@ final class LocalizationTests: XCTestCase {
     func testAllTypedKeysExistInEveryBundledLanguage() throws {
         let expectedKeys = Set(LocalizationKey.allCases.map(\.rawKey))
         XCTAssertEqual(expectedKeys.count, LocalizationKey.allCases.count)
-        XCTAssertEqual(expectedKeys.count, 983)
+        XCTAssertEqual(expectedKeys.count, 990)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))

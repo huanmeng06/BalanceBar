@@ -5,6 +5,8 @@ struct DashboardLogFilter: Equatable {
     private(set) var query: String
     private let category: String?
     private let keyword: String
+    private let keywordBytes: [UInt8]
+    private let categoryBytes: [UInt8]
 
     init(minimumLevel: DashboardLogEntry.Level? = nil, query: String = "") {
         self.minimumLevel = minimumLevel
@@ -17,9 +19,52 @@ struct DashboardLogFilter: Equatable {
             category = nil
             keyword = self.query
         }
+        keywordBytes = Array(keyword.utf8).map(Self.foldASCII)
+        categoryBytes = Array((category ?? "").utf8).map(Self.foldASCII)
     }
 
     var isActive: Bool { minimumLevel != nil || !query.isEmpty }
+
+    // Writer timestamps are 24 ASCII bytes. Keep alternate formats and
+    // Unicode candidates on the exact parser path.
+    func mayMatch(_ line: UnsafeRawBufferPointer.SubSequence) -> Bool {
+        let start = line.startIndex
+        if let minimumLevel, line.count > 33, line[start] == 91,
+           line[start + 25] == 93, line[start + 26] == 32, line[start + 27] == 91 {
+            switch line[start + 28] {
+            case 68: if minimumLevel != .debug { return false }
+            case 73: if minimumLevel == .warning || minimumLevel == .error { return false }
+            case 87: if minimumLevel == .error { return false }
+            default: break
+            }
+        }
+        guard (!keywordBytes.isEmpty || !categoryBytes.isEmpty),
+              keywordBytes.allSatisfy({ $0 < 128 }), categoryBytes.allSatisfy({ $0 < 128 }),
+              line.allSatisfy({ $0 < 128 }) else { return true }
+        if !categoryBytes.isEmpty,
+           line.count > 34, line[start] == 91, line[start + 25] == 93,
+           let endLevel = line.dropFirst(28).firstIndex(of: 93),
+           endLevel + 2 < line.endIndex, line[endLevel + 1] == 32, line[endLevel + 2] == 91 {
+            let categoryStart = endLevel + 3
+            guard let categoryEnd = line[categoryStart...].firstIndex(of: 93),
+                  categoryEnd - categoryStart >= categoryBytes.count,
+                  zip(line[categoryStart..<categoryEnd], categoryBytes).allSatisfy({ Self.foldASCII($0.0) == $0.1 })
+            else { return false }
+        }
+        if !keywordBytes.isEmpty {
+            guard line.count >= keywordBytes.count else { return false }
+            for index in start...(line.endIndex - keywordBytes.count)
+                where Self.foldASCII(line[index]) == keywordBytes[0] {
+                if zip(line[index...], keywordBytes).allSatisfy({ Self.foldASCII($0.0) == $0.1 }) { return true }
+            }
+            return false
+        }
+        return true
+    }
+
+    private static func foldASCII(_ byte: UInt8) -> UInt8 {
+        (65...90).contains(byte) ? byte + 32 : byte
+    }
 
     func matches(_ entry: DashboardLogEntry) -> Bool {
         if let minimumLevel {

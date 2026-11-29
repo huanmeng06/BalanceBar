@@ -48,6 +48,13 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private var notices: [Notice] = []
     private var columnWidth: CGFloat = 0
+    private let searchesRetainedLogs: Bool
+    private var history: SwitchLog.HistoryResult?
+    private var appliedHistory: SwitchLog.HistoryResult?
+    private var scanCancellation: DispatchWorkItem?
+    private var searching = false
+    private var changesScope = false
+    private var tailLimited = false
     private let readSnapshot: () -> SwitchLog.ReadResult
     private let now: () -> TimeInterval
     private let schedule: (TimeInterval, DispatchWorkItem) -> Void
@@ -87,9 +94,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         },
         visibility: ((NSView) -> Bool)? = nil,
         exportOverride: (() -> Void)? = nil,
-        readSnapshot: @escaping () -> SwitchLog.ReadResult = SwitchLog.readSnapshot
+        readSnapshot: (() -> SwitchLog.ReadResult)? = nil
     ) {
-        self.readSnapshot = readSnapshot
+        self.readSnapshot = readSnapshot ?? { SwitchLog.readRecentEntries() }
+        self.searchesRetainedLogs = readSnapshot == nil
         self.exportOverride = exportOverride
         self.now = now
         self.schedule = schedule
@@ -101,6 +109,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     deinit {
         scheduledRefresh?.cancel()
+        scanCancellation?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -117,9 +126,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         search.setAccessibilityLabel(search.placeholderString)
         clearFiltersButton.title = tr(.keyDashboardLogsPageClearFilters)
         clearFiltersButton.setAccessibilityLabel(clearFiltersButton.title)
-        let truncationHint = tr(.keyDashboardLogsPagePreviewTruncated) + " " + tr(.keyDashboardLogsPageUseExport)
-        truncationButton.toolTip = truncationHint
-        truncationButton.setAccessibilityLabel(truncationHint)
         truncationButton.setAccessibilityHelp(tr(.keyDashboardLogsPageExportFull))
         updateDetail()
         updateVisibility()
@@ -369,14 +375,21 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private func setVisible(_ visible: Bool) {
         guard visible != isVisible else { return }
         isVisible = visible
+        invalidateRead()
+        if visible { scheduleRefresh() }
+        else { isUserScrolling = false }
+    }
+
+    private func invalidateRead() {
         refreshGeneration += 1
+        scanCancellation?.cancel()
+        pendingUpdate = nil
+        searching = false
         scheduledRefresh?.cancel()
         scheduledRefresh = nil
         lastRefreshStart = nil
         reading = false
         dirty = true
-        if visible { scheduleRefresh() }
-        else { isUserScrolling = false }
     }
 
     private func scheduleRefresh() {
@@ -401,14 +414,36 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         lastRefreshStart = now()
         let generation = refreshGeneration
         let readSnapshot = self.readSnapshot
+        let filter = self.filter
+        let usesHistory = searchesRetainedLogs && filter.isActive
+        let previous = history
+        let cancellation = DispatchWorkItem {}
+        scanCancellation = cancellation
+        if usesHistory && previous == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self, self.refreshGeneration == generation, self.reading else { return }
+                self.searching = true
+                self.updateCountAndHint()
+            }
+        }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snapshot = readSnapshot()
+            let result = usesHistory ? SwitchLog.searchHistory(filter: filter, continuing: previous,
+                                                               cancel: { cancellation.isCancelled }) : nil
+            guard !cancellation.isCancelled else { return }
+            let snapshot: SwitchLog.ReadResult
+            if let result {
+                snapshot = .data(result.lines.joined(separator: "\n"), truncated: result.limited, warnings: [])
+            } else {
+                snapshot = readSnapshot()
+            }
             let parsed: [DashboardLogEntry]
             if case let .data(text, _, _) = snapshot { parsed = DashboardLogEntry.parse(text) }
             else { parsed = [] }
             DispatchQueue.main.async {
                 guard let self, generation == self.refreshGeneration else { return }
                 self.reading = false
+                self.searching = false
+                self.history = result
                 self.stage(snapshot: snapshot, parsed: parsed)
                 self.scheduleRefresh()
             }
@@ -421,7 +456,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         if case .data = snapshot {
             let nextIDs = Set(next.map(\.id))
             unseenIDs.formIntersection(nextIDs)
-            if latestEntries != nil, !followsTail {
+            if latestEntries != nil, !followsTail, !changesScope {
                 unseenIDs.formUnion(nextIDs.subtracting(previous.map(\.id)))
             }
             latestEntries = next
@@ -444,6 +479,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let oldTimestamps = timestamps
         let oldNotices = notices
         let selected = selectedIDs()
+        let selectedLines = changesScope ? oldVisible.filter { selected.contains($0.id) }.map(\.rawLine) : []
+        let replaceScope = changesScope
+        changesScope = false
+        appliedHistory = history
         let overlap = DashboardLogEntry.overlap(from: oldEntries, to: update.entries)
         let retained = Set(oldEntries.suffix(overlap).map(\.id))
         let hasStableOverlap = overlap > 0 && oldEntries.suffix(overlap).map(\.id) == update.entries.prefix(overlap).map(\.id)
@@ -451,7 +490,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         updatingRows = true
         updateStatus(snapshot: update.result)
         let listResized = updateDisplayedEntries()
-        if hasStableOverlap || oldEntries.isEmpty || entries.isEmpty {
+        if !replaceScope && (hasStableOverlap || oldEntries.isEmpty || entries.isEmpty) {
             let replaceNotices = oldNotices != notices
             var removed = IndexSet(oldVisible.indices.filter { !retained.contains(oldVisible[$0].id) }
                 .map { $0 + oldNotices.count })
@@ -478,7 +517,17 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         } else {
             table.reloadData()
         }
-        let selection = selectionIndexes(for: selected)
+        var restored = replaceScope ? Set<Int>() : selected
+        if replaceScope {
+            var missing = selectedLines
+            for entry in visibleEntries.reversed() {
+                if let index = missing.lastIndex(of: entry.rawLine) {
+                    restored.insert(entry.id)
+                    missing.remove(at: index)
+                }
+            }
+        }
+        let selection = selectionIndexes(for: restored)
         if table.selectedRowIndexes != selection { table.selectRowIndexes(selection, byExtendingSelection: false) }
         updateDetail()
         if listResized { viewer.layoutSubtreeIfNeeded() }
@@ -501,27 +550,26 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func updateStatus(snapshot: SwitchLog.ReadResult) {
         notices = []
-        var showsTruncation = false
+        tailLimited = false
         switch snapshot {
         case .data(_, let truncated, let warnings):
-            showsTruncation = truncated && !entries.isEmpty
+            tailLimited = truncated
             if !warnings.isEmpty {
                 let text = tr(.keyDashboardLogsPageReadWarning) + " · " + warnings.joined(separator: " | ")
                 notices.append(Notice(symbol: "exclamationmark.triangle", text: text))
             }
-            showStatus(tr(.keyDashboardLogsPageNoMatches))
+            if let appliedHistory {
+                showStatus(tr(.keyDashboardLogsPageHistoryEmpty, arguments: [historyPeriod(appliedHistory)]))
+            } else {
+                showStatus(tr(.keyDashboardLogsPageNoMatches))
+            }
         case .empty:
             showStatus(tr(.keyDashboardLogsPageNoLogsYet), symbol: "doc.text")
         case .failure(let message):
             showStatus(message, symbol: "exclamationmark.triangle")
         }
-        if !showsTruncation, viewer.window?.firstResponder === truncationButton {
-            viewer.window?.makeFirstResponder(entries.isEmpty ? table : search)
-        }
-        truncationButton.isHidden = !showsTruncation
-        countTrailing.constant = showsTruncation ? -20 : 0
-        levelPicker.isEnabled = !entries.isEmpty
-        search.isEnabled = !entries.isEmpty
+        levelPicker.isEnabled = !entries.isEmpty || appliedHistory != nil
+        search.isEnabled = levelPicker.isEnabled
     }
 
     @objc private func beginLiveScroll() {
@@ -629,7 +677,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         } else {
             let task = DispatchWorkItem { [weak self] in self?.applyFilter() }
             searchTask = task
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: task)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: task)
         }
     }
 
@@ -672,6 +720,14 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         guard next != filter else { return }
         let selected = selectedIDs()
         filter = next
+        if searchesRetainedLogs {
+            invalidateRead()
+            history = nil
+            appliedHistory = nil
+            changesScope = true
+            if !next.isActive { followsTail = true }
+            scheduleRefresh()
+        }
         if !entries.isEmpty { showStatus(tr(.keyDashboardLogsPageNoMatches)) }
         updatingRows = true
         let listResized = updateDisplayedEntries()
@@ -697,15 +753,61 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             previous = date
             return (crossesDay ? datedClock : clock).string(from: date)
         }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        let total = formatter.string(from: NSNumber(value: entries.count)) ?? String(entries.count)
-        let visible = formatter.string(from: NSNumber(value: visibleEntries.count)) ?? String(visibleEntries.count)
-        count.isHidden = entries.isEmpty
-        count.stringValue = filter.isActive
-            ? tr(.keyDashboardLogsPageFilteredCount, arguments: [visible, total])
-            : tr(.keyDashboardLogsPageCount, arguments: [total])
+        updateCountAndHint()
         return updateListHeight()
+    }
+
+    private func historyPeriod(_ result: SwitchLog.HistoryResult) -> String {
+        let seconds = max(0, result.scannedFrom.map { Date().timeIntervalSince($0) } ?? 0)
+        let (value, unit): (Int, Duration.UnitsFormatStyle.Unit)
+        if seconds < 3_600 { (value, unit) = (Int(seconds / 60), .minutes) }
+        else if seconds < 48 * 3_600 { (value, unit) = (Int(seconds / 3_600), .hours) }
+        else { (value, unit) = (Int(seconds / 86_400), .days) }
+        let duration: Duration = switch unit {
+        case .minutes: .seconds(value * 60)
+        case .hours: .seconds(value * 3_600)
+        default: .seconds(value * 86_400)
+        }
+        return duration.formatted(.units(allowed: [unit], width: .wide, zeroValueUnits: .show(length: 1))
+            .locale(Locale(identifier: AppLanguage.resolved.resourceLocalization)))
+    }
+
+    private func updateCountAndHint() {
+        var hint: String?
+        var warns = false
+        count.isHidden = entries.isEmpty && appliedHistory == nil && !searching
+        if searching {
+            count.stringValue = tr(.keyDashboardLogsPageSearching)
+        } else if let result = appliedHistory {
+            let key: LocalizationKey = result.limited ? .keyDashboardLogsPageRecentMatches : .keyDashboardLogsPageMatches
+            count.stringValue = tr(key, arguments: [visibleEntries.count.formatted()])
+            hint = result.limited
+                ? tr(.keyDashboardLogsPageHistoryLimited)
+                : tr(.keyDashboardLogsPageHistoryScanned, arguments: [historyPeriod(result)])
+            warns = !result.warnings.isEmpty
+            if warns {
+                hint = (hint ?? "") + " " + tr(.keyDashboardLogsPageHistoryWarnings, arguments: [result.warnings.count.formatted()])
+            }
+        } else if filter.isActive {
+            count.stringValue = tr(.keyDashboardLogsPageMatches, arguments: [visibleEntries.count.formatted()])
+        } else if tailLimited && !entries.isEmpty {
+            count.stringValue = tr(.keyDashboardLogsPageRecent, arguments: [entries.count.formatted()])
+        } else {
+            count.stringValue = tr(.keyDashboardLogsPageCount, arguments: [entries.count.formatted()])
+        }
+        if hint == nil, appliedHistory == nil, tailLimited, !count.isHidden, !searching {
+            hint = tr(.keyDashboardLogsPagePreviewTruncated)
+        }
+        let showsTruncation = hint != nil
+        if !showsTruncation, viewer.window?.firstResponder === truncationButton {
+            viewer.window?.makeFirstResponder(search.isEnabled ? search : table)
+        }
+        truncationButton.setWarning(warns)
+        let tooltip = hint.map { $0 + " " + tr(.keyDashboardLogsPageUseExport) }
+        truncationButton.toolTip = tooltip
+        truncationButton.setAccessibilityLabel(tooltip)
+        truncationButton.isHidden = !showsTruncation
+        countTrailing.constant = showsTruncation ? -20 : 0
     }
 
     static func listHeight(notices: Int, rows: Int, showsIcon: Bool) -> CGFloat {
@@ -719,7 +821,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let showsIcon = !statusIcon.isHidden
         let height = Self.listHeight(notices: notices.count, rows: visibleEntries.count, showsIcon: showsIcon)
         statusStack.isHidden = hasEntries
-        let hidesClear = hasEntries || entries.isEmpty || !filter.isActive
+        let hidesClear = hasEntries || !search.isEnabled || !filter.isActive
         if hidesClear, viewer.window?.firstResponder === clearFiltersButton {
             viewer.window?.makeFirstResponder(search.isEnabled ? search : table)
         }
@@ -1505,6 +1607,18 @@ private final class DashboardLogCountLabel: NSTextField {
 }
 
 final class DashboardLogTruncationButton: NSButton {
+    private var warns = false
+
+    func setWarning(_ warning: Bool) {
+        let symbol = warning ? "exclamationmark.triangle" : "info.circle"
+        if image == nil || warns != warning {
+            image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+            warns = warning
+            contentTintColor = warning ? .systemOrange : .secondaryLabelColor
+        }
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         isBordered = false
@@ -1532,11 +1646,11 @@ final class DashboardLogTruncationButton: NSButton {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
                                        owner: self))
         let overButton = window.map { bounds.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false
-        contentTintColor = overButton ? .labelColor : .secondaryLabelColor
+        contentTintColor = warns ? .systemOrange : (overButton ? .labelColor : .secondaryLabelColor)
     }
 
-    override func mouseEntered(with event: NSEvent) { contentTintColor = .labelColor }
-    override func mouseExited(with event: NSEvent) { contentTintColor = .secondaryLabelColor }
+    override func mouseEntered(with event: NSEvent) { contentTintColor = warns ? .systemOrange : .labelColor }
+    override func mouseExited(with event: NSEvent) { contentTintColor = warns ? .systemOrange : .secondaryLabelColor }
 
     override func keyDown(with event: NSEvent) {
         if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}" {

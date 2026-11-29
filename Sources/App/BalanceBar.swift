@@ -127,6 +127,213 @@ enum SwitchLog {
         }
     }
 
+    private static var retainedLogURLs: [URL] {
+        var urls: [URL] = []
+        if testingDirectoryURL == nil {
+            urls = [legacyPreviousURL, legacyFileURL].filter {
+                $0 != fileURL && FileManager.default.fileExists(atPath: $0.path)
+            }
+        }
+        return urls + archiveURLs + [fileURL]
+    }
+
+    static func readRecentEntries(limit: Int = 1_000) -> ReadResult {
+        guard limit > 0 else { return .empty }
+        return queue.sync {
+            do {
+                return try withFileLock {
+                    var lines: [String] = []
+                    var warnings: [String] = []
+                    var budget = 2 * 1_024 * 1_024
+                    var truncated = false
+                    for url in retainedLogURLs.reversed() where FileManager.default.fileExists(atPath: url.path) {
+                        if lines.count > limit || budget == 0 { truncated = true; break }
+                        do {
+                            let file = try FileHandle(forReadingFrom: url)
+                            defer { try? file.close() }
+                            var offset = try file.seekToEnd()
+                            var buffer = Data()
+                            var breaks = 0
+                            while offset > 0, budget > 0, breaks <= limit - lines.count + 1 {
+                                let size = min(Int(offset), budget, 256 * 1_024)
+                                offset -= UInt64(size)
+                                try file.seek(toOffset: offset)
+                                let chunk = try file.read(upToCount: size) ?? Data()
+                                breaks += chunk.reduce(into: 0) { if $1 == 10 { $0 += 1 } }
+                                buffer.insert(contentsOf: chunk, at: buffer.startIndex)
+                                budget -= chunk.count
+                            }
+                            if offset > 0 {
+                                truncated = true
+                                if let first = buffer.firstIndex(of: 10) {
+                                    buffer.removeSubrange(...first)
+                                } else {
+                                    warnings.append("单条日志记录超过预览限制：\(url.lastPathComponent)")
+                                    continue
+                                }
+                            }
+                            if String(data: buffer, encoding: .utf8) == nil {
+                                warnings.append("损坏或非法 UTF-8：\(url.lastPathComponent)")
+                            }
+                            for raw in buffer.split(separator: 10).reversed() {
+                                let line = raw.last == 13 ? raw.dropLast() : raw[...]
+                                if !line.isEmpty { lines.append(String(decoding: line, as: UTF8.self)) }
+                                if lines.count > limit { truncated = true; break }
+                            }
+                        } catch { warnings.append("无法读取诊断文件：\(url.lastPathComponent)") }
+                    }
+                    if lines.isEmpty {
+                        return warnings.isEmpty ? .empty : .failure(warnings.joined(separator: "\n"))
+                    }
+                    return .data(lines.prefix(limit).reversed().joined(separator: "\n"),
+                                 truncated: truncated, warnings: warnings)
+                }
+            } catch { return .failure("无法锁定诊断日志（锁错误）") }
+        }
+    }
+
+    struct HistoryResult {
+        fileprivate struct Identity: Hashable {
+            let device: Int32
+            let inode: UInt64
+        }
+
+        fileprivate struct Cursor {
+            let identity: Identity
+            let offset: UInt64
+        }
+
+        fileprivate struct Match {
+            let line: String
+            let file: Identity
+        }
+
+        fileprivate var matches: [Match] = []
+        fileprivate var cursors: [Cursor] = []
+        fileprivate var oldest: [Identity: Date] = [:]
+        fileprivate var failedFiles: Set<URL> = []
+        fileprivate var filter: DashboardLogFilter?
+        fileprivate(set) var limited = false
+        fileprivate(set) var bytesRead = 0
+        var warnings: [String] { failedFiles.map(\.lastPathComponent).sorted() }
+        var scannedFrom: Date? { oldest.values.min() }
+        var lines: [String] { matches.map(\.line) }
+    }
+
+    private struct HistoryFile {
+        let url: URL
+        let handle: FileHandle
+        let cursor: HistoryResult.Cursor
+    }
+
+    static func searchHistory(filter: DashboardLogFilter, limit: Int = 1_000,
+                              continuing previous: HistoryResult? = nil, cancel: () -> Bool) -> HistoryResult? {
+        guard limit > 0, !cancel() else { return nil }
+        var failed: Set<URL> = []
+        // Capture descriptors and lengths under the lock. A rotation or prune can
+        // rename or unlink these paths while the scan still reads the captured files.
+        let files: [HistoryFile]
+        do {
+            files = try withFileLock {
+                retainedLogURLs.compactMap { url in
+                    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+                    do {
+                        let handle = try FileHandle(forReadingFrom: url)
+                        var metadata = stat()
+                        guard fstat(handle.fileDescriptor, &metadata) == 0, metadata.st_size >= 0 else {
+                            throw CocoaError(.fileReadUnknown)
+                        }
+                        let identity = HistoryResult.Identity(device: metadata.st_dev, inode: metadata.st_ino)
+                        return HistoryFile(url: url, handle: handle,
+                            cursor: .init(identity: identity, offset: UInt64(metadata.st_size)))
+                    } catch {
+                        failed.insert(url)
+                        return nil
+                    }
+                }
+            }
+        } catch {
+            var result = HistoryResult()
+            result.failedFiles.insert(lockURL)
+            return result
+        }
+        let current = Dictionary(files.map { ($0.cursor.identity, $0.cursor.offset) }, uniquingKeysWith: max)
+        let canContinue = previous.map { prior in
+            guard prior.filter == filter, prior.warnings.isEmpty,
+                  prior.matches.allSatisfy({ current[$0.file] != nil }) else { return false }
+            let retained = prior.cursors.filter { current[$0.identity] != nil }
+            return !retained.isEmpty && retained.allSatisfy { current[$0.identity, default: 0] >= $0.offset }
+                && files.map(\.cursor.identity).prefix(retained.count).elementsEqual(retained.map(\.identity))
+        } ?? false
+        var result = (canContinue ? previous : nil) ?? HistoryResult()
+        let offsets = Dictionary(result.cursors.map { ($0.identity, $0.offset) }, uniquingKeysWith: max)
+        result.filter = filter
+        result.bytesRead = 0
+        result.failedFiles = failed
+        result.matches.removeAll { current[$0.file] == nil }
+        result.oldest = result.oldest.filter { current[$0.key] != nil }
+        result.cursors = files.map(\.cursor)
+        var newestFirst: [HistoryResult.Match] = []
+
+        for file in files.reversed() {
+            if cancel() { return nil }
+            let identity = file.cursor.identity
+            let start = offsets[identity, default: 0]
+            let length = Int(file.cursor.offset - start)
+            if length == 0 { continue }
+            do {
+                try file.handle.seek(toOffset: start)
+                let data = try file.handle.read(upToCount: length) ?? Data()
+                result.bytesRead += data.count
+                var earliestTimestamp: Range<Int>?
+                let completed = data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
+                    var end = bytes.count
+                    var checkpoint = end
+                    while end > 0 {
+                        var begin = end
+                        while begin > 0, bytes[begin - 1] != 10 {
+                            begin -= 1
+                            if checkpoint - begin >= 1_024 * 1_024 {
+                                if cancel() { return false }
+                                checkpoint = begin
+                            }
+                        }
+                        let lineEnd = end > begin && bytes[end - 1] == 13 ? end - 1 : end
+                        if begin < lineEnd {
+                            let line = bytes[begin..<lineEnd]
+                            if line.count > 25, line.first == 91, bytes[begin + 25] == 93 {
+                                earliestTimestamp = (begin + 1)..<(begin + 25)
+                            }
+                            if filter.mayMatch(line) {
+                                let raw = String(decoding: line, as: UTF8.self)
+                                if let entry = DashboardLogEntry.parse(raw).first, filter.matches(entry) {
+                                    newestFirst.append(.init(line: raw, file: identity))
+                                    if newestFirst.count > limit { return false }
+                                }
+                            }
+                        }
+                        end = max(0, begin - 1)
+                    }
+                    return true
+                }
+                if cancel() { return nil }
+                if result.oldest[identity] == nil, let earliestTimestamp {
+                    let formatter = ISO8601DateFormatter()
+                    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                    result.oldest[identity] = formatter.date(from: String(decoding: data[earliestTimestamp], as: UTF8.self))
+                }
+                if !completed {
+                    result.limited = true
+                    break
+                }
+            } catch { result.failedFiles.insert(file.url) }
+        }
+        let combined = result.matches + newestFirst.prefix(limit).reversed()
+        result.limited = result.limited || combined.count > limit
+        result.matches = Array(combined.suffix(limit))
+        return result
+    }
+
     static func exportAll(to destination: URL) throws {
         let protected = [fileURL, sequenceURL, lockURL, legacyFileURL, legacyPreviousURL] + archiveURLs
             let destinationURL = destination.standardizedFileURL

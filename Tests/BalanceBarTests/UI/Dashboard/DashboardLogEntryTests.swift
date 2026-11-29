@@ -1032,6 +1032,132 @@ final class DashboardLogEntryTests: XCTestCase {
         }
     }
 
+    func testRecentReaderCapsCompleteLinesAndFillsFromLatestArchive() throws {
+        try withLogDirectory { directory in
+            let rows = (0..<3000).map { prefix + "Event \($0)" }
+            func check(_ expected: [String], truncated: Bool) throws {
+                guard case let .data(text, actual, warnings) = SwitchLog.readRecentEntries() else {
+                    return XCTFail("Expected recent rows")
+                }
+                XCTAssertEqual(text.components(separatedBy: "\n"), expected)
+                XCTAssertEqual(actual, truncated)
+                XCTAssertTrue(warnings.isEmpty)
+            }
+            try rows.joined(separator: "\n").write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            try check(Array(rows.suffix(1000)), truncated: true)
+            try rows.prefix(800).joined(separator: "\n").write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            try check(Array(rows.prefix(800)), truncated: false)
+            try rows.prefix(2700).joined(separator: "\n").write(to: directory.appendingPathComponent("debug-001.log"), atomically: true, encoding: .utf8)
+            try rows.suffix(300).joined(separator: "\n").write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            try check(Array(rows.suffix(1000)), truncated: true)
+        }
+    }
+
+    func testHistoryFindsOlderErrorsAndContinuesAcrossRotation() throws {
+        try withLogDirectory { directory in
+            let warning = "[2026-11-28T14:51:41.995Z] [ERROR] [refresh] [session=pending] "
+            let errors = (0..<3).map { warning + "Error \($0) Straße" }
+            let archive = directory.appendingPathComponent("debug-001.log")
+            try (errors.joined(separator: "\n") + "\n").write(to: archive, atomically: true, encoding: .utf8)
+            for number in 2...10 {
+                try (prefix + "Debug\n").write(to: directory.appendingPathComponent("debug-\(number + 100).log"), atomically: true, encoding: .utf8)
+            }
+            let current = prefix + "Current\n"
+            try current.write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            let filter = DashboardLogFilter(minimumLevel: .error)
+            let initial = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, cancel: { false }))
+            XCTAssertEqual(initial.lines, errors)
+            XCTAssertFalse(initial.limited)
+            XCTAssertNotNil(initial.scannedFrom)
+
+            let more = (3..<6).map { warning + "Error \($0)" }
+            let appended = more.joined(separator: "\n") + "\n"
+            try (current + appended).write(to: SwitchLog.fileURL, atomically: false, encoding: .utf8)
+            let next = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, continuing: initial, cancel: { false }))
+            XCTAssertEqual(next.lines, errors + more)
+            XCTAssertEqual(next.bytesRead, appended.utf8.count)
+
+            try FileManager.default.moveItem(at: SwitchLog.fileURL, to: directory.appendingPathComponent("debug-999.log"))
+            let rotated = warning + "After rotation\n"
+            try rotated.write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            let afterRotation = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, continuing: next, cancel: { false }))
+            XCTAssertEqual(afterRotation.lines, errors + more + [String(rotated.dropLast())])
+            XCTAssertEqual(afterRotation.bytesRead, rotated.utf8.count)
+
+            let textFilter = DashboardLogFilter(query: "category:REFRESH Straße")
+            let full = DashboardLogEntry.parse((errors + more + [rotated]).joined(separator: "\n"))
+            XCTAssertEqual(SwitchLog.searchHistory(filter: textFilter, cancel: { false })?.lines,
+                           full.filter(textFilter.matches).map(\.rawLine))
+            var checks = 0
+            XCTAssertNil(SwitchLog.searchHistory(filter: filter, cancel: {
+                checks += 1
+                return checks == 3
+            }))
+        }
+    }
+
+    func testHistoryStopsAfterNewestMatchesWithoutReadingOlderArchives() throws {
+        try withLogDirectory { directory in
+            let archive = directory.appendingPathComponent("debug-001.log")
+            try (prefix + "Old archive\n").write(to: archive, atomically: true, encoding: .utf8)
+            let rows = (0..<1050).map { prefix + "Match \($0)" }
+            let current = rows.joined(separator: "\n")
+            try current.write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            let result = try XCTUnwrap(SwitchLog.searchHistory(filter: .init(query: "MATCH"), cancel: { false }))
+            XCTAssertEqual(result.lines, Array(rows.suffix(1000)))
+            XCTAssertTrue(result.limited)
+            XCTAssertEqual(result.bytesRead, current.utf8.count)
+        }
+    }
+
+    @MainActor
+    func testViewerSwitchesBetweenTailAndRetainedHistory() throws {
+        try withLogDirectory { directory in
+            let locale = AppLanguage.selected
+            AppLanguage.selected = .english
+            defer { AppLanguage.selected = locale }
+            let current = (0..<1010).map { prefix + "Current \($0)" }
+            let historical = "[2026-11-28T14:51:41.995Z] [ERROR] [refresh] [session=pending] Older error"
+            try historical.write(to: directory.appendingPathComponent("debug-001.log"), atomically: true, encoding: .utf8)
+            try current.joined(separator: "\n").write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+
+            let page = DashboardLogsPage(visibility: { _ in true })
+            let viewer = page.makeViewer()
+            viewer.frame.size = NSSize(width: 620, height: 562)
+            viewer.layoutSubtreeIfNeeded()
+            let table = try XCTUnwrap(descendantTable(in: viewer))
+            let picker = try XCTUnwrap(descendant(NSPopUpButton.self, in: viewer))
+            let hint = try XCTUnwrap(descendant(DashboardLogTruncationButton.self, in: viewer))
+            let count = try XCTUnwrap(hint.superview?.subviews.compactMap { $0 as? NSTextField }
+                .first { !($0 is NSSearchField) })
+            waitUntil { table.numberOfRows == 1000 }
+            XCTAssertEqual(count.stringValue, "Latest \(1000.formatted()) entries")
+
+            picker.selectItem(at: 3)
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            waitUntil { table.numberOfRows == 1 }
+            XCTAssertEqual(count.stringValue, "Found 1 entries")
+            XCTAssertTrue(hint.toolTip?.contains("Searched all retained logs") == true)
+
+            picker.selectItem(at: 0)
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            waitUntil { table.numberOfRows == 1000 }
+            XCTAssertEqual(count.stringValue, "Latest \(1000.formatted()) entries")
+            XCTAssertTrue(page.followsTail)
+        }
+    }
+
+    private func withLogDirectory(_ body: (URL) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        SwitchLog.setTestingDirectory(directory)
+        defer {
+            SwitchLog.setTestingDirectory(nil)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try body(directory)
+    }
+
     private func renderAt2x(_ view: NSView) throws -> NSBitmapImageRep {
         let bounds = view.bounds
         let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2),
