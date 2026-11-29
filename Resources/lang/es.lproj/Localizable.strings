@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "%1$@ entradas";
 "dashboard.logs.page.filtered_count" = "%1$@ de %2$@ entradas";
 "dashboard.logs.page.no_matches" = "No hay registros coincidentes";
+"dashboard.logs.page.clear_filters" = "Borrar filtros";
 "dashboard.logs.page.preview_truncated" = "Solo se muestran los últimos 160 KB.";
 "dashboard.logs.page.use_export" = "Usa Exportar registros para obtener el registro completo.";
 "dashboard.logs.page.new_logs" = "%1$@ entradas nuevas";

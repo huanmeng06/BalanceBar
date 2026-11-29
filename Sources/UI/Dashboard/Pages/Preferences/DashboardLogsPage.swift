@@ -5,13 +5,18 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let table = DashboardLogTableView()
     private let scroll = DashboardLogScrollView()
     private let listPane = NSView()
+    private lazy var listHeight = listPane.heightAnchor.constraint(equalToConstant: 96)
+    private let detailDivider = NSBox()
+    private lazy var detailDividerHeight = detailDivider.heightAnchor.constraint(equalToConstant: 0)
+    private lazy var statusCenter = statusStack.centerYAnchor.constraint(equalTo: scroll.centerYAnchor)
     private let detailPane = DashboardLogDetailPane()
     private let detailPlaceholder = NSTextField(labelWithString: "")
     private var detailKey: DetailSelection?
     private var detailDocument: DashboardLogDetailDocument?
-    private lazy var detailHeight = detailPane.heightAnchor.constraint(equalToConstant: DashboardLogViewer.placeholderHeight)
+    private lazy var detailHeight = detailPane.heightAnchor.constraint(equalToConstant: 0)
 
     private enum DetailSelection: Equatable {
+        case hidden
         case none
         case multiple(Int)
         case entry(Int, DashboardLogFilter)
@@ -23,6 +28,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let statusIcon = NSImageView()
     private let status = NSTextField(wrappingLabelWithString: "")
     private let statusStack = NSStackView()
+    private let clearFiltersButton = DashboardLogClearFiltersButton()
     private var filter = DashboardLogFilter()
     private var searchTask: DispatchWorkItem?
     private var refreshGeneration = 0
@@ -102,6 +108,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         levelPicker.setAccessibilityLabel(tr(.keyDashboardLogsPageFilterAccessibility))
         search.placeholderString = tr(.keyDashboardLogsPageSearch)
         search.setAccessibilityLabel(search.placeholderString)
+        clearFiltersButton.title = tr(.keyDashboardLogsPageClearFilters)
+        clearFiltersButton.setAccessibilityLabel(clearFiltersButton.title)
         updateDetail()
         updateVisibility()
         return viewer
@@ -201,7 +209,13 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         status.alignment = .center
         statusStack.addArrangedSubview(statusIcon)
         statusStack.addArrangedSubview(status)
+        statusStack.addArrangedSubview(clearFiltersButton)
         statusStack.isHidden = true
+        status.maximumNumberOfLines = 2
+        status.lineBreakMode = .byTruncatingTail
+        clearFiltersButton.target = self
+        clearFiltersButton.action = #selector(clearFilters)
+        clearFiltersButton.isHidden = true
 
         newLogsButton.target = self
         newLogsButton.action = #selector(jumpToNewLogs)
@@ -209,7 +223,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         newLogsButton.acceptsPointer = false
         newLogsButton.alphaValue = 0
 
-        let detailDivider = NSBox()
         detailDivider.boxType = .separator
         detailPlaceholder.textColor = .secondaryLabelColor
         detailPlaceholder.font = .systemFont(ofSize: 12)
@@ -251,11 +264,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             listPane.topAnchor.constraint(equalTo: divider.bottomAnchor),
             listPane.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             listPane.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            listPane.heightAnchor.constraint(equalToConstant: DashboardAdvancedPage.logListHeight),
+            listHeight,
             detailDivider.topAnchor.constraint(equalTo: listPane.bottomAnchor),
             detailDivider.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             detailDivider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            detailDivider.heightAnchor.constraint(equalToConstant: 1),
+            detailDividerHeight,
             detailPane.topAnchor.constraint(equalTo: detailDivider.bottomAnchor),
             detailPane.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             detailPane.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
@@ -266,7 +279,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             newLogsButton.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             newLogsButton.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -10),
             statusStack.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
-            statusStack.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            statusCenter,
             statusStack.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -48),
             statusIcon.widthAnchor.constraint(equalToConstant: 24),
             statusIcon.heightAnchor.constraint(equalToConstant: 24)
@@ -404,10 +417,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let retained = Set(oldEntries.suffix(overlap).map(\.id))
         let hasStableOverlap = overlap > 0 && oldEntries.suffix(overlap).map(\.id) == update.entries.prefix(overlap).map(\.id)
         entries = update.entries
-        updateStatus(snapshot: update.result)
-        updateDisplayedEntries()
-
         updatingRows = true
+        updateStatus(snapshot: update.result)
+        let listResized = updateDisplayedEntries()
         if hasStableOverlap || oldEntries.isEmpty || entries.isEmpty {
             let replaceNotices = oldNotices != notices
             var removed = IndexSet(oldVisible.indices.filter { !retained.contains(oldVisible[$0].id) }
@@ -437,6 +449,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
         let selection = selectionIndexes(for: selected)
         if table.selectedRowIndexes != selection { table.selectRowIndexes(selection, byExtendingSelection: false) }
+        updateDetail()
+        if listResized { viewer.layoutSubtreeIfNeeded() }
         if followsTail {
             scrollToBottom()
         } else if let anchor = position.id, let row = row(forID: anchor) {
@@ -447,7 +461,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             scrollToBottom()
         }
         updatingRows = false
-        updateDetail()
         clearNewLogsIfFollowing()
     }
 
@@ -514,7 +527,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func updateNewLogsButton() {
         let count = (latestEntries ?? []).lazy.filter { self.unseenIDs.contains($0.id) && self.filter.matches($0) }.count
-        let show = count > 0
+        let rowsHeight = CGFloat(table.numberOfRows) * DashboardLogRowView.headerHeight
+        let show = count > 0 && rowsHeight > DashboardAdvancedPage.logListMaxHeight
         if show {
             newLogsButton.isHidden = false
             let number = count.formatted()
@@ -546,6 +560,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func showStatus(_ message: String, symbol: String? = nil) {
         status.stringValue = message
+        status.toolTip = symbol == "exclamationmark.triangle" ? message : nil
         statusIcon.isHidden = symbol == nil
         statusIcon.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         statusIcon.contentTintColor = symbol == "exclamationmark.triangle" ? .systemOrange : .secondaryLabelColor
@@ -572,6 +587,15 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         if sender.stringValue.isEmpty { applyFilter() }
     }
 
+    @objc private func clearFilters() {
+        if viewer.window?.firstResponder === clearFiltersButton {
+            viewer.window?.makeFirstResponder(search)
+        }
+        levelPicker.selectItem(at: 0)
+        followsTail = true
+        clearSearch()
+    }
+
     private func clearSearch() {
         search.stringValue = ""
         if let editor = search.currentEditor() { editor.string = "" }
@@ -594,17 +618,18 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         filter = next
         if !entries.isEmpty { showStatus(tr(.keyDashboardLogsPageNoMatches)) }
         updatingRows = true
-        updateDisplayedEntries()
+        let listResized = updateDisplayedEntries()
         table.reloadData()
         table.selectRowIndexes(selectionIndexes(for: selected), byExtendingSelection: false)
+        updateDetail()
+        if listResized { viewer.layoutSubtreeIfNeeded() }
         if followsTail { scrollToBottom() }
         else if let row = table.selectedRowIndexes.first { table.scrollRowToVisible(row) }
         updatingRows = false
-        updateDetail()
         clearNewLogsIfFollowing()
     }
 
-    private func updateDisplayedEntries() {
+    private func updateDisplayedEntries() -> Bool {
         visibleEntries = entries.filter(filter.matches)
         var previous: Date?
         timestamps = visibleEntries.map { entry in
@@ -624,7 +649,35 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         count.stringValue = filter.isActive
             ? tr(.keyDashboardLogsPageFilteredCount, arguments: [visible, total])
             : tr(.keyDashboardLogsPageCount, arguments: [total])
-        statusStack.isHidden = !visibleEntries.isEmpty
+        return updateListHeight()
+    }
+
+    static func listHeight(notices: Int, rows: Int, showsIcon: Bool) -> CGFloat {
+        let noticeHeight = CGFloat(notices) * DashboardLogRowView.headerHeight
+        if rows == 0 { return noticeHeight + (showsIcon ? 96 : 72) }
+        return min(DashboardAdvancedPage.logListMaxHeight, noticeHeight + CGFloat(rows) * DashboardLogRowView.headerHeight)
+    }
+
+    private func updateListHeight() -> Bool {
+        let hasEntries = !visibleEntries.isEmpty
+        let showsIcon = !statusIcon.isHidden
+        let height = Self.listHeight(notices: notices.count, rows: visibleEntries.count, showsIcon: showsIcon)
+        statusStack.isHidden = hasEntries
+        let hidesClear = hasEntries || entries.isEmpty || !filter.isActive
+        if hidesClear, viewer.window?.firstResponder === clearFiltersButton {
+            viewer.window?.makeFirstResponder(search.isEnabled ? search : table)
+        }
+        clearFiltersButton.isHidden = hidesClear
+        statusStack.orientation = showsIcon ? .vertical : .horizontal
+        statusStack.alignment = showsIcon ? .centerX : .centerY
+        statusCenter.constant = CGFloat(notices.count) * DashboardLogRowView.headerHeight / 2
+        detailDivider.isHidden = !hasEntries
+        detailPane.isHidden = !hasEntries
+        detailDividerHeight.constant = hasEntries ? 1 : 0
+        guard listHeight.constant != height else { return false }
+        listHeight.constant = height
+        viewer.listHeight = height
+        return true
     }
 
     private func selectionIndexes(for selected: Set<Int>) -> IndexSet {
@@ -744,7 +797,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let selection = table.selectedRowIndexes
         let selected = selection.count == 1 ? entry(at: selection.first ?? -1) : nil
         let key: DetailSelection
-        if let selected {
+        if visibleEntries.isEmpty {
+            key = .hidden
+        } else if let selected {
             key = .entry(selected.id, filter)
         } else if selection.count > 1 {
             key = .multiple(selection.count)
@@ -771,7 +826,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             detailPlaceholder.stringValue = selection.count > 1
                 ? tr(.keyDashboardLogsPageMultipleSelection, arguments: [selection.count.formatted()])
                 : tr(.keyDashboardLogsPageSelectEntry)
-            setDetailHeight(DashboardLogViewer.placeholderHeight)
+            setDetailHeight(key == .hidden ? nil : DashboardLogViewer.placeholderHeight)
         }
     }
 
@@ -783,9 +838,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         setDetailHeight(document.frame.height)
     }
 
-    private func setDetailHeight(_ height: CGFloat) {
-        guard detailHeight.constant != height else { return }
-        detailHeight.constant = height
+    private func setDetailHeight(_ height: CGFloat?) {
+        guard viewer.detailHeight != height else { return }
+        detailHeight.constant = height ?? 0
         viewer.detailHeight = height
     }
 
@@ -876,7 +931,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
 private final class DashboardLogViewer: NSView {
     static let placeholderHeight: CGFloat = 40
-    var detailHeight = placeholderHeight {
+    var listHeight: CGFloat = 96 {
+        didSet { invalidateIntrinsicContentSize() }
+    }
+    var detailHeight: CGFloat? {
         didSet { invalidateIntrinsicContentSize() }
     }
     var layoutDetails: (() -> Void)?
@@ -886,7 +944,7 @@ private final class DashboardLogViewer: NSView {
     #endif
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: DashboardAdvancedPage.logViewerFixedHeight + detailHeight)
+        NSSize(width: NSView.noIntrinsicMetric, height: DashboardAdvancedPage.logViewerHeight(listHeight: listHeight, detailHeight: detailHeight))
     }
 
     override func layout() {
@@ -1308,6 +1366,67 @@ final class DashboardLogNewEntriesButton: NSControl {
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled, acceptsPointer, let action else { return false }
         return sendAction(action, to: target)
+    }
+}
+
+private final class DashboardLogClearFiltersButton: NSButton {
+    private var pointerInside = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isBordered = false
+        setButtonType(.momentaryChange)
+        font = .systemFont(ofSize: 12)
+        focusRingType = .exterior
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var title: String {
+        didSet { updateTitle() }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateTitle()
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeInKeyWindow],
+                                       owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        pointerInside = true
+        updateTitle()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        pointerInside = false
+        updateTitle()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}" {
+            performClick(nil)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    private func updateTitle() {
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 12),
+            .foregroundColor: NSColor.controlAccentColor,
+            .underlineStyle: pointerInside ? NSUnderlineStyle.single.rawValue : 0
+        ])
     }
 }
 

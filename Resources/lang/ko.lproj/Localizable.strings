@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "총 %1$@개";
 "dashboard.logs.page.filtered_count" = "%2$@개 중 %1$@개 표시";
 "dashboard.logs.page.no_matches" = "조건에 맞는 로그가 없습니다";
+"dashboard.logs.page.clear_filters" = "필터 지우기";
 "dashboard.logs.page.preview_truncated" = "최근 160KB만 표시합니다.";
 "dashboard.logs.page.use_export" = "전체 로그는 로그 내보내기를 사용하세요.";
 "dashboard.logs.page.new_logs" = "새 로그 %1$@개";

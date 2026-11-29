@@ -725,11 +725,12 @@ final class DashboardLogEntryTests: XCTestCase {
         let list = try XCTUnwrap(table.enclosingScrollView)
         waitUntil { table.numberOfRows == 2 }
         func assertHeights(_ detail: CGFloat, line: UInt = #line) {
-            let total = DashboardAdvancedPage.logViewerFixedHeight + detail
+            let total = DashboardAdvancedPage.logViewerHeight(listHeight: 40, detailHeight: detail)
             XCTAssertEqual(viewer.intrinsicContentSize.height, total, accuracy: 0.5, line: line)
             XCTAssertEqual(host.frame.height, total, accuracy: 0.5, line: line)
-            XCTAssertEqual(list.frame.height, 260, accuracy: 0.5, line: line)
+            XCTAssertEqual(list.frame.height, 40, accuracy: 0.5, line: line)
         }
+        layout()
         assertHeights(40)
 
         table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
@@ -769,6 +770,94 @@ final class DashboardLogEntryTests: XCTestCase {
         table.deselectAll(nil)
         layout()
         assertHeights(40)
+    }
+
+    func testListHeightIncludesNoticesAndCapsVisibleRows() {
+        XCTAssertEqual(DashboardLogsPage.listHeight(notices: 1, rows: 0, showsIcon: false), 92)
+        XCTAssertEqual(DashboardLogsPage.listHeight(notices: 0, rows: 0, showsIcon: true), 96)
+        XCTAssertEqual(DashboardLogsPage.listHeight(notices: 1, rows: 3, showsIcon: false), 80)
+        XCTAssertEqual(DashboardLogsPage.listHeight(notices: 0, rows: 13, showsIcon: false), 260)
+        XCTAssertEqual(DashboardLogsPage.listHeight(notices: 0, rows: 500, showsIcon: false), 260)
+    }
+
+    @MainActor
+    func testCompactFilterStatusGrowsWithLiveErrorsAndCanClearFilters() throws {
+        let language = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = language }
+        let lines = (0..<30).map { prefix + "Event \($0)" }
+        let source = LiveLogSource(lines)
+        source.set(lines, truncated: true)
+        var time: TimeInterval = 0
+        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
+        let viewer = page.makeViewer()
+        viewer.frame.size = NSSize(width: 620, height: 362)
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        let scroll = try XCTUnwrap(table.enclosingScrollView)
+        let picker = try XCTUnwrap(descendant(NSPopUpButton.self, in: viewer))
+        let search = try XCTUnwrap(descendant(NSSearchField.self, in: viewer))
+        let clear = try XCTUnwrap(descendant(NSButton.self, in: viewer, where: { $0.title == tr(.keyDashboardLogsPageClearFilters) }))
+        waitUntil { table.numberOfRows == 31 }
+
+        picker.selectItem(at: 3)
+        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+        XCTAssertEqual(table.numberOfRows, 1)
+        viewer.layoutSubtreeIfNeeded()
+        XCTAssertEqual(scroll.frame.height, 92)
+        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 92, detailHeight: nil))
+        XCTAssertFalse(clear.isHidden)
+        let stack = try XCTUnwrap(clear.superview)
+        let center = scroll.convert(NSPoint(x: stack.bounds.midX, y: stack.bounds.midY), from: stack)
+        XCTAssertEqual(center.y, scroll.isFlipped ? 56 : 36, accuracy: 1)
+
+        func error(_ index: Int) -> String {
+            "[2026-11-28T14:51:41.995Z] [ERROR] [refresh] [session=pending] Error \(index)"
+        }
+        source.set(lines + [error(0)], truncated: true)
+        time = 1
+        postLogAppend()
+        waitUntil { table.numberOfRows == 2 }
+        XCTAssertEqual(scroll.frame.height, 40)
+        XCTAssertLessThanOrEqual(table.rect(ofRow: 1).maxY, scroll.contentView.bounds.maxY)
+        XCTAssertEqual(viewer.intrinsicContentSize.height, DashboardAdvancedPage.logViewerHeight(listHeight: 40, detailHeight: 40))
+        XCTAssertTrue(clear.isHidden)
+
+        source.set(lines + (0..<14).map(error), truncated: true)
+        time = 2
+        postLogAppend()
+        waitUntil { table.numberOfRows == 15 }
+        XCTAssertEqual(scroll.frame.height, 260)
+        search.stringValue = "impossible"
+        search.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: search))
+        waitUntil { !clear.isHidden }
+        clear.performClick(nil)
+        XCTAssertEqual(picker.indexOfSelectedItem, 0)
+        XCTAssertTrue(search.stringValue.isEmpty)
+        XCTAssertTrue(page.followsTail)
+        XCTAssertEqual(scroll.contentView.bounds.maxY, table.bounds.maxY, accuracy: 2)
+        XCTAssertTrue(clear.isHidden)
+    }
+
+    @MainActor
+    func testEmptyAndFailedSnapshotsUseCompactIconStatus() throws {
+        for result: SwitchLog.ReadResult in [.empty, .failure("Read error with a diagnostic explanation")] {
+            let page = DashboardLogsPage(visibility: { _ in true }) { result }
+            let viewer = page.makeViewer()
+            viewer.frame.size = NSSize(width: 620, height: 157)
+            viewer.layoutSubtreeIfNeeded()
+            let table = try XCTUnwrap(descendantTable(in: viewer))
+            let scroll = try XCTUnwrap(table.enclosingScrollView)
+            let label = result == .empty ? tr(.keyDashboardLogsPageNoLogsYet) : "Read error with a diagnostic explanation"
+            waitUntil { self.descendant(NSTextField.self, in: viewer, where: { $0.stringValue == label }) != nil }
+            XCTAssertEqual(scroll.frame.height, 96)
+            XCTAssertEqual(viewer.intrinsicContentSize.height, 157)
+            let clear = try XCTUnwrap(descendant(NSButton.self, in: viewer, where: { $0.title == tr(.keyDashboardLogsPageClearFilters) }))
+            XCTAssertTrue(clear.isHidden)
+            let status = try XCTUnwrap(descendant(NSTextField.self, in: viewer, where: { $0.stringValue == label }))
+            XCTAssertEqual(status.maximumNumberOfLines, 2)
+            if result != .empty { XCTAssertEqual(status.toolTip, label) }
+        }
     }
 
     private func renderAt2x(_ view: NSView) throws -> NSBitmapImageRep {

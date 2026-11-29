@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "全 %1$@ 件";
 "dashboard.logs.page.filtered_count" = "%2$@ 件中 %1$@ 件を表示";
 "dashboard.logs.page.no_matches" = "条件に一致するログがありません";
+"dashboard.logs.page.clear_filters" = "フィルタを解除";
 "dashboard.logs.page.preview_truncated" = "直近の 160 KB のみ表示しています。";
 "dashboard.logs.page.use_export" = "完全なログは「ログを書き出す」を使用してください。";
 "dashboard.logs.page.new_logs" = "新しいログ %1$@ 件";

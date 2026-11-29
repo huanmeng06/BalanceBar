@@ -449,6 +449,7 @@
     case keyDashboardLogsPageCount = "dashboard.logs.page.count"
     case keyDashboardLogsPageFilteredCount = "dashboard.logs.page.filtered_count"
     case keyDashboardLogsPageNoMatches = "dashboard.logs.page.no_matches"
+    case keyDashboardLogsPageClearFilters = "dashboard.logs.page.clear_filters"
     case keyDashboardLogsPagePreviewTruncated = "dashboard.logs.page.preview_truncated"
     case keyDashboardLogsPageUseExport = "dashboard.logs.page.use_export"
     case keyDashboardLogsPageNewLogs = "dashboard.logs.page.new_logs"

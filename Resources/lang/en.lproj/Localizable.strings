@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "%1$@ entries";
 "dashboard.logs.page.filtered_count" = "Showing %1$@ / %2$@ entries";
 "dashboard.logs.page.no_matches" = "No matching logs";
+"dashboard.logs.page.clear_filters" = "Clear Filters";
 "dashboard.logs.page.preview_truncated" = "Only the most recent 160 KB is shown.";
 "dashboard.logs.page.use_export" = "Use Export Logs for the full log.";
 "dashboard.logs.page.new_logs" = "%1$@ new log entries";

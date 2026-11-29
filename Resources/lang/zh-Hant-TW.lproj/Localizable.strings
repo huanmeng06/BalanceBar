@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "共 %1$@ 筆";
 "dashboard.logs.page.filtered_count" = "顯示 %1$@ / %2$@ 筆";
 "dashboard.logs.page.no_matches" = "沒有符合條件的日誌";
+"dashboard.logs.page.clear_filters" = "清除篩選";
 "dashboard.logs.page.preview_truncated" = "只顯示最近 160 KB。";
 "dashboard.logs.page.use_export" = "完整日誌請用「匯出」。";
 "dashboard.logs.page.new_logs" = "%1$@ 筆新日誌";

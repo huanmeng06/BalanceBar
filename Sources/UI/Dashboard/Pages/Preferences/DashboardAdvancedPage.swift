@@ -1,8 +1,11 @@
 import AppKit
 
 final class DashboardAdvancedPage {
-    static let logListHeight: CGFloat = 260
-    static let logViewerFixedHeight = 12 + 36 + 1 + logListHeight + 1 + 12
+    static let logListMaxHeight: CGFloat = 260
+
+    static func logViewerHeight(listHeight: CGFloat, detailHeight: CGFloat?) -> CGFloat {
+        12 + 36 + 1 + listHeight + (detailHeight.map { 1 + $0 } ?? 0) + 12
+    }
     static let logViewerHostIdentifier = NSUserInterfaceItemIdentifier(
         "dashboard.advanced.logViewer"
     )

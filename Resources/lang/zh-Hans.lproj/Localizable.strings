@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "共 %1$@ 条";
 "dashboard.logs.page.filtered_count" = "显示 %1$@ / %2$@ 条";
 "dashboard.logs.page.no_matches" = "没有符合条件的日志";
+"dashboard.logs.page.clear_filters" = "清除筛选";
 "dashboard.logs.page.preview_truncated" = "只显示最近 160 KB。";
 "dashboard.logs.page.use_export" = "完整日志请用「导出」。";
 "dashboard.logs.page.new_logs" = "%1$@ 条新日志";

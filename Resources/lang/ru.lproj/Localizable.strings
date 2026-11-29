@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "Всего %1$@";
 "dashboard.logs.page.filtered_count" = "Показано %1$@ из %2$@";
 "dashboard.logs.page.no_matches" = "Совпадений в журнале нет";
+"dashboard.logs.page.clear_filters" = "Сбросить фильтры";
 "dashboard.logs.page.preview_truncated" = "Показаны только последние 160 КБ.";
 "dashboard.logs.page.use_export" = "Для полного журнала используйте экспорт.";
 "dashboard.logs.page.new_logs" = "Новые записи: %1$@";

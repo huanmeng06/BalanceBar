@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "%1$@ Einträge";
 "dashboard.logs.page.filtered_count" = "%1$@ / %2$@ Einträge";
 "dashboard.logs.page.no_matches" = "Keine passenden Protokolleinträge";
+"dashboard.logs.page.clear_filters" = "Filter zurücksetzen";
 "dashboard.logs.page.preview_truncated" = "Nur die letzten 160 KB werden angezeigt.";
 "dashboard.logs.page.use_export" = "Für das vollständige Protokoll „Protokolle exportieren“ verwenden.";
 "dashboard.logs.page.new_logs" = "%1$@ neue Protokolleinträge";

@@ -587,6 +587,7 @@
 "dashboard.logs.page.count" = "%1$@ entrées";
 "dashboard.logs.page.filtered_count" = "%1$@ / %2$@ entrées affichées";
 "dashboard.logs.page.no_matches" = "Aucune entrée correspondante";
+"dashboard.logs.page.clear_filters" = "Effacer les filtres";
 "dashboard.logs.page.preview_truncated" = "Seuls les 160 derniers Ko sont affichés.";
 "dashboard.logs.page.use_export" = "Exportez les journaux pour en obtenir la totalité.";
 "dashboard.logs.page.new_logs" = "%1$@ nouvelles entrées";
