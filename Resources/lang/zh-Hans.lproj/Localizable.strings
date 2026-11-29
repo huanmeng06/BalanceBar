@@ -563,6 +563,8 @@
 "dashboard.logs.page.use_export" = "完整日志请用「导出」。";
 "dashboard.logs.page.new_logs" = "%1$@ 条新日志";
 "dashboard.logs.page.new_logs_announcement" = "有 %1$@ 条新日志";
+"dashboard.logs.page.select_entry" = "选中一条日志查看详情";
+"dashboard.logs.page.multiple_selection" = "已选中 %1$@ 条，按 ⌘C 拷贝";
 "dashboard.logs.page.copy_line" = "拷贝这一行";
 "dashboard.logs.page.copy_lines" = "拷贝 %1$@ 行";
 "dashboard.logs.page.copy_message" = "拷贝消息";

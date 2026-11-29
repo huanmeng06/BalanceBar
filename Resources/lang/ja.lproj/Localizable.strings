@@ -563,6 +563,8 @@
 "dashboard.logs.page.use_export" = "完全なログは「ログを書き出す」を使用してください。";
 "dashboard.logs.page.new_logs" = "新しいログ %1$@ 件";
 "dashboard.logs.page.new_logs_announcement" = "新しいログが %1$@ 件あります";
+"dashboard.logs.page.select_entry" = "ログを選択すると詳細が表示されます";
+"dashboard.logs.page.multiple_selection" = "%1$@ 件を選択中。⌘C でコピーできます。";
 "dashboard.logs.page.copy_line" = "この行をコピー";
 "dashboard.logs.page.copy_lines" = "%1$@ 行をコピー";
 "dashboard.logs.page.copy_message" = "メッセージをコピー";

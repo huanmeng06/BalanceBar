@@ -563,6 +563,8 @@
 "dashboard.logs.page.use_export" = "전체 로그는 로그 내보내기를 사용하세요.";
 "dashboard.logs.page.new_logs" = "새 로그 %1$@개";
 "dashboard.logs.page.new_logs_announcement" = "새 로그가 %1$@개 있습니다";
+"dashboard.logs.page.select_entry" = "상세 정보를 보려면 로그를 선택하세요";
+"dashboard.logs.page.multiple_selection" = "%1$@개 선택됨. ⌘C를 눌러 복사하세요.";
 "dashboard.logs.page.copy_line" = "이 줄 복사";
 "dashboard.logs.page.copy_lines" = "%1$@줄 복사";
 "dashboard.logs.page.copy_message" = "메시지 복사";

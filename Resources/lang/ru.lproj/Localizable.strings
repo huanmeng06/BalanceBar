@@ -563,6 +563,8 @@
 "dashboard.logs.page.use_export" = "Для полного журнала используйте экспорт.";
 "dashboard.logs.page.new_logs" = "Новые записи: %1$@";
 "dashboard.logs.page.new_logs_announcement" = "Количество новых записей: %1$@";
+"dashboard.logs.page.select_entry" = "Выберите запись журнала, чтобы увидеть подробности";
+"dashboard.logs.page.multiple_selection" = "Выбрано записей: %1$@. Нажмите ⌘C для копирования.";
 "dashboard.logs.page.copy_line" = "Копировать эту строку";
 "dashboard.logs.page.copy_lines" = "Копировать строки (%1$@)";
 "dashboard.logs.page.copy_message" = "Копировать сообщение";

@@ -81,50 +81,6 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testViewerRestoresSelectionAndExpansionAcrossRefresh() throws {
-        let first = prefix + "first; key=one"
-        let second = prefix + "second; key=two"
-        let third = prefix + "third; key=three"
-        var time: TimeInterval = 0
-        let source = NSLock()
-        var snapshots = [first + "\n" + second, second + "\n" + third]
-        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }) {
-            source.lock()
-            defer { source.unlock() }
-            return .data(snapshots.removeFirst(), truncated: false, warnings: [])
-        }
-        let viewer = page.makeViewer()
-        viewer.frame.size = NSSize(width: 620, height: 320)
-        viewer.layoutSubtreeIfNeeded()
-        let table = try XCTUnwrap(descendantTable(in: viewer))
-
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 2 }, object: nil)
-        wait(for: [loaded], timeout: 3)
-        table.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
-        let expand = try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ",
-            isARepeat: false, keyCode: 49
-        ))
-        table.keyDown(with: expand)
-        XCTAssertGreaterThan(table.rect(ofRow: 0).height, 20)
-        XCTAssertGreaterThan(table.rect(ofRow: 1).height, 20)
-
-        let expandedView = table.view(atColumn: 0, row: 1, makeIfNecessary: true)
-        XCTAssertNotNil(expandedView)
-
-        time = 1
-        NotificationCenter.default.post(name: SwitchLog.didAppendNotification, object: nil)
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            table.selectedRowIndexes == IndexSet(integer: 0)
-        }, object: nil)
-        wait(for: [restored], timeout: 3)
-        XCTAssertGreaterThan(table.rect(ofRow: 0).height, 20)
-        XCTAssertEqual(table.rect(ofRow: 1).height, 20)
-        XCTAssertTrue(table.view(atColumn: 0, row: 0, makeIfNecessary: true) === expandedView)
-    }
-
-    @MainActor
     func testViewerFiltersEntriesAndExcludesNoticesFromSelection() throws {
         let text = """
             \(prefix)starting
@@ -133,7 +89,7 @@ final class DashboardLogEntryTests: XCTestCase {
             """
         let page = DashboardLogsPage(visibility: { _ in true }) { .data(text, truncated: true, warnings: ["Example warning"]) }
         let viewer = page.makeViewer()
-        viewer.frame.size = NSSize(width: 620, height: 320)
+        viewer.frame.size = NSSize(width: 620, height: 440)
         viewer.layoutSubtreeIfNeeded()
         let table = try XCTUnwrap(descendantTable(in: viewer))
         let search = try XCTUnwrap(descendant(NSSearchField.self, in: viewer))
@@ -152,99 +108,25 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertEqual(search.stringValue, "")
         XCTAssertEqual(table.numberOfRows, 5)
         XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 3))
+        XCTAssertEqual(table.rowHeight, 20)
+        XCTAssertTrue((0..<table.numberOfRows).allSatisfy { table.rect(ofRow: $0).height == 20 })
     }
 
     @MainActor
-    func testMouseSelectionAndDisclosureAreIndependent() throws {
-        let text = (0..<4).map { prefix + "Sample \($0); key=value" }.joined(separator: "\n")
-        let page = DashboardLogsPage(visibility: { _ in true }) { .data(text, truncated: false, warnings: []) }
-        let viewer = page.makeViewer()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 320),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = viewer
-        viewer.layoutSubtreeIfNeeded()
-        let table = try XCTUnwrap(descendant(DashboardLogTableView.self, in: viewer))
-        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 4 }, object: nil)
-        wait(for: [loaded], timeout: 3)
-        XCTAssertTrue(window.makeFirstResponder(table))
-
-        var anchor = 0
-        func click(_ row: Int, x: CGFloat = 50, y: CGFloat = 10,
-                   count: Int = 1, flags: NSEvent.ModifierFlags = [], selectsThroughAppKit: Bool = true) throws {
-            let rect = table.rect(ofRow: row)
-            let location = table.convert(NSPoint(x: x, y: rect.minY + y), to: nil)
-            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: flags,
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: count, pressure: 1))
-            var forwarded = false
-            table.handleMouseDown(with: down) { event in
-                forwarded = true
-                XCTAssertTrue(event === down)
-                // Native tracking needs a live pointer. Apply the selection that this event requests.
-                if flags.contains(.shift) {
-                    table.selectRowIndexes(IndexSet(min(anchor, row)...max(anchor, row)), byExtendingSelection: false)
-                } else {
-                    anchor = row
-                    table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: flags.contains(.command))
-                }
-            }
-            XCTAssertEqual(forwarded, selectsThroughAppKit)
-        }
-
-        func isExpanded(_ row: Int) -> Bool { table.rect(ofRow: row).height > DashboardLogRowView.headerHeight }
-
-        try click(0)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 0))
-        XCTAssertFalse(isExpanded(0))
-
-        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 1, makeIfNecessary: true) as? DashboardLogCellView)
-        let arrowX = cell.convert(NSPoint(x: cell.bounds.width - 15, y: 10), to: table).x
-        try click(1, x: arrowX, flags: .command, selectsThroughAppKit: false)
-        XCTAssertTrue(isExpanded(1))
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 0))
-
-        try click(1, y: 26, selectsThroughAppKit: false)
-        XCTAssertTrue(isExpanded(1))
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 1))
-        XCTAssertTrue(window.firstResponder === table)
-
-        try click(1, count: 2)
-        XCTAssertFalse(isExpanded(1))
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 1))
-
-        try click(3, flags: .shift)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(1...3))
-        try click(0, flags: .command)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(0...3))
-        XCTAssertFalse((0..<4).contains(where: isExpanded))
-
-        try click(2)
-        try click(2, count: 2)
-        XCTAssertTrue(isExpanded(2))
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 2))
-    }
-
-    @MainActor
-    func testExpandedPanelKeepsNormalTextStyleWhenHeaderIsEmphasized() throws {
+    func testSelectedLogHeaderUsesEmphasisColors() throws {
         let entry = try XCTUnwrap(DashboardLogEntry.parse(prefix + "Ready; detail=value").first)
         let row = DashboardLogRowView()
         row.isSelected = true
         row.isEmphasized = true
         let cell = DashboardLogCellView()
         row.addSubview(cell)
-        let details = [DashboardLogDetailLine(kind: .field, key: "detail", value: "value")]
         cell.configure(entry: entry, timestamp: "14:51:41.995", layout: .init(width: 580, timeWidth: 86),
-                       filter: DashboardLogFilter(), expandable: true, expanded: true,
-                       details: details, animate: false, toggle: {})
+                       filter: DashboardLogFilter())
 
         let header = try XCTUnwrap(cell.subviews.first)
         let time = try XCTUnwrap(header.subviews.compactMap { $0 as? NSTextField }.first)
         XCTAssertEqual(row.interiorBackgroundStyle, .normal)
         XCTAssertEqual(time.textColor, .alternateSelectedControlTextColor)
-        let panel = try XCTUnwrap(cell.subviews.last)
-        let body = try XCTUnwrap(panel.subviews.first as? DashboardLogDetailTextView)
-        let storage = try XCTUnwrap(body.textStorage)
-        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .secondaryLabelColor)
-        XCTAssertEqual(storage.attribute(.foregroundColor, at: 7, effectiveRange: nil) as? NSColor, .labelColor)
         row.isEmphasized = false
         XCTAssertEqual(time.textColor, .secondaryLabelColor)
         row.isEmphasized = true
@@ -253,19 +135,18 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testAdaptivePanelLayoutMatchesActualFramesAndCategoryWidth() throws {
+    func testAdaptiveDetailLayoutMatchesActualFramesAndCategoryWidth() throws {
         let longKey = "window_occlusion_visible"
         let details: [DashboardLogDetailLine] = [
             .init(kind: .message, value: "Full message"),
             .init(kind: .field, key: longKey, value: "value"),
             .init(kind: .field, key: "reason", value: String(repeating: "x", count: 65)),
-            .init(kind: .separator),
             .init(kind: .metadata, value: "11-28 14:51:41.995 · UTC 14:51:41.995Z · Session pending")
         ]
         let layout = DashboardLogCellView.Layout(width: 606, timeWidth: 86)
         XCTAssertEqual(DashboardLogCellView.categoryWidth, 150)
         XCTAssertEqual(layout.messageX, layout.categoryX + DashboardLogCellView.categoryWidth + 6)
-        let frames = DashboardLogDetailLayout(details: details, width: layout.panelWidth)
+        let frames = DashboardLogDetailLayout(details: details, width: 420)
         let measured = (longKey as NSString).size(withAttributes: [.font: details[1].font]).width
         XCTAssertEqual(longKey.count, 24)
         XCTAssertEqual(frames.keyWidth, ceil(measured))
@@ -274,8 +155,7 @@ final class DashboardLogEntryTests: XCTestCase {
             .init(kind: .field, key: String(repeating: "a", count: 60), value: "")
         ], width: 400).keyWidth, 180)
         XCTAssertGreaterThan(frames.bodyFrame.height, 3 * 15)
-        let cell = try makeExpandedCell(details: details, width: layout.width)
-        let panel = try XCTUnwrap(cell.subviews.last)
+        let panel = DashboardLogDetailDocument(details: details, filter: .init(), width: 420)
         XCTAssertEqual(panel.frame.size.height, frames.height)
         XCTAssertEqual(panel.subviews.map(\.frame), [
             frames.bodyFrame, try XCTUnwrap(frames.separatorFrame), frames.metadataFrame
@@ -292,8 +172,8 @@ final class DashboardLogEntryTests: XCTestCase {
             .init(kind: .field, key: "window_occlusion_visible", value: "second-value"),
             .init(kind: .field, key: longKey, value: "third-value")
         ]
-        let cell = try makeExpandedCell(details: details, width: 660)
-        let body = try XCTUnwrap(cell.subviews.last?.subviews.first as? DashboardLogDetailTextView)
+        let panel = DashboardLogDetailDocument(details: details, filter: .init(), width: 660)
+        let body = try XCTUnwrap(panel.subviews.first as? DashboardLogDetailTextView)
         let manager = try XCTUnwrap(body.layoutManager)
         let container = try XCTUnwrap(body.textContainer)
         manager.ensureLayout(for: container)
@@ -317,7 +197,7 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testPanelCombinesMetadataAndOmitsItWithoutSession() throws {
+    func testDetailsCombineMetadataAndOmitItWithoutSession() throws {
         let previous = AppLanguage.selected
         AppLanguage.selected = .english
         defer { AppLanguage.selected = previous }
@@ -325,19 +205,14 @@ final class DashboardLogEntryTests: XCTestCase {
         let missing = "[2026-11-28T14:51:41.995Z] [INFO] [refresh] [session=] Ready; reason=timeout"
         let page = DashboardLogsPage(visibility: { _ in true }) { .data(raw + "\n" + missing, truncated: false, warnings: []) }
         let viewer = page.makeViewer()
-        viewer.frame.size = NSSize(width: 620, height: 320)
+        viewer.frame.size = NSSize(width: 620, height: 440)
         viewer.layoutSubtreeIfNeeded()
         let table = try XCTUnwrap(descendantTable(in: viewer))
         let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in table.numberOfRows == 2 }, object: nil)
         wait(for: [loaded], timeout: 3)
 
-        table.selectAll(nil)
-        let expand = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: 0, windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ",
-            isARepeat: false, keyCode: 49))
-        table.keyDown(with: expand)
-        let withSession = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true)?.subviews.last)
-        let withoutSession = try XCTUnwrap(table.view(atColumn: 0, row: 1, makeIfNecessary: true)?.subviews.last)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        let withSession = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
         let meta = try XCTUnwrap(withSession.subviews.last as? DashboardLogDetailTextView)
         let local = String(meta.string.split(separator: " · ")[0])
         XCTAssertEqual(meta.string, "\(local) · UTC 14:51:41.995Z · Session AE7E62F9")
@@ -347,8 +222,10 @@ final class DashboardLogEntryTests: XCTestCase {
             Session AE7E62F9-DE4F-4DAF-9221-0DA1DC1F5322
             """)
         XCTAssertEqual(withSession.subviews.filter { $0 is NSBox }.count, 1)
-        XCTAssertEqual(withoutSession.subviews.count, 1)
-        XCTAssertTrue(withoutSession.subviews.allSatisfy { $0 is DashboardLogDetailTextView })
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let withoutSession = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
+        XCTAssertEqual(withoutSession.subviews.filter { !$0.isHidden }.count, 1)
+        XCTAssertEqual((withoutSession.subviews.first as? NSTextView)?.string, "Ready\nreason\ttimeout")
     }
 
     @MainActor
@@ -401,7 +278,7 @@ final class DashboardLogEntryTests: XCTestCase {
         var time: TimeInterval = 0
         let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
         let viewer = page.makeViewer()
-        viewer.frame.size = NSSize(width: 620, height: 320)
+        viewer.frame.size = NSSize(width: 620, height: 440)
         viewer.layoutSubtreeIfNeeded()
         let table = try XCTUnwrap(descendantTable(in: viewer))
         let scroll = try XCTUnwrap(table.enclosingScrollView)
@@ -427,7 +304,6 @@ final class DashboardLogEntryTests: XCTestCase {
         let point = NSPoint(x: 0, y: table.rect(ofRow: 14).minY + 3)
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         scroll.contentView.scroll(to: point)
-        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         XCTAssertEqual(scroll.contentView.bounds.minY, point.y, accuracy: 0.5)
         source.set(Array(rows.dropFirst(3)) + [
             prefix + "At bottom", prefix + "Matches",
@@ -435,7 +311,10 @@ final class DashboardLogEntryTests: XCTestCase {
         ], truncated: true)
         time = 2
         postLogAppend()
-        waitUntil { table.numberOfRows == 40 && !button.isHidden }
+        waitUntil { !button.isHidden }
+        XCTAssertEqual(table.numberOfRows, 41)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        waitUntil { table.numberOfRows == 40 }
         // Three entries were trimmed, then one nonselectable notice was added.
         XCTAssertEqual(scroll.contentView.bounds.minY, table.rect(ofRow: 12).minY + 3, accuracy: 0.5)
         XCTAssertEqual(button.title, "1 new log entries")
@@ -451,40 +330,6 @@ final class DashboardLogEntryTests: XCTestCase {
         NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         waitUntil { button.isHidden }
         XCTAssertEqual(scroll.contentView.bounds.maxY, table.bounds.maxY, accuracy: 2)
-    }
-
-    @MainActor
-    func testLiveRefreshWaitsForDetailSelection() throws {
-        let source = LiveLogSource([prefix + "Ready; reason=timeout"])
-        var time: TimeInterval = 0
-        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
-        let viewer = page.makeViewer()
-        let window = DashboardSearchWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 320),
-                                           styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = viewer
-        viewer.layoutSubtreeIfNeeded()
-        let table = try XCTUnwrap(descendantTable(in: viewer))
-        let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
-        waitUntil { table.numberOfRows == 1 }
-        table.selectAll(nil)
-        let expand = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ",
-            isARepeat: false, keyCode: 49))
-        table.keyDown(with: expand)
-        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
-        let editor = try XCTUnwrap(cell.subviews.last?.subviews.last as? DashboardLogDetailTextView)
-        XCTAssertTrue(window.makeFirstResponder(editor))
-        editor.setSelectedRange(NSRange(location: 0, length: 5))
-        source.set([prefix + "Ready; reason=timeout", prefix + "New entry"])
-        time = 1
-        postLogAppend()
-        waitUntil { !button.isHidden }
-        XCTAssertEqual(table.numberOfRows, 1)
-        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 5))
-        XCTAssertTrue(window.makeFirstResponder(table))
-        waitUntil { table.numberOfRows == 2 }
-        XCTAssertFalse(button.isHidden)
-        XCTAssertTrue(table.view(atColumn: 0, row: 0, makeIfNecessary: true) === cell)
     }
 
     @MainActor
@@ -517,83 +362,17 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testDetailPanelHasBalancedPixelSpacingInBothAppearances() throws {
-        let details: [DashboardLogDetailLine] = [
-            .init(kind: .message, value: "First Message"),
-            .init(kind: .field, key: "reason", value: "Upper Field"),
-            .init(kind: .separator),
-            .init(kind: .metadata, value: "11-29 06:01:19.242 · UTC 11:01:19.242Z · Session A8DE3520")
-        ]
-        let entry = try XCTUnwrap(DashboardLogEntry.parse(prefix + "Ready; reason=timeout").first)
-        let layout = DashboardLogCellView.Layout(width: 660, timeWidth: 86)
-        let height = DashboardLogRowView.headerHeight
-            + DashboardLogCellView.detailHeight(details, width: layout.panelWidth) + 2 * DashboardLogCellView.panelGap
-
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let cell = DashboardLogCellView()
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: layout.width, height: height),
-                                  styleMask: [.titled], backing: .buffered, defer: false)
-            window.appearance = NSAppearance(named: appearance)
-            window.contentView = cell
-            cell.configure(entry: entry, timestamp: "11:01:19.242", layout: layout, filter: DashboardLogFilter(),
-                           expandable: true, expanded: true, details: details, animate: false, toggle: {})
-            let panel = try XCTUnwrap(cell.subviews.last)
-            let bitmap = try renderAt2x(panel)
-
-            func pixel(_ x: Int, _ y: Int) -> NSColor {
-                bitmap.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
-            }
-            func differs(_ first: NSColor, _ second: NSColor) -> Bool {
-                abs(first.redComponent - second.redComponent) > 0.06
-                    || abs(first.alphaComponent - second.alphaComponent) > 0.06
-            }
-            let sampleX = bitmap.pixelsWide - 40
-            let fillAlpha = pixel(sampleX, 2).alphaComponent
-            let borderRows = (0..<bitmap.pixelsHigh).filter { pixel(sampleX, $0).alphaComponent - fillAlpha > 0.03 }
-            let topBorder = try XCTUnwrap(borderRows.first)
-            let bottomBorder = try XCTUnwrap(borderRows.last)
-            XCTAssertEqual(topBorder, 0, appearance.rawValue)
-            XCTAssertEqual(bottomBorder, bitmap.pixelsHigh - 1, appearance.rawValue)
-            let inkRows = (2..<(bitmap.pixelsHigh - 2)).filter { y in
-                let background = pixel(bitmap.pixelsWide - 14, y)
-                return (22..<650).contains { x in differs(pixel(x, y), background) }
-            }
-            let first = try XCTUnwrap(inkRows.first)
-            let last = try XCTUnwrap(inkRows.last)
-            let above = CGFloat(first - topBorder) / 2
-            let below = CGFloat(bottomBorder - last) / 2
-            XCTAssertEqual(above, 9, accuracy: 1, appearance.rawValue)
-            XCTAssertEqual(below, 9, accuracy: 1, appearance.rawValue)
-            XCTAssertEqual(above, below, accuracy: 1, appearance.rawValue)
-            XCTAssertEqual(panel.frame.minY - DashboardLogRowView.headerHeight, height - panel.frame.maxY, accuracy: 0.5)
-            XCTAssertEqual(panel.frame.minY - DashboardLogRowView.headerHeight, 6, accuracy: 0.5)
-
-            let separator = try XCTUnwrap(panel.subviews.first(where: { $0 is NSBox }))
-            let separatorY = Int(separator.frame.minY * 2)
-            let preceding = try XCTUnwrap(inkRows.last(where: { $0 < separatorY - 2 }))
-            let following = try XCTUnwrap(inkRows.first(where: { $0 > separatorY + 2 }))
-            let upperGap = CGFloat(separatorY - 1 - preceding) / 2
-            let lowerGap = CGFloat(following - separatorY - 1) / 2
-            XCTAssertEqual(upperGap, 6, accuracy: 1, appearance.rawValue)
-            XCTAssertEqual(lowerGap, 6, accuracy: 1, appearance.rawValue)
-            XCTAssertEqual(upperGap, lowerGap, accuracy: 1, appearance.rawValue)
-        }
-    }
-
-    @MainActor
     func testDetailTextUsesOneLayoutBeforeAndAfterFocus() throws {
         let details: [DashboardLogDetailLine] = [
             .init(kind: .field, key: "reason", value: "timeout"),
             .init(kind: .field, key: "value", value: "123"),
-            .init(kind: .separator),
             .init(kind: .metadata, value: "11-29 06:01:19.242 · UTC 11:01:19.242Z · Session A8DE3520")
         ]
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let cell = try makeExpandedCell(details: details, width: 660)
-            let window = NSWindow(contentRect: cell.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+            let panel = DashboardLogDetailDocument(details: details, filter: .init(), width: 660)
+            let window = NSWindow(contentRect: panel.bounds, styleMask: [.titled], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: appearance)
-            window.contentView = cell
-            let panel = try XCTUnwrap(cell.subviews.last)
+            window.contentView = panel
             let blocks = panel.subviews.compactMap { $0 as? DashboardLogDetailTextView }
             XCTAssertEqual(blocks.count, 2)
             for block in blocks {
@@ -673,9 +452,6 @@ final class DashboardLogEntryTests: XCTestCase {
         let host = try XCTUnwrap(window.contentView)
         let row = DashboardLogRowView(frame: NSRect(x: 0, y: 30, width: 400, height: 90))
         host.addSubview(row)
-        let text = DashboardLogDetailTextView(frame: NSRect(x: 50, y: 25, width: 300, height: 40),
-                                              text: NSAttributedString(string: "Selectable log text"), singleLine: true)
-        row.addSubview(text)
         var cursors: [NSCursor] = []
         let button = DashboardLogNewEntriesButton(frame: NSRect(x: 130, y: 93, width: 140, height: 24),
                                                   reduceMotion: { true }, setCursor: { cursors.append($0) })
@@ -684,9 +460,8 @@ final class DashboardLogEntryTests: XCTestCase {
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
             timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
         XCTAssertIdentical(dashboardLogHitView(in: window, at: point), button)
-        text.cursorUpdate(with: event)
-        text.mouseMoved(with: event)
-        XCTAssertEqual(cursors, [.pointingHand, .pointingHand])
+        button.cursorUpdate(with: event)
+        XCTAssertEqual(cursors, [.pointingHand])
         row.updateHover(at: point)
         XCTAssertFalse(row.hovered)
 
@@ -795,200 +570,139 @@ final class DashboardLogEntryTests: XCTestCase {
     }
 
     @MainActor
-    func testDisclosureAndLiveScrollDeferRefreshAndPreserveTheSelectedAnchor() throws {
-        let rows = (0..<40).map { prefix + "Row \($0); reason=fixture" }
+    func testFixedRowsAndSelectedDetailSurviveLiveTrimWithTextFocus() throws {
+        let previous = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = previous }
+        let rows = (0..<95).map { prefix + "Message \($0); reason=fixture; value=example" }
         let source = LiveLogSource(rows)
         var time: TimeInterval = 0
-        var scrollTargets: [NSPoint] = []
-        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, animateClipOrigin: { clip, target in
-            scrollTargets.append(target)
-            clip.animator().setBoundsOrigin(target)
-        }, readSnapshot: source.read)
-        let window = DashboardSearchWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 320),
-                                           styleMask: [.titled], backing: .buffered, defer: false)
+        let page = DashboardLogsPage(now: { time }, visibility: { _ in true }, readSnapshot: source.read)
         let viewer = page.makeViewer()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 440),
+                              styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = viewer
         viewer.layoutSubtreeIfNeeded()
-        let table = try XCTUnwrap(descendantTable(in: viewer) as? DashboardLogTableView)
+        let table = try XCTUnwrap(descendant(DashboardLogTableView.self, in: viewer))
         let scroll = try XCTUnwrap(table.enclosingScrollView)
         let clip = scroll.contentView
+        let split = try XCTUnwrap(descendant(NSSplitView.self, in: viewer))
+        let detailPane = split.arrangedSubviews[1]
+        let bodyScroll = try XCTUnwrap(descendant(NSScrollView.self, in: detailPane))
+        let placeholder = try XCTUnwrap(descendant(NSTextField.self, in: detailPane))
         let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
-        let center = NotificationCenter.default
-        waitUntil { table.numberOfRows == 40 }
-        XCTAssertTrue(page.followsTail)
-        let originAtBottom = clip.bounds.minY
-        table.selectRowIndexes(IndexSet(integer: 36), byExtendingSelection: false)
+        waitUntil { table.numberOfRows == rows.count }
+        XCTAssertEqual(placeholder.stringValue, "Select a log entry to view its details")
+        XCTAssertTrue(bodyScroll.isHidden)
+
+        let row = 61
+        let oldY = table.rect(ofRow: row - 2).minY + 3
+        clip.scroll(to: .init(x: 0, y: oldY))
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown,
+            location: table.convert(.init(x: 50, y: table.rect(ofRow: row).midY), to: nil), modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        table.handleMouseDown(with: click) { _ in
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+        XCTAssertIdentical(window.firstResponder, table)
         XCTAssertFalse(page.followsTail)
-        source.set(rows + [prefix + "First new record"])
+        let document = try XCTUnwrap(bodyScroll.documentView as? DashboardLogDetailDocument)
+        let text = try XCTUnwrap(document.subviews.first as? DashboardLogDetailTextView)
+        XCTAssertEqual(text.string, "Message 61\nreason\tfixture\nvalue\texample")
+        XCTAssertTrue(window.makeFirstResponder(text))
+        XCTAssertIdentical(window.firstResponder, text)
+        let range = NSRange(location: 2, length: 5)
+        text.setSelectedRange(range)
+        let detailOrigin = bodyScroll.contentView.bounds.origin
+
+        source.set(Array(rows.dropFirst(30)) + (95..<125).map { prefix + "Message \($0); reason=fixture" }, truncated: false)
         time = 1
         postLogAppend()
-        waitUntil { table.numberOfRows == 41 && !button.isHidden }
-        XCTAssertEqual(clip.bounds.minY, originAtBottom, accuracy: 1)
+        waitUntil { table.selectedRow == row - 30 }
+        XCTAssertEqual(table.numberOfRows, 95)
+        XCTAssertTrue((0..<table.numberOfRows).allSatisfy { table.rect(ofRow: $0).height == 20 })
+        XCTAssertEqual(clip.bounds.minY, oldY - 30 * 20)
+        XCTAssertIdentical(bodyScroll.documentView, document)
+        XCTAssertIdentical(window.firstResponder, text)
+        XCTAssertEqual(text.selectedRange(), range)
+        XCTAssertEqual(bodyScroll.contentView.bounds.origin, detailOrigin)
+        XCTAssertFalse(button.isHidden)
 
-        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-        let reviewedRow = 26
-        clip.scroll(to: .init(x: 0, y: table.rect(ofRow: reviewedRow).minY - 40))
-        table.selectRowIndexes(IndexSet(integer: reviewedRow), byExtendingSelection: false)
-        let screenY = table.rect(ofRow: reviewedRow).minY - clip.bounds.minY
-        table.onToggle?(reviewedRow)
-        waitUntil { !page.isAnimatingDisclosure }
-        XCTAssertEqual(scrollTargets.count, 1)
-        XCTAssertEqual(table.rect(ofRow: reviewedRow).minY - clip.bounds.minY, screenY, accuracy: 1)
-        let cell = try XCTUnwrap(table.view(atColumn: 0, row: reviewedRow, makeIfNecessary: true))
-        let editor = try XCTUnwrap(cell.subviews.last?.subviews.last as? DashboardLogDetailTextView)
-        XCTAssertTrue(window.makeFirstResponder(editor))
-        table.onToggle?(reviewedRow)
+        table.selectRowIndexes(IndexSet([35, 36]), byExtendingSelection: false)
+        XCTAssertEqual(placeholder.stringValue, "2 selected. Press ⌘C to copy.")
+        XCTAssertTrue(bodyScroll.isHidden)
         XCTAssertIdentical(window.firstResponder, table)
-
-        source.set(Array(rows.dropFirst(3)) + [prefix + "First new record", prefix + "Second new record"])
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        source.set(Array(rows.dropFirst(31)) + (95..<125).map { prefix + "Message \($0); reason=fixture" })
         time = 2
         postLogAppend()
-        waitUntil { source.readCount == 3 && !page.isAnimatingDisclosure }
-        XCTAssertEqual(table.numberOfRows, 41)
-        XCTAssertEqual(scrollTargets.count, 2)
-        let yAfterCollapse = table.rect(ofRow: reviewedRow).minY - clip.bounds.minY
-        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        waitUntil { table.numberOfRows == 39 }
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: reviewedRow - 3))
-        XCTAssertEqual(table.rect(ofRow: reviewedRow - 3).minY - clip.bounds.minY, yAfterCollapse, accuracy: 1)
-
-        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
-        clip.scroll(to: .init(x: 0, y: table.bounds.maxY - clip.bounds.height))
-        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
-        XCTAssertTrue(page.followsTail)
-        source.set(Array(rows.dropFirst(3)) + [prefix + "First new record", prefix + "Second new record", prefix + "Third new record"])
-        time = 3
-        postLogAppend()
-        waitUntil { table.numberOfRows == 40 && button.isHidden }
-        XCTAssertEqual(clip.bounds.maxY, table.bounds.maxY, accuracy: 1)
+        waitUntil { table.selectedRow == -1 }
+        XCTAssertEqual(placeholder.stringValue, "Select a log entry to view its details")
+        XCTAssertTrue(bodyScroll.isHidden)
     }
 
     @MainActor
-    func testTallDisclosureAndBottomCollapseUseOneScrollTargetEach() throws {
-        let rows = (0..<30).map { index in
-            prefix + (index == 29 ? "Tall panel " + String(repeating: "long log text ", count: 300) : "Row \(index)")
-        }
-        let source = LiveLogSource(rows)
-        var targets: [CGFloat] = []
-        let page = DashboardLogsPage(visibility: { _ in true }, animateClipOrigin: { clip, target in
-            targets.append(target.y)
-            clip.animator().setBoundsOrigin(target)
-        }, readSnapshot: source.read)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 320),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+    func testDetailSplitKeepsHeightAndConstrainsDividerWhilePreservingTail() throws {
+        let rows = (0..<70).map { prefix + "Sample \($0)" }.joined(separator: "\n")
+        let page = DashboardLogsPage(visibility: { _ in true }) { .data(rows, truncated: false, warnings: []) }
         let viewer = page.makeViewer()
-        window.contentView = viewer
+        viewer.frame.size = NSSize(width: 640, height: 440)
         viewer.layoutSubtreeIfNeeded()
-        let table = try XCTUnwrap(descendantTable(in: viewer) as? DashboardLogTableView)
+        let split = try XCTUnwrap(descendant(NSSplitView.self, in: viewer))
+        let table = try XCTUnwrap(descendantTable(in: viewer))
         let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
-        waitUntil { table.numberOfRows == 30 }
-        table.onToggle?(29)
-        waitUntil { !page.isAnimatingDisclosure }
-        XCTAssertEqual(targets.count, 1)
-        XCTAssertEqual(clip.bounds.minY, table.rect(ofRow: 29).minY, accuracy: 1)
-
-        clip.scroll(to: .init(x: 0, y: table.bounds.maxY - clip.bounds.height))
-        table.onToggle?(29)
-        waitUntil { !page.isAnimatingDisclosure }
-        XCTAssertEqual(targets.count, 2)
-        XCTAssertEqual(try XCTUnwrap(targets.last), table.bounds.maxY - clip.bounds.height, accuracy: 1)
+        let listPane = split.arrangedSubviews[0]
+        let detailPane = split.arrangedSubviews[1]
+        waitUntil { table.numberOfRows == 70 }
+        XCTAssertEqual(detailPane.frame.height, 120, accuracy: 1)
+        XCTAssertEqual(listPane.frame.maxY + split.dividerThickness, detailPane.frame.minY, accuracy: 1)
         XCTAssertEqual(clip.bounds.maxY, table.bounds.maxY, accuracy: 1)
-    }
 
-    @MainActor
-    func testPanelIsReusedAndFocusReturnsToTableBeforeReplacementOrReload() throws {
-        let page = DashboardLogsPage(visibility: { _ in true }) {
-            .data(self.prefix + "Focusable row; detail=example", truncated: false, warnings: [])
-        }
-        let window = DashboardSearchWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 320),
-                                           styleMask: [.titled], backing: .buffered, defer: false)
-        let viewer = page.makeViewer()
-        window.contentView = viewer
+        split.setPosition(split.maxPossiblePositionOfDivider(at: 0), ofDividerAt: 0)
         viewer.layoutSubtreeIfNeeded()
-        let table = try XCTUnwrap(descendantTable(in: viewer) as? DashboardLogTableView)
-        waitUntil { table.numberOfRows == 1 }
-        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? DashboardLogCellView)
-        let point = cell.convert(NSPoint(x: cell.bounds.width - 15, y: 10), to: nil)
-        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
-            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-        XCTAssertIdentical(window.firstResponder, window)
-        table.handleMouseDown(with: click) { _ in XCTFail("Disclosure click should not select a row") }
-        XCTAssertIdentical(window.firstResponder, table)
-        XCTAssertEqual(table.selectedRow, 0)
-        waitUntil { !page.isAnimatingDisclosure }
-
-        let entry = try XCTUnwrap(DashboardLogEntry.parse(prefix + "Focusable row; detail=example").first)
-        let columns = DashboardLogCellView.Layout(width: cell.bounds.width, timeWidth: 86)
-        let details = [DashboardLogDetailLine(kind: .field, key: "detail", value: "example")]
-        func configure(width: CGFloat) {
-            cell.configure(entry: entry, timestamp: "14:51:41.995", layout: .init(width: width, timeWidth: 86),
-                           filter: .init(), expandable: true, expanded: true, details: details, animate: false, toggle: {})
-        }
-
-        configure(width: columns.width)
-        let panel = try XCTUnwrap(cell.subviews.last)
-        let editor = try XCTUnwrap(panel.subviews.first as? DashboardLogDetailTextView)
-        XCTAssertTrue(window.makeFirstResponder(editor))
-        configure(width: columns.width)
-        XCTAssertIdentical(cell.subviews.last, panel)
-        XCTAssertIdentical(window.firstResponder, editor)
-        configure(width: columns.width - 10)
-        XCTAssertNotIdentical(cell.subviews.last, panel)
-        XCTAssertIdentical(window.firstResponder, table)
-
-        let newEditor = try XCTUnwrap(cell.subviews.last?.subviews.first as? DashboardLogDetailTextView)
-        XCTAssertTrue(window.makeFirstResponder(newEditor))
-        table.reloadData()
-        XCTAssertIdentical(window.firstResponder, table)
-    }
-
-    @MainActor
-    func testDisclosureKeepsPendingRecordsUntilTheAnimationEnds() throws {
-        let rows = (0..<24).map { prefix + "Row \($0); reason=fixture" }
-        var time: TimeInterval = 0
-        let source = LiveLogSource(rows)
-        var animationChecked = false
-        weak var indicator: DashboardLogNewEntriesButton?
-        var page: DashboardLogsPage!
-        defer { page = nil }
-        page = DashboardLogsPage(now: { time }, visibility: { _ in true }, animateClipOrigin: { clip, target in
-            // Pump the run loop inside the animation transaction to deliver the read before it finishes.
-            source.set(rows + [self.prefix + "New entry"])
-            time = 1
-            self.postLogAppend()
-            self.waitUntil { source.readCount == 2 && indicator?.isHidden == false }
-            let table = clip.documentView as? NSTableView
-            XCTAssertTrue(page.isAnimatingDisclosure)
-            XCTAssertEqual(table?.numberOfRows, 24)
-            clip.animator().setBoundsOrigin(target)
-            animationChecked = true
-        }, readSnapshot: source.read)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 320),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        let viewer = page.makeViewer()
-        window.contentView = viewer
+        XCTAssertEqual(detailPane.frame.height, 72, accuracy: 1)
+        split.setPosition(split.minPossiblePositionOfDivider(at: 0), ofDividerAt: 0)
         viewer.layoutSubtreeIfNeeded()
-        let table = try XCTUnwrap(descendantTable(in: viewer) as? DashboardLogTableView)
-        let button = try XCTUnwrap(descendant(DashboardLogNewEntriesButton.self, in: viewer))
-        indicator = button
-        waitUntil { table.numberOfRows == 24 }
-        table.onToggle?(20)
-        XCTAssertTrue(animationChecked)
-        waitUntil { table.numberOfRows == 25 && !button.isHidden }
-        XCTAssertFalse(page.isAnimatingDisclosure)
+        XCTAssertEqual(detailPane.frame.height, split.bounds.height * 0.6, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(listPane.frame.height, 100)
+        XCTAssertEqual(clip.bounds.maxY, table.bounds.maxY, accuracy: 1)
+
+        let preferred = detailPane.frame.height
+        let oldListHeight = listPane.frame.height
+        viewer.frame.size.height += 55
+        viewer.layoutSubtreeIfNeeded()
+        XCTAssertEqual(detailPane.frame.height, preferred, accuracy: 1)
+        XCTAssertEqual(listPane.frame.height, oldListHeight + 55, accuracy: 1)
+
+        table.selectRowIndexes(IndexSet(integer: 25), byExtendingSelection: false)
+        let origin = table.rect(ofRow: 23).minY + 3
+        clip.scroll(to: .init(x: 0, y: origin))
+        let available = split.bounds.height - split.dividerThickness
+        split.setPosition(available - 120, ofDividerAt: 0)
         XCTAssertFalse(page.followsTail)
+        XCTAssertEqual(clip.bounds.minY, origin)
     }
 
-    private func makeExpandedCell(details: [DashboardLogDetailLine], width: CGFloat) throws -> DashboardLogCellView {
-        let entry = try XCTUnwrap(DashboardLogEntry.parse(prefix + "Ready").first)
-        let layout = DashboardLogCellView.Layout(width: width, timeWidth: 86)
-        let height = DashboardLogRowView.headerHeight
-            + DashboardLogCellView.detailHeight(details, width: layout.panelWidth) + 2 * DashboardLogCellView.panelGap
-        let cell = DashboardLogCellView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        cell.configure(entry: entry, timestamp: "14:51:41.995", layout: layout, filter: DashboardLogFilter(),
-                       expandable: true, expanded: true, details: details, animate: false, toggle: {})
-        return cell
+    @MainActor
+    func testDetailDividerRestoresItsSavedPosition() throws {
+        let page = DashboardLogsPage(visibility: { _ in true }) { .empty }
+        let viewer = page.makeViewer()
+        let size = NSSize(width: 640, height: 440)
+        viewer.frame.size = size
+        viewer.layoutSubtreeIfNeeded()
+        let split = try XCTUnwrap(descendant(NSSplitView.self, in: viewer))
+        XCTAssertEqual(split.autosaveName, "BalanceBar.DiagnosticLogs.Split")
+        let height = split.bounds.height - split.dividerThickness
+        split.setPosition(height - 155, ofDividerAt: 0)
+        XCTAssertEqual(split.arrangedSubviews[1].frame.height, 155, accuracy: 1)
+
+        let reopened = DashboardLogsPage(visibility: { _ in true }) { .empty }
+        let reopenedViewer = reopened.makeViewer()
+        reopenedViewer.frame.size = size
+        reopenedViewer.layoutSubtreeIfNeeded()
+        let reopenedSplit = try XCTUnwrap(descendant(NSSplitView.self, in: reopenedViewer))
+        XCTAssertEqual(reopenedSplit.arrangedSubviews[1].frame.height, 155, accuracy: 1)
+        reopenedSplit.setPosition(height - 120, ofDividerAt: 0)
     }
 
     private func renderAt2x(_ view: NSView) throws -> NSBitmapImageRep {

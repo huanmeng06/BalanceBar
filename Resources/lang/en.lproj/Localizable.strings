@@ -563,6 +563,8 @@
 "dashboard.logs.page.use_export" = "Use Export Logs for the full log.";
 "dashboard.logs.page.new_logs" = "%1$@ new log entries";
 "dashboard.logs.page.new_logs_announcement" = "%1$@ new log entries available";
+"dashboard.logs.page.select_entry" = "Select a log entry to view its details";
+"dashboard.logs.page.multiple_selection" = "%1$@ selected. Press ⌘C to copy.";
 "dashboard.logs.page.copy_line" = "Copy This Line";
 "dashboard.logs.page.copy_lines" = "Copy %1$@ Lines";
 "dashboard.logs.page.copy_message" = "Copy Message";

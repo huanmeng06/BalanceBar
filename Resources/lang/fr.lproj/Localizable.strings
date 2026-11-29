@@ -563,6 +563,8 @@
 "dashboard.logs.page.use_export" = "Exportez les journaux pour en obtenir la totalité.";
 "dashboard.logs.page.new_logs" = "%1$@ nouvelles entrées";
 "dashboard.logs.page.new_logs_announcement" = "%1$@ nouvelles entrées sont disponibles";
+"dashboard.logs.page.select_entry" = "Sélectionnez une entrée pour afficher ses détails";
+"dashboard.logs.page.multiple_selection" = "%1$@ sélectionnées. Appuyez sur ⌘C pour les copier.";
 "dashboard.logs.page.copy_line" = "Copier cette ligne";
 "dashboard.logs.page.copy_lines" = "Copier %1$@ lignes";
 "dashboard.logs.page.copy_message" = "Copier le message";

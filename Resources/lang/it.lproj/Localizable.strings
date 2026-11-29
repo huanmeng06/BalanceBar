@@ -563,6 +563,8 @@
 "dashboard.logs.page.use_export" = "Usa Esporta log per il log completo.";
 "dashboard.logs.page.new_logs" = "%1$@ nuove voci di log";
 "dashboard.logs.page.new_logs_announcement" = "Sono disponibili %1$@ nuove voci di log";
+"dashboard.logs.page.select_entry" = "Seleziona una voce del log per vederne i dettagli";
+"dashboard.logs.page.multiple_selection" = "%1$@ selezionate. Premi ⌘C per copiarle.";
 "dashboard.logs.page.copy_line" = "Copia questa riga";
 "dashboard.logs.page.copy_lines" = "Copia %1$@ righe";
 "dashboard.logs.page.copy_message" = "Copia messaggio";

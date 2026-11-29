@@ -1,9 +1,23 @@
 import AppKit
 
-final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSSplitViewDelegate {
     private let viewer = DashboardLogViewer()
     private let table = DashboardLogTableView()
     private let scroll = DashboardLogScrollView()
+    private let split = NSSplitView()
+    private let listPane = NSView()
+    private let detailPane = NSView()
+    private static let defaultDetailHeight: CGFloat = 120
+    private let detailScroll = NSScrollView()
+    private let detailPlaceholder = NSTextField(labelWithString: "")
+    private var detailKey: DetailSelection?
+    private var splitScrollPosition: ScrollPosition?
+
+    private enum DetailSelection: Equatable {
+        case none
+        case multiple(Int)
+        case entry(Int, DashboardLogFilter)
+    }
     private let levelPicker = NSPopUpButton()
     private let search = DashboardLogSearchField()
     private let count = NSTextField(labelWithString: "")
@@ -17,7 +31,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private var exportInProgress = false
     private var entries: [DashboardLogEntry] = []
     private var visibleEntries: [DashboardLogEntry] = []
-    private var expandedIDs: Set<Int> = []
     private var timestamps: [String] = []
     private struct Notice: Equatable {
         let symbol: String
@@ -30,7 +43,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let now: () -> TimeInterval
     private let schedule: (TimeInterval, DispatchWorkItem) -> Void
     private let visibilityOverride: ((NSView) -> Bool)?
-    private let animateClipOrigin: (NSClipView, NSPoint) -> Void
     private var isVisible = false
     private var reading = false
     private var dirty = true
@@ -41,8 +53,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private var nextLogID = 0
     private var unseenEntries: [DashboardLogEntry] = []
     private(set) var followsTail = true
-    private(set) var isAnimatingDisclosure = false
-    private var disclosureGeneration = 0
     private var isUserScrolling = false
     private var updatingRows = false
     #if DEBUG
@@ -67,14 +77,12 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         },
         visibility: ((NSView) -> Bool)? = nil,
-        animateClipOrigin: @escaping (NSClipView, NSPoint) -> Void = { $0.animator().setBoundsOrigin($1) },
         readSnapshot: @escaping () -> SwitchLog.ReadResult = SwitchLog.readSnapshot
     ) {
         self.readSnapshot = readSnapshot
         self.now = now
         self.schedule = schedule
         visibilityOverride = visibility
-        self.animateClipOrigin = animateClipOrigin
         super.init()
         configureViewer()
         observeLiveUpdates()
@@ -96,6 +104,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         levelPicker.setAccessibilityLabel(tr(.keyDashboardLogsPageFilterAccessibility))
         search.placeholderString = tr(.keyDashboardLogsPageSearch)
         search.setAccessibilityLabel(search.placeholderString)
+        updateDetail()
         updateVisibility()
         return viewer
     }
@@ -162,6 +171,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.autoresizingMask = [.width]
         table.usesAutomaticRowHeights = false
+        table.rowHeight = DashboardLogRowView.headerHeight
         table.intercellSpacing = .zero
         table.allowsMultipleSelection = true
         table.allowsEmptySelection = true
@@ -169,11 +179,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         table.backgroundColor = .clear
         table.dataSource = self
         table.delegate = self
-        table.onToggle = { [weak self] row in self?.changeExpansion(rows: IndexSet(integer: row), expand: nil) }
-        table.onKeyExpansion = { [weak self] expand in
-            guard let self else { return }
-            self.changeExpansion(rows: self.table.selectedRowIndexes, expand: expand)
-        }
         table.onCopy = { [weak self] in self?.copySelection() }
         table.menuForRow = { [weak self] row in self?.contextMenu(row: row) }
         table.onWidthChange = { [weak self] in self?.updateColumnWidth() }
@@ -206,9 +211,51 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         newLogsButton.acceptsPointer = false
         newLogsButton.alphaValue = 0
 
+        split.isVertical = false
+        split.dividerStyle = .thin
+        // Give AppKit a valid divider position before it restores a saved layout.
+        let splitHeight = DashboardAdvancedPage.logViewerHeight - 24 - 36 - 3
+        split.frame.size = NSSize(width: 600, height: splitHeight)
+        let listHeight = splitHeight - split.dividerThickness - Self.defaultDetailHeight
+        listPane.frame = NSRect(x: 0, y: 0, width: split.frame.width, height: listHeight)
+        detailPane.frame = NSRect(x: 0, y: listHeight + split.dividerThickness,
+                                  width: split.frame.width, height: Self.defaultDetailHeight)
+        split.addArrangedSubview(listPane)
+        split.addArrangedSubview(detailPane)
+        split.delegate = self
+        split.setHoldingPriority(.init(249), forSubviewAt: 0)
+        split.setHoldingPriority(.init(251), forSubviewAt: 1)
+        split.autosaveName = "BalanceBar.DiagnosticLogs.Split"
+
+        detailScroll.hasVerticalScroller = true
+        detailScroll.autohidesScrollers = true
+        detailScroll.drawsBackground = false
+        detailScroll.verticalScrollElasticity = .none
+        detailScroll.automaticallyAdjustsContentInsets = false
+        detailPlaceholder.textColor = .secondaryLabelColor
+        detailPlaceholder.font = .systemFont(ofSize: 12)
+        detailPlaceholder.alignment = .center
+        for view in [detailScroll, detailPlaceholder] as [NSView] {
+            detailPane.addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
+        }
+        for view in [scroll, statusStack, newLogsButton] {
+            listPane.addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
+        }
+        NSLayoutConstraint.activate([
+            detailScroll.topAnchor.constraint(equalTo: detailPane.topAnchor),
+            detailScroll.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor),
+            detailScroll.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor),
+            detailScroll.bottomAnchor.constraint(equalTo: detailPane.bottomAnchor),
+            detailPlaceholder.centerYAnchor.constraint(equalTo: detailPane.centerYAnchor),
+            detailPlaceholder.leadingAnchor.constraint(equalTo: detailPane.leadingAnchor, constant: 12),
+            detailPlaceholder.trailingAnchor.constraint(equalTo: detailPane.trailingAnchor, constant: -12)
+        ])
+
         viewer.addSubview(box)
         box.translatesAutoresizingMaskIntoConstraints = false
-        for view in [bar, divider, scroll, statusStack, newLogsButton] {
+        for view in [bar, divider, split] {
             background.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
@@ -225,10 +272,14 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             divider.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
             divider.heightAnchor.constraint(equalToConstant: 1),
-            scroll.topAnchor.constraint(equalTo: divider.bottomAnchor),
-            scroll.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -1),
+            split.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            split.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            split.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            split.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -1),
+            scroll.topAnchor.constraint(equalTo: listPane.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: listPane.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: listPane.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: listPane.bottomAnchor),
             newLogsButton.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             newLogsButton.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -10),
             statusStack.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
@@ -246,8 +297,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
                      NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification] {
             center.addObserver(self, selector: #selector(windowVisibilityDidChange(_:)), name: name, object: nil)
         }
-        center.addObserver(self, selector: #selector(windowFocusDidChange(_:)),
-                           name: DashboardSearchWindow.didChangeFirstResponder, object: nil)
         center.addObserver(self, selector: #selector(clipDidScroll),
                            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         center.addObserver(self, selector: #selector(beginLiveScroll),
@@ -284,12 +333,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         } else {
             updateVisibility()
         }
-    }
-
-    @objc private func windowFocusDidChange(_ notification: Notification) {
-        guard notification.object as? NSWindow === viewer.window, pendingUpdate != nil else { return }
-        // Finish the field-editor handoff before mutating the table.
-        DispatchQueue.main.async { [weak self] in self?.applyPendingUpdate() }
     }
 
     func updateVisibility() {
@@ -345,16 +388,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         }
     }
 
-    private var isSelectingDetailText: Bool {
-        guard let text = viewer.window?.firstResponder as? DashboardLogDetailTextView else { return false }
-        return text.isDescendant(of: table)
-    }
-
     private func stage(snapshot: SwitchLog.ReadResult, parsed: [DashboardLogEntry]) {
         let previous = latestEntries ?? []
         let next = DashboardLogEntry.align(parsed, after: previous, nextID: &nextLogID)
         if case .data = snapshot {
-            if latestEntries != nil, !followsTail || isSelectingDetailText {
+            if latestEntries != nil, !followsTail {
                 let previousIDs = Set(previous.map(\.id))
                 unseenEntries.append(contentsOf: next.filter { !previousIDs.contains($0.id) })
             }
@@ -368,7 +406,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func applyPendingUpdate() {
-        guard isVisible, !isAnimatingDisclosure, !isUserScrolling, !isSelectingDetailText,
+        guard isVisible, !isUserScrolling,
               let update = pendingUpdate else { return }
         pendingUpdate = nil
         let position = scrollPosition()
@@ -381,7 +419,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let retained = Set(oldEntries.suffix(overlap).map(\.id))
         let hasStableOverlap = overlap > 0 && oldEntries.suffix(overlap).map(\.id) == update.entries.prefix(overlap).map(\.id)
         entries = update.entries
-        expandedIDs.formIntersection(entries.map(\.id))
         updateStatus(snapshot: update.result)
         updateDisplayedEntries()
 
@@ -397,7 +434,6 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
                 inserted.insert(integersIn: 0..<notices.count)
             }
             if !removed.isEmpty || !inserted.isEmpty {
-                table.relinquishDetailFocus(in: removed)
                 table.beginUpdates()
                 if !removed.isEmpty { table.removeRows(at: removed, withAnimation: []) }
                 if !inserted.isEmpty { table.insertRows(at: inserted, withAnimation: []) }
@@ -407,9 +443,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
                let oldIndex = oldVisible.firstIndex(where: { $0.id == first.id }),
                oldTimestamps[oldIndex] != timestamps.first {
                 let row = notices.count
-                table.noteHeightOfRows(withIndexesChanged: IndexSet(integer: row))
                 if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
-                    configure(cell, row: row, animate: false)
+                    configure(cell, row: row)
                 }
             }
         } else {
@@ -427,6 +462,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
             scrollToBottom()
         }
         updatingRows = false
+        updateDetail()
         clearNewLogsIfFollowing()
     }
 
@@ -467,14 +503,14 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     private func updateTailFromUserScroll() {
-        guard !updatingRows, !isAnimatingDisclosure else { return }
+        guard !updatingRows, splitScrollPosition == nil else { return }
         let clip = scroll.contentView.bounds
         followsTail = clip.maxY + 2 >= table.bounds.maxY
         clearNewLogsIfFollowing()
     }
 
     private func clearNewLogsIfFollowing() {
-        if followsTail && !isSelectingDetailText {
+        if followsTail {
             unseenEntries.removeAll()
             announcedNewLogs = false
         }
@@ -482,12 +518,12 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     @objc private func jumpToNewLogs() {
-        if isSelectingDetailText || viewer.window?.firstResponder === newLogsButton {
+        if viewer.window?.firstResponder === newLogsButton {
             viewer.window?.makeFirstResponder(table)
         }
         followsTail = true
         applyPendingUpdate()
-        if !isAnimatingDisclosure { scrollToBottom() }
+        scrollToBottom()
         clearNewLogsIfFollowing()
     }
 
@@ -579,6 +615,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         if followsTail { scrollToBottom() }
         else if let row = table.selectedRowIndexes.first { table.scrollRowToVisible(row) }
         updatingRows = false
+        updateDetail()
         clearNewLogsIfFollowing()
     }
 
@@ -650,7 +687,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { entry(at: row) != nil }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        if !updatingRows, !table.selectedRowIndexes.isEmpty { followsTail = false }
+        guard !updatingRows else { return }
+        if !table.selectedRowIndexes.isEmpty { followsTail = false }
+        updateDetail()
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -668,16 +707,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let id = NSUserInterfaceItemIdentifier("entry")
         let view = table.makeView(withIdentifier: id, owner: nil) as? DashboardLogCellView ?? DashboardLogCellView()
         view.identifier = id
-        configure(view, row: row, animate: false)
+        configure(view, row: row)
         return view
-    }
-
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        guard let entry = entry(at: row) else { return 22 }
-        guard expandedIDs.contains(entry.id) else { return DashboardLogRowView.headerHeight }
-        let layout = cellLayout(row: row)
-        let details = detailLines(for: entry, showMessage: messageNeedsDetail(entry, layout: layout))
-        return DashboardLogRowView.headerHeight + 2 * DashboardLogCellView.panelGap + DashboardLogCellView.detailHeight(details, width: layout.panelWidth)
     }
 
     private func cellLayout(row: Int) -> DashboardLogCellView.Layout {
@@ -690,15 +721,8 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         return .init(width: columnWidth > 0 ? columnWidth : table.bounds.width, timeWidth: timeWidth)
     }
 
-    private func messageNeedsDetail(_ entry: DashboardLogEntry, layout: DashboardLogCellView.Layout) -> Bool {
-        let message = DashboardLogEntry.displayText(entry.message)
-        if message.contains(where: \.isNewline) { return true }
-        return (message as NSString).size(withAttributes: [.font: DashboardLogCellView.messageFont]).width + 4 > layout.messageWidth
-    }
-
-    private func detailLines(for entry: DashboardLogEntry, showMessage: Bool) -> [DashboardLogDetailLine] {
-        var lines: [DashboardLogDetailLine] = []
-        if showMessage { lines.append(.init(kind: .message, value: DashboardLogEntry.displayText(entry.message))) }
+    private func detailLines(for entry: DashboardLogEntry) -> [DashboardLogDetailLine] {
+        var lines = [DashboardLogDetailLine(kind: .message, value: DashboardLogEntry.displayText(entry.message))]
         lines += entry.fields.map { .init(kind: .field, key: $0.key, value: DashboardLogEntry.displayText($0.value)) }
         if let session = entry.session, !session.isEmpty {
             let local = entry.date.map(datedClock.string(from:)) ?? entry.rawTimestamp
@@ -709,113 +733,100 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
                 "UTC \(entry.rawTimestamp)",
                 "\(sessionLabel) \(session)"
             ].joined(separator: "\n")
-            lines.append(.init(kind: .separator))
             lines.append(.init(kind: .metadata,
                 value: "\(local) · UTC \(utc) · \(sessionLabel) \(session.prefix(8))", tooltip: tooltip))
         }
         return lines
     }
 
-    private func configure(_ view: DashboardLogCellView, row: Int, animate: Bool, keepsClosingPanel: Bool = false) {
+    private func configure(_ view: DashboardLogCellView, row: Int) {
         guard let entry = entry(at: row) else { return }
-        let layout = cellLayout(row: row)
-        let showMessage = messageNeedsDetail(entry, layout: layout)
-        let expanded = expandedIDs.contains(entry.id)
-        view.configure(entry: entry, timestamp: timestamps[row - notices.count], layout: layout, filter: filter,
-            expandable: showMessage || !entry.fields.isEmpty || expanded, expanded: expanded,
-            details: expanded ? detailLines(for: entry, showMessage: showMessage) : [], animate: animate,
-            keepsClosingPanel: keepsClosingPanel
-        ) { [weak self] in
-            guard let self, let current = self.row(forID: entry.id) else { return }
-            self.changeExpansion(rows: IndexSet(integer: current), expand: nil)
-        }
+        view.configure(entry: entry, timestamp: timestamps[row - notices.count],
+                       layout: cellLayout(row: row), filter: filter)
     }
 
     private func updateColumnWidth() {
-        guard !isAnimatingDisclosure, let width = table.tableColumns.first?.width, width > 0, abs(width - columnWidth) > 0.5 else { return }
+        guard let width = table.tableColumns.first?.width, width > 0, abs(width - columnWidth) > 0.5 else { return }
         columnWidth = width
-        updatingRows = true
-        defer { updatingRows = false }
-        let expanded = IndexSet(expandedIDs.compactMap(row(forID:)))
-        for row in expanded {
-            if let entry = entry(at: row), entry.fields.isEmpty, !messageNeedsDetail(entry, layout: cellLayout(row: row)) {
-                expandedIDs.remove(entry.id)
-            }
-        }
-        if !expanded.isEmpty { table.noteHeightOfRows(withIndexesChanged: expanded) }
         table.enumerateAvailableRowViews { _, row in
             if let view = self.table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
-                self.configure(view, row: row, animate: false)
+                self.configure(view, row: row)
             }
         }
     }
 
-    private func changeExpansion(rows: IndexSet, expand: Bool?) {
-        var changed = IndexSet()
-        for row in rows {
-            guard let entry = entry(at: row) else { continue }
-            let wasExpanded = expandedIDs.contains(entry.id)
-            let shouldExpand = expand ?? (rows.count > 1 || !wasExpanded)
-            guard shouldExpand != wasExpanded else { continue }
-            if shouldExpand {
-                guard !entry.fields.isEmpty || messageNeedsDetail(entry, layout: cellLayout(row: row)) else { continue }
-            }
-            changed.insert(row)
+    private func updateDetail() {
+        let selection = table.selectedRowIndexes
+        let selected = selection.count == 1 ? entry(at: selection.first ?? -1) : nil
+        let key: DetailSelection
+        if let selected {
+            key = .entry(selected.id, filter)
+        } else if selection.count > 1 {
+            key = .multiple(selection.count)
+        } else {
+            key = .none
         }
-        guard let anchor = changed.last else { return }
-        let clip = scroll.contentView
-        let visible = clip.bounds
-        let anchorY = table.rect(ofRow: anchor).minY - visible.minY
-        for row in changed {
-            guard let entry = entry(at: row) else { continue }
-            if expandedIDs.contains(entry.id) {
-                expandedIDs.remove(entry.id)
-            } else {
-                expandedIDs.insert(entry.id)
-            }
+        guard key != detailKey else { return }
+        detailKey = key
+
+        if let focused = viewer.window?.firstResponder as? NSView, focused.isDescendant(of: detailScroll) {
+            viewer.window?.makeFirstResponder(table)
         }
-        followsTail = false
-        disclosureGeneration += 1
-        let generation = disclosureGeneration
-        isAnimatingDisclosure = true
-        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : DashboardLogCellView.disclosureDuration
-        let animate = duration > 0 && table.window != nil
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animate ? duration : 0
-            context.timingFunction = DashboardLogCellView.disclosureTiming
-            // Install the expanded content before the row starts revealing it.
-            for row in changed {
-                if let view = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
-                    view.relinquishFocusIfNeeded(to: table)
-                    configure(view, row: row, animate: animate, keepsClosingPanel: animate)
-                }
-            }
-            table.noteHeightOfRows(withIndexesChanged: changed)
-            let rect = table.rect(ofRow: anchor)
-            var target = rect.minY - anchorY
-            if let entry = entry(at: anchor), expandedIDs.contains(entry.id) {
-                if rect.height >= visible.height || rect.minY < target {
-                    target = rect.minY
-                } else if rect.maxY > target + visible.height {
-                    target = rect.maxY - visible.height
-                }
-            }
-            let y = min(max(0, target), max(0, table.bounds.height - visible.height))
-            animateClipOrigin(clip, NSPoint(x: 0, y: y))
-        } completionHandler: { [weak self] in
-            guard let self, generation == self.disclosureGeneration else { return }
-            self.table.enumerateAvailableRowViews { _, row in
-                if let entry = self.entry(at: row), !self.expandedIDs.contains(entry.id),
-                   let cell = self.table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
-                    cell.removePanel()
-                }
-            }
-            self.scroll.reflectScrolledClipView(clip)
-            self.isAnimatingDisclosure = false
-            self.updateColumnWidth()
-            self.applyPendingUpdate()
-            if self.followsTail && !self.isUserScrolling { self.scrollToBottom() }
+        detailScroll.isHidden = selected == nil
+        detailPlaceholder.isHidden = selected != nil
+        if let selected {
+            let document = DashboardLogDetailDocument(details: detailLines(for: selected), filter: filter,
+                                                      width: detailScroll.contentSize.width)
+            document.autoresizingMask = [.width]
+            detailScroll.documentView = document
+            detailScroll.contentView.scroll(to: .zero)
+            detailScroll.reflectScrolledClipView(detailScroll.contentView)
+        } else {
+            detailScroll.documentView = nil
+            detailPlaceholder.stringValue = selection.count > 1
+                ? tr(.keyDashboardLogsPageMultipleSelection, arguments: [selection.count.formatted()])
+                : tr(.keyDashboardLogsPageSelectEntry)
         }
+    }
+
+    private func detailHeightLimits(in splitView: NSSplitView) -> ClosedRange<CGFloat> {
+        let available = max(0, splitView.bounds.height - splitView.dividerThickness)
+        let maximum = max(0, min(splitView.bounds.height * 0.6, available - 100))
+        return min(72, maximum)...maximum
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        max(proposed, splitView.bounds.height - splitView.dividerThickness - detailHeightLimits(in: splitView).upperBound)
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        min(proposed, splitView.bounds.height - splitView.dividerThickness - detailHeightLimits(in: splitView).lowerBound)
+    }
+
+    func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
+        let limits = detailHeightLimits(in: splitView)
+        let preferred = detailPane.frame.height > 0 ? detailPane.frame.height : Self.defaultDetailHeight
+        let detailHeight = min(max(limits.lowerBound, preferred), limits.upperBound)
+        let listHeight = max(0, splitView.bounds.height - splitView.dividerThickness - detailHeight)
+        listPane.frame = NSRect(x: 0, y: 0, width: splitView.bounds.width, height: listHeight)
+        detailPane.frame = NSRect(x: 0, y: listHeight + splitView.dividerThickness,
+                                  width: splitView.bounds.width, height: detailHeight)
+    }
+
+    func splitViewWillResizeSubviews(_ notification: Notification) {
+        splitScrollPosition = scrollPosition()
+    }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        guard let position = splitScrollPosition else { return }
+        listPane.layoutSubtreeIfNeeded()
+        detailPane.layoutSubtreeIfNeeded()
+        if followsTail {
+            scrollToBottom()
+        } else if let id = position.id, let row = row(forID: id) {
+            scrollTo(y: table.rect(ofRow: row).minY + position.offset)
+        }
+        splitScrollPosition = nil
     }
 
     private func contextMenu(row: Int) -> NSMenu? {
@@ -945,8 +956,6 @@ private final class DashboardLogScrollView: NSScrollView {
 }
 
 final class DashboardLogTableView: NSTableView {
-    var onToggle: ((Int) -> Void)?
-    var onKeyExpansion: ((Bool?) -> Void)?
     var onCopy: (() -> Void)?
     var onRowInteraction: (() -> Void)?
     var menuForRow: ((Int) -> NSMenu?)?
@@ -970,70 +979,11 @@ final class DashboardLogTableView: NSTableView {
 
     func handleMouseDown(with event: NSEvent, selectUsingAppKit: (NSEvent) -> Void) {
         let point = convert(event.locationInWindow, from: nil)
-        let row = row(at: point)
-        guard row >= 0,
-              let cell = view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView else {
-            selectUsingAppKit(event)
-            return
-        }
-
-        let locationInCell = cell.convert(event.locationInWindow, from: nil)
-        if point.y - rect(ofRow: row).minY >= DashboardLogRowView.headerHeight {
-            if let field = cell.hitTest(cell.superview?.convert(event.locationInWindow, from: nil) ?? point) as? DashboardLogDetailTextView {
-                window?.makeFirstResponder(field)
-                field.mouseDown(with: event)
-            } else {
-                window?.makeFirstResponder(self)
-                onRowInteraction?()
-                selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-            }
-            return
-        }
-        if window?.firstResponder !== self { window?.makeFirstResponder(self) }
-        onRowInteraction?()
-        if cell.containsDisclosure(at: locationInCell) {
-            onToggle?(row)
-            return
+        if row(at: point) >= 0 {
+            if window?.firstResponder !== self { window?.makeFirstResponder(self) }
+            onRowInteraction?()
         }
         selectUsingAppKit(event)
-        if event.clickCount == 2 {
-            onToggle?(row)
-        }
-    }
-
-    override func reloadData() {
-        relinquishDetailFocus()
-        super.reloadData()
-    }
-
-    func relinquishDetailFocus(in rows: IndexSet? = nil) {
-        guard let field = window?.firstResponder as? DashboardLogDetailTextView,
-              field.isDescendant(of: self) else { return }
-        if let rows {
-            let row = row(for: field)
-            guard row >= 0, rows.contains(row) else { return }
-        }
-        window?.makeFirstResponder(self)
-    }
-
-    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
-        if let field = responder as? DashboardLogDetailTextView, field.isSelectable, !field.isEditable, field.isDescendant(of: self) {
-            return true
-        }
-        return super.validateProposedFirstResponder(responder, for: event)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        guard event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty else {
-            super.keyDown(with: event)
-            return
-        }
-        switch event.charactersIgnoringModifiers {
-        case String(UnicodeScalar(NSRightArrowFunctionKey)!): onKeyExpansion?(true)
-        case String(UnicodeScalar(NSLeftArrowFunctionKey)!): onKeyExpansion?(false)
-        case " ": onKeyExpansion?(nil)
-        default: super.keyDown(with: event)
-        }
     }
 
     @objc func copy(_ sender: Any?) { onCopy?() }

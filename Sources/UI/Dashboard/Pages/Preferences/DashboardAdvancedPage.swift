@@ -1,7 +1,7 @@
 import AppKit
 
 final class DashboardAdvancedPage {
-    static let logViewerHeight: CGFloat = 320
+    static let logViewerHeight: CGFloat = 440
     static let logViewerHostIdentifier = NSUserInterfaceItemIdentifier(
         "dashboard.advanced.logViewer"
     )

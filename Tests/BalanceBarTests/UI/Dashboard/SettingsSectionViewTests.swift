@@ -382,7 +382,7 @@ final class SettingsSectionViewTests: XCTestCase {
         )
         XCTAssertLessThan(
             diagnostics.cardView.frame.height,
-            400,
+            DashboardAdvancedPage.logViewerHeight + 80,
             "Diagnostics card must stay a compact card, not expand to the log document or page; card=\(diagnostics.cardView.frame.height) row=\(debugLogRow.frame.height) host=\(logHost.frame.height) page=\(host.bounds.height)"
         )
         XCTAssertGreaterThan(

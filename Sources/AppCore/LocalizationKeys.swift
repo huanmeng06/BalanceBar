@@ -425,6 +425,8 @@
     case keyDashboardLogsPageUseExport = "dashboard.logs.page.use_export"
     case keyDashboardLogsPageNewLogs = "dashboard.logs.page.new_logs"
     case keyDashboardLogsPageNewLogsAnnouncement = "dashboard.logs.page.new_logs_announcement"
+    case keyDashboardLogsPageSelectEntry = "dashboard.logs.page.select_entry"
+    case keyDashboardLogsPageMultipleSelection = "dashboard.logs.page.multiple_selection"
     case keyDashboardLogsPageCopyLine = "dashboard.logs.page.copy_line"
     case keyDashboardLogsPageCopyLines = "dashboard.logs.page.copy_lines"
     case keyDashboardLogsPageCopyMessage = "dashboard.logs.page.copy_message"
