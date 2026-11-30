@@ -40,7 +40,11 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private var exportInProgress = false
     private var entries: [DashboardLogEntry] = []
     private var visibleEntries: [DashboardLogEntry] = []
-    private var timestamps: [String] = []
+    private struct Timestamp: Equatable {
+        let date: String?
+        let time: String
+    }
+    private var timestamps: [Timestamp] = []
     private struct Notice: Equatable {
         let symbol: String
         let text: String
@@ -82,7 +86,9 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let offset: CGFloat
     }
 
-    private let calendar = Calendar.autoupdatingCurrent
+    private var calendar = Calendar(identifier: .gregorian)
+    private let dateClock = timestampFormatter("MM-dd")
+    private var displayTimeZone: TimeZone?
     private let clock = timestampFormatter("HH:mm:ss.SSS")
     private let datedClock = timestampFormatter("MM-dd HH:mm:ss.SSS")
     private let utcClock = timestampFormatter("HH:mm:ss.SSS'Z'", timeZone: TimeZone(secondsFromGMT: 0)!)
@@ -104,6 +110,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         visibilityOverride = visibility
         super.init()
         configureViewer()
+        updateTimeZone(.autoupdatingCurrent)
         observeLiveUpdates()
     }
 
@@ -740,18 +747,33 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func updateDisplayedEntries() -> Bool {
         visibleEntries = entries.filter(filter.matches)
+        updateTimestamps()
+        updateCountAndHint()
+        return updateListHeight()
+    }
+
+    private func updateTimestamps() {
         var previous: Date?
         timestamps = visibleEntries.map { entry in
             guard let date = entry.date else {
                 previous = nil
-                return entry.rawTimestamp
+                return Timestamp(date: nil, time: entry.rawTimestamp)
             }
-            let crossesDay = previous.map { !calendar.isDate($0, inSameDayAs: date) } ?? false
+            let showsDate = previous.map { !calendar.isDate($0, inSameDayAs: date) } ?? true
             previous = date
-            return (crossesDay ? datedClock : clock).string(from: date)
+            return Timestamp(date: showsDate ? dateClock.string(from: date) : nil, time: clock.string(from: date))
         }
-        updateCountAndHint()
-        return updateListHeight()
+    }
+
+    func updateTimeZone(_ timeZone: TimeZone) {
+        guard displayTimeZone != timeZone else { return }
+        displayTimeZone = timeZone
+        calendar.timeZone = timeZone
+        for formatter in [dateClock, clock, datedClock] { formatter.timeZone = timeZone }
+        updateTimestamps()
+        configureVisibleRows()
+        detailKey = nil
+        updateDetail()
     }
 
     private func historyPeriod(_ result: SwitchLog.HistoryResult) -> String {
@@ -900,21 +922,14 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         return view
     }
 
-    private func cellLayout(row: Int) -> DashboardLogCellView.Layout {
-        let index = row - notices.count
-        let timestamp = timestamps[index]
-        let showsDate = visibleEntries[index].date != nil && timestamp.count > 12
-        let timeWidth = showsDate
-            ? max(86, ceil((timestamp as NSString).size(withAttributes: [.font: DashboardLogCellView.timeFont]).width) + 4)
-            : 86
-        return .init(width: columnWidth > 0 ? columnWidth : table.bounds.width, timeWidth: timeWidth)
-    }
-
     private func detailLines(for entry: DashboardLogEntry) -> [DashboardLogDetailLine] {
-        var lines = [DashboardLogDetailLine(kind: .message, value: DashboardLogEntry.displayText(entry.message))]
+        let local = entry.date.map(datedClock.string(from:)) ?? entry.rawTimestamp
+        var lines = [
+            DashboardLogDetailLine(kind: .header, key: entry.category, value: local, level: entry.level),
+            DashboardLogDetailLine(kind: .message, value: DashboardLogEntry.displayText(entry.message))
+        ]
         lines += entry.fields.map { .init(kind: .field, key: $0.key, value: DashboardLogEntry.displayText($0.value)) }
         if let session = entry.session, !session.isEmpty {
-            let local = entry.date.map(datedClock.string(from:)) ?? entry.rawTimestamp
             let utc = entry.date.map(utcClock.string(from:)) ?? entry.rawTimestamp
             let sessionLabel = tr(.keyDashboardLogsPageSession)
             let tooltip = [
@@ -923,20 +938,25 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
                 "\(sessionLabel) \(session)"
             ].joined(separator: "\n")
             lines.append(.init(kind: .metadata,
-                value: "\(local) · UTC \(utc) · \(sessionLabel) \(session.prefix(8))", tooltip: tooltip))
+                value: "UTC \(utc) · \(sessionLabel) \(session.prefix(8))", tooltip: tooltip))
         }
         return lines
     }
 
     private func configure(_ view: DashboardLogCellView, row: Int) {
         guard let entry = entry(at: row) else { return }
-        view.configure(entry: entry, timestamp: timestamps[row - notices.count],
-                       layout: cellLayout(row: row), filter: filter)
+        let timestamp = timestamps[row - notices.count]
+        view.configure(entry: entry, date: timestamp.date, time: timestamp.time,
+                       layout: .init(width: columnWidth > 0 ? columnWidth : table.bounds.width), filter: filter)
     }
 
     private func updateColumnWidth() {
         guard let width = table.tableColumns.first?.width, width > 0, abs(width - columnWidth) > 0.5 else { return }
         columnWidth = width
+        configureVisibleRows()
+    }
+
+    private func configureVisibleRows() {
         table.enumerateAvailableRowViews { _, row in
             if let view = self.table.view(atColumn: 0, row: row, makeIfNecessary: false) as? DashboardLogCellView {
                 self.configure(view, row: row)

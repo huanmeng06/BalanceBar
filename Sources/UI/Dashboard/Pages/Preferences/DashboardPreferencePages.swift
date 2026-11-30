@@ -125,6 +125,7 @@ final class DashboardPreferencePages {
         relay.onCheckForUpdates = actions.onCheckForUpdates
         relay.onInstallUpdate = actions.onInstallUpdate
         relay.onOpenUpdateNotes = actions.onOpenUpdateNotes
+        logsPage.updateTimeZone(preferences.effectiveDisplayTimeZone)
         relay.onRevealLog = { [weak self] in self?.logsPage.reveal() }
         relay.onExportLog = { [weak self] in self?.logsPage.export() }
     }
@@ -308,6 +309,7 @@ final class DashboardPreferencePages {
             actions.onSearchableCopyChanged()
         }
         notificationsPage?.refreshDisplayTimeZone()
+        logsPage.updateTimeZone(preferences.effectiveDisplayTimeZone)
         advancedPage.refreshDisplayTimeZone(preferences.effectiveDisplayTimeZone)
         searchAdvancedPage.refreshDisplayTimeZone(preferences.effectiveDisplayTimeZone)
         refreshClaudeLogin()

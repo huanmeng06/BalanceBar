@@ -1,4 +1,5 @@
 import AppKit
+import SQLite3
 
 final class DashboardLogRowView: NSTableRowView {
     static let headerHeight: CGFloat = 20
@@ -87,18 +88,23 @@ final class DashboardLogCellView: NSTableCellView {
     static let messageFont = NSFont.systemFont(ofSize: 11.5)
     static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     static let categoryWidth: CGFloat = 150
-    private static let valueFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+    static let levelFont = NSFont.systemFont(ofSize: 10, weight: .semibold)
+    static let dateWidth = ceil(("00-00" as NSString).size(withAttributes: [.font: timeFont]).width) + 4
+    static let timeWidth = ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: timeFont]).width) + 4
+    static let valueFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
 
     struct Layout {
         var width: CGFloat
-        var timeWidth: CGFloat
-
-        var categoryX: CGFloat { DashboardLogRowView.inset + 6 + timeWidth + 6 + 56 + 6 }
+        var dateX: CGFloat { DashboardLogRowView.inset + 6 }
+        var timeX: CGFloat { dateX + DashboardLogCellView.dateWidth + 6 }
+        var levelX: CGFloat { timeX + DashboardLogCellView.timeWidth + 6 }
+        var categoryX: CGFloat { levelX + 56 + 6 }
         var messageX: CGFloat { categoryX + DashboardLogCellView.categoryWidth + 6 }
         var messageWidth: CGFloat { max(0, width - DashboardLogRowView.inset - 6 - messageX) }
     }
 
     private let header = DashboardLogRowHeader()
+    private let date = NSTextField(labelWithString: "")
     private let time = NSTextField(labelWithString: "")
     private let level = NSTextField(labelWithString: "")
     private let category = NSTextField(labelWithString: "")
@@ -127,15 +133,16 @@ final class DashboardLogCellView: NSTableCellView {
         super.init(frame: frameRect)
         clipsToBounds = true
         addSubview(header)
-        for view in [time, level, category, message, dot] as [NSView] {
+        for view in [date, time, level, category, message, dot] as [NSView] {
             header.addSubview(view)
         }
-        for label in [time, level, category, message] {
+        for label in [date, time, level, category, message] {
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
         }
+        date.font = Self.timeFont
         time.font = Self.timeFont
-        level.font = .systemFont(ofSize: 10, weight: .semibold)
+        level.font = Self.levelFont
         category.font = Self.valueFont
         message.font = Self.messageFont
         dot.wantsLayer = true
@@ -144,25 +151,27 @@ final class DashboardLogCellView: NSTableCellView {
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(entry: DashboardLogEntry, timestamp: String, layout: Layout, filter: DashboardLogFilter) {
+    func configure(entry: DashboardLogEntry, date dateText: String?, time timeText: String, layout: Layout, filter: DashboardLogFilter) {
         self.entry = entry
         self.filter = filter
         header.frame = NSRect(x: 0, y: 0, width: layout.width, height: DashboardLogRowView.headerHeight)
-        time.frame = NSRect(x: DashboardLogRowView.inset + 6, y: 3, width: layout.timeWidth, height: 14)
-        let levelX = layout.categoryX - 62
+        date.frame = NSRect(x: layout.dateX, y: 3, width: Self.dateWidth, height: 14)
+        time.frame = NSRect(x: layout.timeX, y: 3, width: Self.timeWidth, height: 14)
+        let levelX = layout.levelX
         dot.frame = NSRect(x: levelX, y: 7, width: 6, height: 6)
         level.frame = NSRect(x: levelX + 10, y: 3, width: 46, height: 14)
         category.frame = NSRect(x: layout.categoryX, y: 3, width: Self.categoryWidth, height: 14)
         message.frame = NSRect(x: layout.messageX, y: 3, width: layout.messageWidth, height: 14)
         category.toolTip = entry.category.isEmpty ? nil : entry.category
-        time.stringValue = timestamp
+        date.stringValue = dateText ?? ""
+        time.stringValue = timeText
         level.stringValue = entry.level?.rawValue ?? ""
         dot.isHidden = entry.level == nil
         updateColors()
 
         header.setAccessibilityLabel([
             entry.level?.accessibilityName ?? "", entry.category,
-            DashboardLogEntry.displayText(entry.message, folded: true), timestamp
+            DashboardLogEntry.displayText(entry.message, folded: true), dateText ?? "", timeText
         ].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
@@ -170,6 +179,7 @@ final class DashboardLogCellView: NSTableCellView {
         guard let entry else { return }
         let emphasized = isRowEmphasized
         let selectedText = NSColor.alternateSelectedControlTextColor
+        date.textColor = emphasized ? selectedText : .tertiaryLabelColor
         time.textColor = emphasized ? selectedText : .secondaryLabelColor
         level.textColor = emphasized ? selectedText : entry.level?.color
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -227,18 +237,25 @@ extension DashboardLogEntry.Level {
 }
 
 struct DashboardLogDetailLine {
-    enum Kind { case message, field, metadata }
+    enum Kind { case header, message, field, metadata }
 
     let kind: Kind
     var key = ""
     var value = ""
     var tooltip: String? = nil
+    var level: DashboardLogEntry.Level? = nil
 
     var font: NSFont {
         kind == .message ? .systemFont(ofSize: 12) : .monospacedSystemFont(ofSize: 11, weight: .regular)
     }
 
     static let lineHeight: CGFloat = 15
+
+    static func fieldAnnotation(key: String, value: String) -> String? {
+        guard key == "sqlite_code", let code = Int32(value), let message = sqlite3_errstr(code) else { return nil }
+        let description = String(cString: message)
+        return description.isEmpty || description == "unknown error" ? nil : description
+    }
 }
 
 private extension NSAttributedString.Key {
@@ -249,6 +266,8 @@ struct DashboardLogDetailLayout {
     private static let fieldLineBreak = try! NSRegularExpression(pattern: #"\r\n|\r|\n"#)
 
     let keyWidth: CGFloat
+    let header: NSAttributedString
+    let headerFrame: NSRect
     let body: NSAttributedString
     let bodyAccessibilityLabel: String
     let metadata: NSAttributedString
@@ -260,6 +279,23 @@ struct DashboardLogDetailLayout {
 
     init(details: [DashboardLogDetailLine], width: CGFloat, filter: DashboardLogFilter = .init()) {
         let contentWidth = max(1, width - 24)
+        let header = NSMutableAttributedString()
+        if let line = details.first(where: { $0.kind == .header }) {
+            let style = Self.paragraph()
+            style.lineBreakMode = .byTruncatingTail
+            if let level = line.level {
+                header.append(NSAttributedString(string: "● \(level.rawValue)", attributes: [
+                    .font: DashboardLogCellView.levelFont, .foregroundColor: level.color, .paragraphStyle: style
+                ]))
+            }
+            for (text, font) in [(line.key, DashboardLogCellView.valueFont), (line.value, DashboardLogCellView.timeFont)]
+                where !text.isEmpty {
+                header.append(NSAttributedString(string: (header.length == 0 ? "" : "   ") + text, attributes: [
+                    .font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style
+                ]))
+            }
+        }
+        self.header = header
         let fields = details.filter { $0.kind == .field }
         let widestKey = fields.map { ($0.key as NSString).size(withAttributes: [.font: $0.font]).width }.max() ?? 0
         keyWidth = min(180, max(40, ceil(widestKey)))
@@ -305,6 +341,12 @@ struct DashboardLogDetailLayout {
                                        range: NSRange(location: match.range.location, length: 1))
                 }
             }
+            if line.kind == .field, let annotation = DashboardLogDetailLine.fieldAnnotation(key: line.key, value: line.value) {
+                value.append(NSAttributedString(string: " · " + annotation, attributes: [
+                    .font: line.font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
+                    .logCopiedText: ""
+                ]))
+            }
             body.append(value)
             if index < bodyLines.count - 1 {
                 body.append(NSAttributedString(string: "\n", attributes: [.font: line.font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]))
@@ -327,7 +369,10 @@ struct DashboardLogDetailLayout {
 
         let bodyHeight = Self.textHeight(body, width: contentWidth, singleLine: false)
         let metadataHeight = Self.textHeight(metadata, width: contentWidth, singleLine: true)
-        bodyFrame = NSRect(x: 12, y: 10, width: contentWidth, height: bodyHeight)
+        let headerHeight = Self.textHeight(header, width: contentWidth, singleLine: true)
+        headerFrame = NSRect(x: 12, y: 10, width: contentWidth, height: headerHeight)
+        bodyFrame = NSRect(x: 12, y: headerFrame.maxY + (headerHeight > 0 ? 6 : 0),
+                           width: contentWidth, height: bodyHeight)
         if metadataHeight > 0 {
             let separatorY = bodyFrame.maxY + 6
             separatorFrame = NSRect(x: 12, y: separatorY, width: contentWidth, height: 1)
@@ -420,7 +465,8 @@ final class DashboardLogDetailTextView: NSTextView {
 final class DashboardLogDetailDocument: NSView {
     private let details: [DashboardLogDetailLine]
     private let filter: DashboardLogFilter
-    private let body = DashboardLogDetailTextView(frame: .zero, text: NSAttributedString(), singleLine: false)
+    let heading = DashboardLogDetailTextView(frame: .zero, text: NSAttributedString(), singleLine: true)
+    let body = DashboardLogDetailTextView(frame: .zero, text: NSAttributedString(), singleLine: false)
     private let metadata = DashboardLogDetailTextView(frame: .zero, text: NSAttributedString(), singleLine: true)
     private let separator = NSBox()
 
@@ -431,6 +477,7 @@ final class DashboardLogDetailDocument: NSView {
         self.filter = filter
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 0))
         separator.boxType = .separator
+        addSubview(heading)
         addSubview(body)
         addSubview(separator)
         addSubview(metadata)
@@ -447,6 +494,12 @@ final class DashboardLogDetailDocument: NSView {
 
     private func updateLayout() {
         let layout = DashboardLogDetailLayout(details: details, width: frame.width, filter: filter)
+        heading.frame = layout.headerFrame
+        heading.isHidden = layout.header.length == 0
+        heading.setAccessibilityLabel(layout.header.string)
+        if heading.textStorage?.isEqual(to: layout.header) == false {
+            heading.textStorage?.setAttributedString(layout.header)
+        }
         body.frame = layout.bodyFrame
         metadata.frame = layout.metadataFrame
         separator.frame = layout.separatorFrame ?? .zero

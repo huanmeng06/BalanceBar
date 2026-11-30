@@ -122,11 +122,11 @@ final class DashboardLogEntryTests: XCTestCase {
         row.isEmphasized = true
         let cell = DashboardLogCellView()
         row.addSubview(cell)
-        cell.configure(entry: entry, timestamp: "14:51:41.995", layout: .init(width: 580, timeWidth: 86),
+        cell.configure(entry: entry, date: "11-28", time: "14:51:41.995", layout: .init(width: 580),
                        filter: DashboardLogFilter())
 
         let header = try XCTUnwrap(cell.subviews.first)
-        let time = try XCTUnwrap(header.subviews.compactMap { $0 as? NSTextField }.first)
+        let time = try XCTUnwrap(header.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "14:51:41.995" })
         XCTAssertEqual(row.interiorBackgroundStyle, .normal)
         XCTAssertEqual(time.textColor, .alternateSelectedControlTextColor)
         row.isEmphasized = false
@@ -145,7 +145,7 @@ final class DashboardLogEntryTests: XCTestCase {
             .init(kind: .field, key: "reason", value: String(repeating: "x", count: 65)),
             .init(kind: .metadata, value: "11-28 14:51:41.995 · UTC 14:51:41.995Z · Session pending")
         ]
-        let layout = DashboardLogCellView.Layout(width: 606, timeWidth: 86)
+        let layout = DashboardLogCellView.Layout(width: 606)
         XCTAssertEqual(DashboardLogCellView.categoryWidth, 150)
         XCTAssertEqual(layout.messageX, layout.categoryX + DashboardLogCellView.categoryWidth + 6)
         let frames = DashboardLogDetailLayout(details: details, width: 420)
@@ -159,10 +159,10 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertGreaterThan(frames.bodyFrame.height, 3 * 15)
         let panel = DashboardLogDetailDocument(details: details, filter: .init(), width: 420)
         XCTAssertEqual(panel.frame.size.height, frames.height)
-        XCTAssertEqual(panel.subviews.map(\.frame), [
+        XCTAssertEqual(panel.subviews.filter { !$0.isHidden }.map(\.frame), [
             frames.bodyFrame, try XCTUnwrap(frames.separatorFrame), frames.metadataFrame
         ])
-        let body = try XCTUnwrap(panel.subviews.first as? DashboardLogDetailTextView)
+        let body = panel.body
         XCTAssertTrue(body.string.contains("\(longKey)\tvalue"))
     }
 
@@ -175,7 +175,7 @@ final class DashboardLogEntryTests: XCTestCase {
             .init(kind: .field, key: longKey, value: "third-value")
         ]
         let panel = DashboardLogDetailDocument(details: details, filter: .init(), width: 660)
-        let body = try XCTUnwrap(panel.subviews.first as? DashboardLogDetailTextView)
+        let body = panel.body
         let manager = try XCTUnwrap(body.layoutManager)
         let container = try XCTUnwrap(body.textContainer)
         manager.ensureLayout(for: container)
@@ -206,7 +206,7 @@ final class DashboardLogEntryTests: XCTestCase {
             .init(kind: .field, key: longKey, value: "ordinary value")
         ]
         let document = DashboardLogDetailDocument(details: details, filter: .init(), width: 660)
-        let body = try XCTUnwrap(document.subviews.first as? DashboardLogDetailTextView)
+        let body = document.body
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         pasteboard.declareTypes([.string], owner: nil)
@@ -238,8 +238,8 @@ final class DashboardLogEntryTests: XCTestCase {
         table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         let withSession = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
         let meta = try XCTUnwrap(withSession.subviews.last as? DashboardLogDetailTextView)
-        let local = String(meta.string.split(separator: " · ")[0])
-        XCTAssertEqual(meta.string, "\(local) · UTC 14:51:41.995Z · Session AE7E62F9")
+        let local = String(withSession.heading.string.suffix(18))
+        XCTAssertEqual(meta.string, "UTC 14:51:41.995Z · Session AE7E62F9")
         XCTAssertEqual(meta.toolTip, """
             Local time \(local)
             UTC 2026-11-28T14:51:41.995Z
@@ -248,8 +248,71 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertEqual(withSession.subviews.filter { $0 is NSBox }.count, 1)
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         let withoutSession = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
-        XCTAssertEqual(withoutSession.subviews.filter { !$0.isHidden }.count, 1)
-        XCTAssertEqual((withoutSession.subviews.first as? NSTextView)?.string, "Ready\nreason\ttimeout")
+        XCTAssertEqual(withoutSession.subviews.filter { !$0.isHidden }.count, 2)
+        XCTAssertEqual(withoutSession.body.string, "Ready\nreason\ttimeout")
+    }
+
+    @MainActor
+    func testDateColumnsAndDetailsFollowDisplayTimeZone() throws {
+        let rows = ["04:52:20.028", "05:52:20.028", "16:52:20.028"].map {
+            "[2026-11-28T\($0)Z] [ERROR] [provider.read] [session=pending] Failed; sqlite_code=5"
+        }
+        let page = DashboardLogsPage(visibility: { _ in true }) { .data(rows.joined(separator: "\n"), truncated: false, warnings: []) }
+        page.updateTimeZone(try XCTUnwrap(TimeZone(identifier: "America/New_York")))
+        let viewer = page.makeViewer()
+        viewer.frame.size = NSSize(width: 620, height: 420)
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        waitUntil { table.numberOfRows == 3 }
+        func labels(_ row: Int) throws -> [NSTextField] {
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true))
+            return try XCTUnwrap(cell.subviews.first).subviews.compactMap { $0 as? NSTextField }
+        }
+        XCTAssertEqual(try labels(0).prefix(2).map(\.stringValue), ["11-27", "23:52:20.028"])
+        XCTAssertEqual(try labels(1).first?.stringValue, "11-28")
+        XCTAssertEqual(try labels(2).first?.stringValue, "")
+        XCTAssertEqual(try labels(0).map { $0.frame.minX }, try labels(1).map { $0.frame.minX })
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+        let origin = clip.bounds.origin
+        page.updateTimeZone(try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai")))
+        XCTAssertEqual(try labels(0).prefix(2).map(\.stringValue), ["11-28", "12:52:20.028"])
+        XCTAssertEqual(try labels(1).first?.stringValue, "")
+        XCTAssertEqual(try labels(2).first?.stringValue, "11-29")
+        XCTAssertEqual(table.selectedRow, 0)
+        XCTAssertEqual(clip.bounds.origin, origin)
+        let detail = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
+        XCTAssertEqual(detail.heading.string, "● ERROR   provider.read   11-28 12:52:20.028")
+        XCTAssertEqual(detail.heading.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .systemRed)
+        let metadata = try XCTUnwrap(detail.subviews.last as? NSTextView)
+        XCTAssertTrue(metadata.string.hasPrefix("UTC 04:52:20.028Z · "))
+        XCTAssertFalse(metadata.string.contains("12:52:20.028"))
+        table.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+        XCTAssertNil(descendant(DashboardLogDetailDocument.self, in: viewer))
+    }
+
+    @MainActor
+    func testSQLiteAnnotationsAreDisplayOnly() throws {
+        let raw = prefix + "Failed; sqlite_code=5"
+        let entry = try XCTUnwrap(DashboardLogEntry.parse(raw).first)
+        let filter = DashboardLogFilter(query: "locked")
+        XCTAssertFalse(filter.matches(entry))
+        XCTAssertEqual(entry.rawLine, raw)
+        let values = ["5", "10", "abc"]
+        let document = DashboardLogDetailDocument(
+            details: values.map { .init(kind: .field, key: "sqlite_code", value: $0) },
+            filter: filter, width: 420
+        )
+        XCTAssertEqual(document.body.string, "sqlite_code\t5 · database is locked\nsqlite_code\t10 · disk I/O error\nsqlite_code\tabc")
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let string = document.body.string as NSString
+        document.body.setSelectedRange(string.range(of: "5 · database is locked"))
+        XCTAssertTrue(document.body.writeSelection(to: pasteboard, type: .string))
+        XCTAssertEqual(pasteboard.string(forType: .string), "5")
+        document.body.setSelectedRange(NSRange(location: 0, length: string.length))
+        XCTAssertTrue(document.body.writeSelection(to: pasteboard, type: .string))
+        XCTAssertEqual(pasteboard.string(forType: .string), values.map { "sqlite_code\t\($0)" }.joined(separator: "\n"))
     }
 
     @MainActor
@@ -523,7 +586,7 @@ final class DashboardLogEntryTests: XCTestCase {
             let window = NSWindow(contentRect: panel.bounds, styleMask: [.titled], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: appearance)
             window.contentView = panel
-            let blocks = panel.subviews.compactMap { $0 as? DashboardLogDetailTextView }
+            let blocks = panel.subviews.compactMap { $0.isHidden ? nil : $0 as? DashboardLogDetailTextView }
             XCTAssertEqual(blocks.count, 2)
             for block in blocks {
                 XCTAssertTrue(window.makeFirstResponder(nil))
@@ -756,7 +819,7 @@ final class DashboardLogEntryTests: XCTestCase {
         XCTAssertIdentical(window.firstResponder, table)
         XCTAssertFalse(page.followsTail)
         let document = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
-        let text = try XCTUnwrap(document.subviews.first as? DashboardLogDetailTextView)
+        let text = document.body
         XCTAssertEqual(text.string, "Message 61\nreason\tfixture\nvalue\texample")
         XCTAssertTrue(window.makeFirstResponder(text))
         XCTAssertIdentical(window.firstResponder, text)
@@ -834,7 +897,7 @@ final class DashboardLogEntryTests: XCTestCase {
         table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
         layout()
         let short = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
-        let text = try XCTUnwrap(short.subviews.first as? DashboardLogDetailTextView)
+        let text = short.body
         let textContainer = try XCTUnwrap(text.textContainer)
         let manager = try XCTUnwrap(text.layoutManager)
         manager.ensureLayout(for: textContainer)
