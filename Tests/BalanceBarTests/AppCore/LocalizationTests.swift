@@ -3,6 +3,23 @@ import XCTest
 @testable import BalanceBar
 
 final class LocalizationTests: XCTestCase {
+    func testDiagnosticHintsQuoteTheLocalizedExportTitle() {
+        let quotes = ["zh-Hans": ("“", "”"), "zh-Hant-TW": ("「", "」"), "zh-Hant-HK": ("「", "」"),
+                      "ja": ("「", "」"), "ko": ("‘", "’"), "en": ("“", "”"), "pt": ("“", "”"),
+                      "de": ("„", "“"), "fr": ("« ", " »"), "es": ("«", "»"), "it": ("«", "»"), "ru": ("«", "»")]
+        for language in AppLanguage.allCases where language != .system {
+            let (open, close) = quotes[language.resourceLocalization]!
+            let title = tr(.keyDashboardLogsPageExport, language: language)
+            for key in [LocalizationKey.keyDashboardLogsPageRecentLimit, .keyDashboardLogsPageHistoryScanned,
+                        .keyDashboardLogsPageHistoryLimited] {
+                let message = tr(key, arguments: ["1234", title], language: language)
+                XCTAssertTrue(message.contains(open + title + close), message)
+                XCTAssertTrue(message.contains("1234"), message)
+                XCTAssertFalse(message.contains("。 "), message)
+            }
+        }
+    }
+
     func testAppleCopyRulesForChineseAndEnglish() {
         for language: AppLanguage in [.simplifiedChinese, .english] {
             let forbidden = [" -> ", "✓", "✅", "🌙"] + (language == .simplifiedChinese
@@ -12,6 +29,30 @@ final class LocalizationTests: XCTestCase {
                 for token in forbidden where value.contains(token) {
                     XCTFail("\(key.rawKey) in \(language) contains \(token): \(value)")
                 }
+            }
+        }
+    }
+
+    func testDiagnosticViewerCopyIsPresentInEveryLanguage() throws {
+        let keys = LocalizationKey.allCases.filter { $0.rawKey.hasPrefix("dashboard.logs.page.") }
+        XCTAssertEqual(resourceDirectories.count, 12)
+        for (directory, language) in resourceDirectories {
+            let url = try XCTUnwrap(testBundle.url(forResource: directory, withExtension: "lproj"))
+                .appendingPathComponent("Localizable.strings")
+            let raw = try XCTUnwrap(PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: String])
+            for key in keys {
+                XCTAssertFalse(try XCTUnwrap(raw[key.rawKey], "\(directory): \(key.rawKey)").isEmpty)
+            }
+            for (key, arguments) in [
+                (LocalizationKey.keyDashboardLogsPageCount, ["16"]),
+                (.keyDashboardLogsPageMatches, ["9"]),
+                (.keyDashboardLogsPageCopyLines, ["9"]),
+                (.keyDashboardLogsPageNewLogs, ["9"]),
+                (.keyDashboardLogsPageNewLogsAnnouncement, ["9"]),
+                (.keyDashboardLogsPageMultipleSelection, ["9"])
+            ] {
+                let rendered = tr(key, arguments: arguments, language: language)
+                XCTAssertTrue(arguments.allSatisfy { rendered.contains($0) }, "\(directory): \(rendered)")
             }
         }
     }
@@ -1371,7 +1412,7 @@ final class LocalizationTests: XCTestCase {
     func testAllTypedKeysExistInEveryBundledLanguage() throws {
         let expectedKeys = Set(LocalizationKey.allCases.map(\.rawKey))
         XCTAssertEqual(expectedKeys.count, LocalizationKey.allCases.count)
-        XCTAssertEqual(expectedKeys.count, 965)
+        XCTAssertEqual(expectedKeys.count, 988)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))
@@ -1990,11 +2031,6 @@ final class LocalizationTests: XCTestCase {
                 "서비스 제공자 변경은 보통 즉시 동기화됩니다; 변경 알림을 받지 못하면 이 빈도로 다시 확인합니다."
             ),
             (
-                .keyDashboardLogsPageProviderSwitchingSynchronizationAndFailureDetails,
-                [],
-                "서비스 제공자 전환, 동기화 상태 및 실패 원인 기록"
-            ),
-            (
                 .keyDashboardMenuPageShowTheCcSwitchProviderSubmenu,
                 [],
                 "메뉴에 CC Switch 서비스 제공자 빠른 전환 표시"
@@ -2375,24 +2411,6 @@ final class LocalizationTests: XCTestCase {
                 "刷新设置",
                 "Refresh Settings",
                 "更新設定"
-            ),
-            (
-                .keyDashboardLogsPageRefresh,
-                "Logs button",
-                "刷新",
-                "刷新",
-                "刷新",
-                "Refresh",
-                "更新"
-            ),
-            (
-                .keyDashboardLogsPageRefresh2,
-                "Logs button accessibility label",
-                "刷新",
-                "刷新",
-                "刷新",
-                "Refresh",
-                "更新"
             ),
             (
                 .keyDashboardMenuPageKeepOpenAfterRefresh,

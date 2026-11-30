@@ -120,6 +120,8 @@
 		A39100000000000000000002 /* SettingsSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39100000000000000000001 /* SettingsSectionView.swift */; };
 		A3B700000000000000000002 /* PaddedTableHeaderCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3B700000000000000000001 /* PaddedTableHeaderCell.swift */; };
 		A39000000000000000000004 /* SettingsRowViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39000000000000000000003 /* SettingsRowViewTests.swift */; };
+		F75000000000000000000014 /* DashboardLogEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75000000000000000000004 /* DashboardLogEntryTests.swift */; };
+		F75000000000000000000015 /* DashboardLogFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75000000000000000000005 /* DashboardLogFilterTests.swift */; };
 		A39100000000000000000004 /* SettingsSectionViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39100000000000000000003 /* SettingsSectionViewTests.swift */; };
 		A10000000000000000000094 /* DashboardComponentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000095 /* DashboardComponentsTests.swift */; };
 		A10000000000000000000096 /* StatusLinksEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000097 /* StatusLinksEditor.swift */; };
@@ -153,6 +155,9 @@
 		A100000000000000000000B0 /* DashboardAboutPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B1 /* DashboardAboutPage.swift */; };
 		A100000000000000000000B2 /* DashboardAdvancedPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* DashboardAdvancedPage.swift */; };
 		A100000000000000000000B4 /* DashboardGeneralAndRefreshPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* DashboardGeneralAndRefreshPages.swift */; };
+		F75000000000000000000011 /* DashboardLogEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75000000000000000000001 /* DashboardLogEntry.swift */; };
+		F75000000000000000000012 /* DashboardLogFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75000000000000000000002 /* DashboardLogFilter.swift */; };
+		F75000000000000000000013 /* DashboardLogRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F75000000000000000000003 /* DashboardLogRowView.swift */; };
 		A100000000000000000000B6 /* DashboardLogsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B7 /* DashboardLogsPage.swift */; };
 		A100000000000000000000B8 /* DashboardMenuBarPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B9 /* DashboardMenuBarPage.swift */; };
 		A39700000000000000000002 /* DashboardMenuBarRepeatControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A39700000000000000000001 /* DashboardMenuBarRepeatControls.swift */; };
@@ -401,6 +406,8 @@
 		A39100000000000000000001 /* SettingsSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSectionView.swift; sourceTree = "<group>"; };
 		A3B700000000000000000001 /* PaddedTableHeaderCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaddedTableHeaderCell.swift; sourceTree = "<group>"; };
 		A39000000000000000000003 /* SettingsRowViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRowViewTests.swift; sourceTree = "<group>"; };
+		F75000000000000000000004 /* DashboardLogEntryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardLogEntryTests.swift; sourceTree = "<group>"; };
+		F75000000000000000000005 /* DashboardLogFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardLogFilterTests.swift; sourceTree = "<group>"; };
 		A39100000000000000000003 /* SettingsSectionViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSectionViewTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000095 /* DashboardComponentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardComponentsTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000097 /* StatusLinksEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusLinksEditor.swift; sourceTree = "<group>"; };
@@ -433,6 +440,9 @@
 		A100000000000000000000B1 /* DashboardAboutPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardAboutPage.swift; sourceTree = "<group>"; };
 		A100000000000000000000B3 /* DashboardAdvancedPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardAdvancedPage.swift; sourceTree = "<group>"; };
 		A100000000000000000000B5 /* DashboardGeneralAndRefreshPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardGeneralAndRefreshPages.swift; sourceTree = "<group>"; };
+		F75000000000000000000001 /* DashboardLogEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardLogEntry.swift; sourceTree = "<group>"; };
+		F75000000000000000000002 /* DashboardLogFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardLogFilter.swift; sourceTree = "<group>"; };
+		F75000000000000000000003 /* DashboardLogRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardLogRowView.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* DashboardLogsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardLogsPage.swift; sourceTree = "<group>"; };
 		A100000000000000000000B9 /* DashboardMenuBarPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardMenuBarPage.swift; sourceTree = "<group>"; };
 		A39700000000000000000001 /* DashboardMenuBarRepeatControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardMenuBarRepeatControls.swift; sourceTree = "<group>"; };
@@ -892,6 +902,8 @@
 				A1000000000000000000007A /* DashboardWindowDragRegionTests.swift */,
 				A10000000000000000000095 /* DashboardComponentsTests.swift */,
 				A39000000000000000000003 /* SettingsRowViewTests.swift */,
+				F75000000000000000000004 /* DashboardLogEntryTests.swift */,
+				F75000000000000000000005 /* DashboardLogFilterTests.swift */,
 				A39100000000000000000003 /* SettingsSectionViewTests.swift */,
 				A1000000000000000000009B /* StatusLinksTests.swift */,
 				A100000000000000000000C2 /* DashboardPreferencePagesTests.swift */,
@@ -1157,6 +1169,9 @@
 				A100000000000000000000B1 /* DashboardAboutPage.swift */,
 				A100000000000000000000B3 /* DashboardAdvancedPage.swift */,
 				A100000000000000000000B5 /* DashboardGeneralAndRefreshPages.swift */,
+				F75000000000000000000001 /* DashboardLogEntry.swift */,
+				F75000000000000000000002 /* DashboardLogFilter.swift */,
+				F75000000000000000000003 /* DashboardLogRowView.swift */,
 				A100000000000000000000B7 /* DashboardLogsPage.swift */,
 				A100000000000000000000B9 /* DashboardMenuBarPage.swift */,
 				A39700000000000000000009 /* DashboardMenuBarBehaviorSection.swift */,
@@ -1629,6 +1644,9 @@
 				A100000000000000000000B0 /* DashboardAboutPage.swift in Sources */,
 				A100000000000000000000B2 /* DashboardAdvancedPage.swift in Sources */,
 				A100000000000000000000B4 /* DashboardGeneralAndRefreshPages.swift in Sources */,
+				F75000000000000000000011 /* DashboardLogEntry.swift in Sources */,
+				F75000000000000000000012 /* DashboardLogFilter.swift in Sources */,
+				F75000000000000000000013 /* DashboardLogRowView.swift in Sources */,
 				A100000000000000000000B6 /* DashboardLogsPage.swift in Sources */,
 				A100000000000000000000B8 /* DashboardMenuBarPage.swift in Sources */,
 				A3970000000000000000000A /* DashboardMenuBarBehaviorSection.swift in Sources */,
@@ -1706,6 +1724,8 @@
 				A10000000000000000000079 /* DashboardWindowDragRegionTests.swift in Sources */,
 				A10000000000000000000094 /* DashboardComponentsTests.swift in Sources */,
 				A39000000000000000000004 /* SettingsRowViewTests.swift in Sources */,
+				F75000000000000000000014 /* DashboardLogEntryTests.swift in Sources */,
+				F75000000000000000000015 /* DashboardLogFilterTests.swift in Sources */,
 				A39100000000000000000004 /* SettingsSectionViewTests.swift in Sources */,
 				A1000000000000000000006E /* DashboardScrollClampingTests.swift in Sources */,
 				A44600000000000000000004 /* DashboardPlatformCapabilitiesTests.swift in Sources */,

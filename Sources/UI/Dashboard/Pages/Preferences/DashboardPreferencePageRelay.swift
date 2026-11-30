@@ -94,7 +94,6 @@ final class DashboardPreferencePageRelay: NSObject {
     var onCheckForUpdates: (() -> Void)?
     var onInstallUpdate: (() -> Void)?
     var onOpenUpdateNotes: (() -> Void)?
-    var onRefreshLog: (() -> Void)?
     var onRevealLog: (() -> Void)?
     var onExportLog: (() -> Void)?
     var onOffsetAdjust: ((String, Int) -> Void)?
@@ -260,10 +259,6 @@ final class DashboardPreferencePageRelay: NSObject {
 
     @objc func openUpdateNotes(_ sender: NSButton) {
         onOpenUpdateNotes?()
-    }
-
-    @objc func refreshLog(_ sender: NSButton) {
-        onRefreshLog?()
     }
 
     @objc func revealLog(_ sender: NSButton) {

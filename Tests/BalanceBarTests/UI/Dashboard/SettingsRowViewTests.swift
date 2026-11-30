@@ -612,30 +612,28 @@ final class SettingsRowViewTests: XCTestCase {
 
         let logViewer = NSView()
         logViewer.translatesAutoresizingMaskIntoConstraints = false
-        logViewer.heightAnchor.constraint(equalToConstant: 190).isActive = true
+        logViewer.heightAnchor.constraint(equalToConstant: DashboardAdvancedPage.logViewerHeight(listHeight: 260, detailHeight: 240)).isActive = true
         let page = DashboardAdvancedPage().make(.init(
             relay: DashboardPreferencePageRelay(),
             logViewer: logViewer
         ))
-        let reloadButton = try XCTUnwrap(
-            descendants(of: page)
-                .compactMap { $0 as? NSButton }
-                .first { $0.title == tr(.keyDashboardAdvancedPageReload) }
-        )
         let revealButton = try XCTUnwrap(
             descendants(of: page)
                 .compactMap { $0 as? NSButton }
                 .first { $0.title == tr(.keyDashboardAdvancedPageShowInFinder) }
         )
-        let row = try XCTUnwrap(SettingsRowView.enclosing(reloadButton))
-        XCTAssertIdentical(SettingsRowView.enclosing(revealButton), row)
+        let row = try XCTUnwrap(SettingsRowView.enclosing(revealButton))
         XCTAssertEqual(row.titleLabel.stringValue, tr(.keyDashboardAdvancedPageDebugLog))
         XCTAssertEqual(
             row.detailLabel.stringValue,
             tr(.keyDashboardAdvancedPageRecordsRuntimeStatusAndErrors)
         )
-        XCTAssertIdentical(row.accessoryView, reloadButton.superview)
-        XCTAssertEqual(reloadButton.action, #selector(DashboardPreferencePageRelay.refreshLog(_:)))
+        XCTAssertIdentical(row.accessoryView, revealButton.superview)
+        let logButtons = try XCTUnwrap(row.accessoryView as? NSStackView)
+        XCTAssertEqual(logButtons.arrangedSubviews.compactMap { ($0 as? NSButton)?.action }, [
+            #selector(DashboardPreferencePageRelay.revealLog(_:)),
+            #selector(DashboardPreferencePageRelay.exportLog(_:))
+        ])
         XCTAssertEqual(revealButton.action, #selector(DashboardPreferencePageRelay.revealLog(_:)))
         XCTAssertNil(SettingsRowView.enclosing(logViewer))
     }
@@ -648,7 +646,7 @@ final class SettingsRowViewTests: XCTestCase {
         let logViewer = NSView()
         logViewer.translatesAutoresizingMaskIntoConstraints = false
         logViewer.heightAnchor.constraint(
-            equalToConstant: DashboardAdvancedPage.logViewerHeight
+            equalToConstant: DashboardAdvancedPage.logViewerHeight(listHeight: 260, detailHeight: 240)
         ).isActive = true
         let page = DashboardAdvancedPage().make(.init(
             relay: DashboardPreferencePageRelay(),
@@ -658,12 +656,12 @@ final class SettingsRowViewTests: XCTestCase {
         let host = pinningHost(for: page, in: window, width: 880)
         defer { window.orderOut(nil) }
 
-        let reloadButton = try XCTUnwrap(
+        let revealButton = try XCTUnwrap(
             descendants(of: page)
                 .compactMap { $0 as? NSButton }
-                .first { $0.title == tr(.keyDashboardAdvancedPageReload) }
+                .first { $0.title == tr(.keyDashboardAdvancedPageShowInFinder) }
         )
-        let row = try XCTUnwrap(SettingsRowView.enclosing(reloadButton))
+        let row = try XCTUnwrap(SettingsRowView.enclosing(revealButton))
 
         for width in [880, 640, 516, 720, 880, 516] as [CGFloat] {
             pin(page, to: host, window: window, width: width)

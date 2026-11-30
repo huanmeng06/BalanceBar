@@ -1,7 +1,15 @@
 import AppKit
 
 final class DashboardAdvancedPage {
-    static let logViewerHeight: CGFloat = 190
+    static let logListMaxHeight: CGFloat = 260
+
+    static func logViewerHeight(listHeight: CGFloat, detailHeight: CGFloat?) -> CGFloat {
+        12 + 36 + 1 + listHeight + (detailHeight.map { 1 + $0 } ?? 0) + 12
+    }
+    static func logDetailPaneHeight(visibleHeight: CGFloat, listHeight: CGFloat) -> CGFloat {
+        max(120, visibleHeight - 24 - logViewerHeight(listHeight: listHeight, detailHeight: 0))
+    }
+
     static let logViewerHostIdentifier = NSUserInterfaceItemIdentifier(
         "dashboard.advanced.logViewer"
     )
@@ -119,11 +127,6 @@ final class DashboardAdvancedPage {
     }
 
     func make(_ input: Input) -> NSView {
-        let refreshLog = NSButton(
-            title: tr(.keyDashboardAdvancedPageReload),
-            target: input.relay,
-            action: #selector(DashboardPreferencePageRelay.refreshLog(_:))
-        )
         let revealLog = NSButton(
             title: tr(.keyDashboardAdvancedPageShowInFinder),
             target: input.relay,
@@ -134,7 +137,7 @@ final class DashboardAdvancedPage {
             target: input.relay,
             action: #selector(DashboardPreferencePageRelay.exportLog(_:))
         )
-        let logButtons = NSStackView(views: [refreshLog, revealLog, exportLog])
+        let logButtons = NSStackView(views: [revealLog, exportLog])
         logButtons.orientation = .horizontal
         logButtons.spacing = 8
         logButtons.setHuggingPriority(.required, for: .horizontal)
@@ -227,10 +230,7 @@ final class DashboardAdvancedPage {
             footerView: timeline)
     }
 
-    /// Keeps the Diagnostics log pane at the historical 190pt slot. The real
-    /// viewer hosts a vertically resizable `NSTextView` whose intrinsic /
-    /// document height is the full log; without a required host height the
-    /// native section card grows with that document instead of scrolling.
+    /// Keeps the Diagnostics card fitted to the viewer as its details grow.
     static func makePinnedLogViewer(_ viewer: NSView) -> NSView {
         let host = NSView()
         host.identifier = logViewerHostIdentifier
@@ -238,13 +238,13 @@ final class DashboardAdvancedPage {
         host.clipsToBounds = true
         host.setContentHuggingPriority(.required, for: .vertical)
         host.setContentCompressionResistancePriority(.required, for: .vertical)
-        host.heightAnchor.constraint(equalToConstant: logViewerHeight).isActive = true
 
         if viewer.superview != nil {
             viewer.removeFromSuperview()
         }
         viewer.translatesAutoresizingMaskIntoConstraints = false
-        suppressVerticalIntrinsicGrowth(viewer)
+        viewer.setContentHuggingPriority(.required, for: .vertical)
+        viewer.setContentCompressionResistancePriority(.required, for: .vertical)
         host.addSubview(viewer)
         NSLayoutConstraint.activate([
             viewer.topAnchor.constraint(equalTo: host.topAnchor),
@@ -255,18 +255,6 @@ final class DashboardAdvancedPage {
         return host
     }
 
-    private static func suppressVerticalIntrinsicGrowth(_ view: NSView) {
-        view.setContentHuggingPriority(.fittingSizeCompression, for: .vertical)
-        view.setContentCompressionResistancePriority(.fittingSizeCompression, for: .vertical)
-        for subview in view.subviews {
-            // Leave the clip view and document frame-based so extra log text
-            // can scroll inside the 190pt slot instead of being compressed.
-            if subview is NSClipView {
-                continue
-            }
-            suppressVerticalIntrinsicGrowth(subview)
-        }
-    }
 }
 
 /// Callbacks for the Claude egress guard section (Issue #686). The switch itself goes through

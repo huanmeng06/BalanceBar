@@ -4,6 +4,8 @@ import AppKit
 /// controls and wider account labels. Callers own their content sizing and
 /// layout-specific padding.
 enum DashboardTextTooltip {
+    static let hoverDelay: TimeInterval = 0.3
+
     static var font: NSFont { NSFont.toolTipsFont(ofSize: NSFont.smallSystemFontSize) }
 
     static func makePopover() -> NSPopover {
@@ -21,6 +23,53 @@ enum DashboardTextTooltip {
         label.isSelectable = false
         label.drawsBackground = false
         label.isBordered = false
+    }
+}
+
+final class DashboardHoverTooltipPresenter {
+    private weak var owner: NSView?
+    private let delay: TimeInterval
+    private let reduceMotion: () -> Bool
+    private let makePopover: () -> NSPopover
+    private var pendingShow: DispatchWorkItem?
+    private var popover: NSPopover?
+
+    init(owner: NSView, delay: TimeInterval = DashboardTextTooltip.hoverDelay,
+         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+         makePopover: @escaping () -> NSPopover = DashboardTextTooltip.makePopover) {
+        self.owner = owner
+        self.delay = delay
+        self.reduceMotion = reduceMotion
+        self.makePopover = makePopover
+    }
+
+    var isShown: Bool { popover?.isShown == true }
+
+    func scheduleShow(text: String, relativeTo rect: NSRect, preferredEdge: NSRectEdge) {
+        dismiss()
+        guard !text.isEmpty else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let owner = self.owner, owner.window != nil,
+                  !owner.isHiddenOrHasHiddenAncestor else { return }
+            let popover = self.makePopover()
+            let controller = DashboardTextTooltipViewController(text: text)
+            controller.loadViewIfNeeded()
+            popover.contentViewController = controller
+            popover.contentSize = controller.view.frame.size
+            popover.animates = !self.reduceMotion()
+            popover.show(relativeTo: rect, of: owner, preferredEdge: preferredEdge)
+            if popover.isShown { self.popover = popover }
+        }
+        pendingShow = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    func dismiss() {
+        pendingShow?.cancel()
+        pendingShow = nil
+        popover?.animates = false
+        popover?.close()
+        popover = nil
     }
 }
 
