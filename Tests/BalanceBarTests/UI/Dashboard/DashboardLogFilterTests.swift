@@ -40,6 +40,24 @@ final class DashboardLogFilterTests: XCTestCase {
         }
     }
 
+    func testNonASCIISearchTermsRejectImpossibleASCIIRecords() {
+        let raw = "plain ASCII log"
+        for query in ["余额", "エラー", "ログ", "오류", "ошибка", "über", "erreur é", "：", "“",
+                      "category:分类", "category:refresh 余额"] {
+            let filter = DashboardLogFilter(query: query)
+            XCTAssertFalse(Data(raw.utf8).withUnsafeBytes { filter.mayMatch($0[...]) }, query)
+        }
+    }
+
+    func testUnicodeCategoryPreservesASCIIMatchesAndConservativeExceptions() {
+        let raw = "[2026-11-28T14:51:41.995Z] [INFO] [kelvin] [session=pending] ready"
+        let filter = DashboardLogFilter(query: "category:Kelvin")
+        XCTAssertTrue(DashboardLogEntry.parse(raw).contains(where: filter.matches))
+        for candidate in [filter, .init(query: "x\u{0345}"), .init(query: "category:x\u{1E9A}")] {
+            XCTAssertTrue(Data(raw.utf8).withUnsafeBytes { candidate.mayMatch($0[...]) })
+        }
+    }
+
     func testHighlightsRepeatedKeywordsInMessageCategoryAndFieldValues() throws {
         let entry = try XCTUnwrap(DashboardLogEntry.parse(
             "[2026-11-28T14:51:41.995Z] [WARN] [refresh.timeout] [session=pending] Timeout then TIMEOUT; reason=timeout"

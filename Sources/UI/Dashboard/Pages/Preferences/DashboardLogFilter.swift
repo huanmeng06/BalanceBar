@@ -7,7 +7,8 @@ struct DashboardLogFilter: Equatable {
     private let keyword: String
     private let keywordBytes: [UInt8]
     private let categoryBytes: [UInt8]
-    private let keywordRequiresNonASCII: Bool
+    private let requiresNonASCII: Bool
+    private let usesASCIIComparison: Bool
 
     init(minimumLevel: DashboardLogEntry.Level? = nil, query: String = "") {
         self.minimumLevel = minimumLevel
@@ -22,8 +23,8 @@ struct DashboardLogFilter: Equatable {
         }
         keywordBytes = Array(keyword.utf8).map(Self.foldASCII)
         categoryBytes = Array((category ?? "").utf8).map(Self.foldASCII)
-        // Basic Han ideographs have no ASCII canonical or case-folded equivalents.
-        keywordRequiresNonASCII = keyword.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        requiresNonASCII = Self.requiresNonASCII(keyword) || Self.requiresNonASCII(category ?? "")
+        usesASCIIComparison = keywordBytes.allSatisfy { $0 < 128 } && categoryBytes.allSatisfy { $0 < 128 }
     }
 
     var isActive: Bool { minimumLevel != nil || !query.isEmpty }
@@ -41,10 +42,10 @@ struct DashboardLogFilter: Equatable {
             default: break
             }
         }
-        if keywordRequiresNonASCII, line.allSatisfy({ $0 < 128 }) { return false }
-        guard (!keywordBytes.isEmpty || !categoryBytes.isEmpty),
-              keywordBytes.allSatisfy({ $0 < 128 }), categoryBytes.allSatisfy({ $0 < 128 }),
-              line.allSatisfy({ $0 < 128 }) else { return true }
+        guard !keywordBytes.isEmpty || !categoryBytes.isEmpty else { return true }
+        guard requiresNonASCII || usesASCIIComparison else { return true }
+        guard line.allSatisfy({ $0 < 128 }) else { return true }
+        if requiresNonASCII { return false }
         if !categoryBytes.isEmpty,
            line.count > 34, line[start] == 91, line[start + 25] == 93,
            let endLevel = line.dropFirst(28).firstIndex(of: 93),
@@ -68,6 +69,17 @@ struct DashboardLogFilter: Equatable {
 
     private static func foldASCII(_ byte: UInt8) -> UInt8 {
         (65...90).contains(byte) ? byte + 32 : byte
+    }
+
+    private static func requiresNonASCII(_ text: String) -> Bool {
+        guard text.utf8.contains(where: { $0 >= 128 }) else { return false }
+        // Foundation's case-insensitive search can match ASCII for these
+        // scalars even when folding and normalization leave non-ASCII bytes.
+        guard !text.unicodeScalars.contains(where: { $0.value == 0x0345 || $0.value == 0x1E9A }) else {
+            return false
+        }
+        return text.folding(options: .caseInsensitive, locale: nil)
+            .precomposedStringWithCanonicalMapping.utf8.contains { $0 >= 128 }
     }
 
     func matches(_ entry: DashboardLogEntry) -> Bool {

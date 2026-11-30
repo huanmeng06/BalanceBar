@@ -1306,24 +1306,28 @@ final class DashboardLogEntryTests: XCTestCase {
         }))
     }
 
-    func testChineseHistorySearchFindsUnicodeInFiftyFiveMiB() throws {
+    func testUnicodeHistorySearchFindsMatchesInFiftyFiveMiB() throws {
         try withLogDirectory { directory in
             let row = prefix + String(repeating: "a", count: 100) + "\n"
             let archive = String(repeating: row, count: 5 * 1024 * 1024 / row.utf8.count)
-            let match = prefix + "余额"
+            let match = "[2026-11-28T14:51:41.995Z] [DEBUG] [分类] [session=pending] 余额 エラー ログ 오류 ошибка über erreur é ： “"
             for index in 0..<11 {
                 let target = index == 10 ? SwitchLog.fileURL : directory.appendingPathComponent("debug-\(100 + index).log")
                 try (archive + (index == 0 ? match + "\n" : "")).write(to: target, atomically: true, encoding: .utf8)
             }
-            let start = ProcessInfo.processInfo.systemUptime
-            let result = try XCTUnwrap(SwitchLog.searchHistory(filter: .init(query: "余额"), cancel: { false }))
-            let elapsed = ProcessInfo.processInfo.systemUptime - start
-            XCTAssertEqual(result.lines, [match])
-            XCTAssertGreaterThan(result.bytesRead, 55_000_000)
-            if !_isDebugAssertConfiguration() {
-                XCTAssertLessThan(elapsed, 0.5)
+            let optimized = !_isDebugAssertConfiguration()
+            let queries = optimized
+                ? ["余额", "エラー", "ログ", "오류", "ошибка", "über", "erreur é", "：", "“", "category:分类"]
+                : ["余额", "category:分类"]
+            for query in queries {
+                let start = ProcessInfo.processInfo.systemUptime
+                let result = try XCTUnwrap(SwitchLog.searchHistory(filter: .init(query: query), cancel: { false }))
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                XCTAssertEqual(result.lines, [match], query)
+                XCTAssertGreaterThan(result.bytesRead, 55_000_000, query)
+                if optimized { XCTAssertLessThan(elapsed, 0.5, query) }
+                print("Diagnostic history scan for \(query): \(result.bytesRead) bytes, \(elapsed) seconds")
             }
-            print("Chinese diagnostic history scan: \(result.bytesRead) bytes, \(elapsed) seconds")
         }
     }
 
