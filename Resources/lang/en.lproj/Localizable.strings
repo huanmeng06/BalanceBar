@@ -584,9 +584,9 @@
 "dashboard.logs.page.filter_error" = "ERROR only";
 "dashboard.logs.page.filter_accessibility" = "Level filter";
 "dashboard.logs.page.search" = "Search logs";
-"dashboard.logs.page.count" = "%1$@ entries";
+"dashboard.logs.page.count" = "Total entries: %1$@";
 "dashboard.logs.page.recent" = "Latest %1$@ entries";
-"dashboard.logs.page.matches" = "Found %1$@ entries";
+"dashboard.logs.page.matches" = "Entries found: %1$@";
 "dashboard.logs.page.recent_matches" = "Latest %1$@ matches";
 "dashboard.logs.page.searching" = "Searching…";
 "dashboard.logs.page.history_scanned" = "Searched all retained logs from the past %1$@. Use “%2$@” for the full log.";

@@ -539,9 +539,8 @@ final class DashboardLogEntryTests: XCTestCase {
             postLogAppend()
             waitUntil { table.view(atColumn: 0, row: 19, makeIfNecessary: true)?
                 .subviews.first?.accessibilityLabel()?.contains("Log \(start + 38)") == true }
-            // The first refresh reveals two new rows. Later trims discard the
-            // anchor and reveal the first 13 rows of the 20 matching entries.
-            XCTAssertEqual(button.title, step == 1 ? "8 new log entries" : "7 new log entries")
+            // The compact viewport reveals 13 of the 20 matching entries.
+            XCTAssertEqual(button.title, "7 new log entries")
         }
     }
 
@@ -1196,6 +1195,164 @@ final class DashboardLogEntryTests: XCTestCase {
         }
     }
 
+    func testOversizedTerminatedRecordReportsPreviewWarning() throws {
+        try withLogDirectory { _ in
+            let row = prefix + String(repeating: "x", count: 3 * 1024 * 1024) + "\n"
+            try row.write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            guard case let .failure(message) = SwitchLog.readRecentEntries() else {
+                return XCTFail("Expected an oversized-record warning")
+            }
+            XCTAssertTrue(message.contains("超过预览限制"))
+        }
+    }
+
+    func testHistoryRechecksLimitAfterPruningAnArchive() throws {
+        try withLogDirectory { directory in
+            let path = directory.appendingPathComponent("debug-001.log")
+            try (prefix + "old\n").write(to: path, atomically: true, encoding: .utf8)
+            let rows = (0..<1000).map { prefix + "current \($0)\n" }
+            try rows.joined().write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            let filter = DashboardLogFilter(minimumLevel: .debug)
+            let initial = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, cancel: { false }))
+            XCTAssertTrue(initial.limited)
+            try FileManager.default.removeItem(at: path)
+            let updated = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, continuing: initial, cancel: { false }))
+            let full = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, cancel: { false }))
+            XCTAssertEqual(updated.lines, full.lines)
+            XCTAssertEqual(updated.limited, full.limited)
+            XCTAssertFalse(updated.limited)
+        }
+    }
+
+    func testHistorySkipsUnreadableArchiveAndReadsOnlyNewBytesUntilRecovery() throws {
+        try withLogDirectory { directory in
+            let archive = directory.appendingPathComponent("debug-001.log")
+            let older = prefix + "older\n"
+            try older.write(to: archive, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: archive.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: archive.path) }
+            let current = prefix + "current\n"
+            try current.write(to: SwitchLog.fileURL, atomically: false, encoding: .utf8)
+            let filter = DashboardLogFilter(minimumLevel: .debug)
+            let initial = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, cancel: { false }))
+            XCTAssertEqual(initial.warnings, [archive.lastPathComponent])
+            XCTAssertEqual(initial.lines, [String(current.dropLast())])
+            let appended = prefix + "appended\n"
+            let handle = try FileHandle(forWritingTo: SwitchLog.fileURL)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(appended.utf8))
+            let next = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, continuing: initial, cancel: { false }))
+            XCTAssertEqual(next.warnings, initial.warnings)
+            XCTAssertEqual(next.bytesRead, appended.utf8.count)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: archive.path)
+            let recovered = try XCTUnwrap(SwitchLog.searchHistory(filter: filter, continuing: next, cancel: { false }))
+            XCTAssertTrue(recovered.warnings.isEmpty)
+            XCTAssertEqual(recovered.lines, [older, current, appended].map { String($0.dropLast()) })
+        }
+    }
+
+    func testHistoryScanDoesNotHoldFileLockWhileReading() throws {
+        try withLogDirectory { _ in
+            let row = prefix + String(repeating: "x", count: 100) + "\n"
+            try String(repeating: row, count: 12_000).write(to: SwitchLog.fileURL, atomically: true, encoding: .utf8)
+            let writerFinished = DispatchSemaphore(value: 0)
+            var checks = 0
+            var writeResult: DispatchTimeoutResult?
+            let result = SwitchLog.searchHistory(filter: .init(minimumLevel: .error), cancel: {
+                checks += 1
+                if checks == 3 {
+                    DispatchQueue.global().async {
+                        SwitchLog.write("Concurrent fixture")
+                        _ = SwitchLog.readRecentEntries()
+                        writerFinished.signal()
+                    }
+                    writeResult = writerFinished.wait(timeout: .now() + .milliseconds(50))
+                }
+                return false
+            })
+            if writeResult == .timedOut { _ = writerFinished.wait(timeout: .now() + 3) }
+            XCTAssertNotNil(result)
+            XCTAssertEqual(writeResult, .success)
+            XCTAssertTrue(try String(contentsOf: SwitchLog.fileURL, encoding: .utf8).contains("Concurrent fixture"))
+        }
+    }
+
+    @MainActor
+    func testLogDetailsRelocalizeWithoutChangingSelection() throws {
+        let previous = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = previous }
+        let row = prefix + "Entry"
+        let page = DashboardLogsPage(visibility: { _ in true }) { .data(row, truncated: false, warnings: []) }
+        let viewer = page.makeViewer()
+        viewer.frame.size = NSSize(width: 620, height: 322)
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        waitUntil { table.numberOfRows == 1 }
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        AppLanguage.selected = .simplifiedChinese
+        XCTAssertIdentical(page.makeViewer(), viewer)
+        XCTAssertEqual(table.selectedRow, 0)
+        let detail = try XCTUnwrap(descendant(DashboardLogDetailDocument.self, in: viewer))
+        let metadata = try XCTUnwrap(detail.subviews.last as? NSTextView)
+        XCTAssertTrue(metadata.string.contains(tr(.keyDashboardLogsPageSession)))
+        XCTAssertFalse(metadata.string.contains("Session"))
+        table.deselectAll(nil)
+        AppLanguage.selected = .english
+        _ = page.makeViewer()
+        XCTAssertNotNil(descendant(NSTextField.self, in: viewer, where: {
+            !$0.isHidden && $0.stringValue == tr(.keyDashboardLogsPageSelectEntry)
+        }))
+    }
+
+    func testChineseHistorySearchFindsUnicodeInFiftyFiveMiB() throws {
+        try withLogDirectory { directory in
+            let row = prefix + String(repeating: "a", count: 100) + "\n"
+            let archive = String(repeating: row, count: 5 * 1024 * 1024 / row.utf8.count)
+            let match = prefix + "余额"
+            for index in 0..<11 {
+                let target = index == 10 ? SwitchLog.fileURL : directory.appendingPathComponent("debug-\(100 + index).log")
+                try (archive + (index == 0 ? match + "\n" : "")).write(to: target, atomically: true, encoding: .utf8)
+            }
+            let start = ProcessInfo.processInfo.systemUptime
+            let result = try XCTUnwrap(SwitchLog.searchHistory(filter: .init(query: "余额"), cancel: { false }))
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            XCTAssertEqual(result.lines, [match])
+            XCTAssertGreaterThan(result.bytesRead, 55_000_000)
+            if !_isDebugAssertConfiguration() {
+                XCTAssertLessThan(elapsed, 0.5)
+            }
+            print("Chinese diagnostic history scan: \(result.bytesRead) bytes, \(elapsed) seconds")
+        }
+    }
+
+    @MainActor
+    func testCompactLogListHasNoVerticalInsetWhenSelectingFirstEntry() throws {
+        let rows = (0..<4).map { prefix + "Event \($0)" }
+        let page = DashboardLogsPage(visibility: { _ in true }) { .data(rows.joined(separator: "\n"), truncated: false, warnings: []) }
+        let viewer = page.makeViewer()
+        viewer.frame.size = NSSize(width: 620, height: 382)
+        viewer.layoutSubtreeIfNeeded()
+        let table = try XCTUnwrap(descendantTable(in: viewer))
+        let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+        waitUntil { table.numberOfRows == 4 }
+        XCTAssertEqual(table.style, .plain)
+        XCTAssertEqual(table.frame.height, 80)
+        XCTAssertEqual(table.rect(ofRow: 0).minY, 0)
+        XCTAssertEqual(clip.bounds.minY, 0)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        table.scrollRowToVisible(0)
+        XCTAssertEqual(clip.bounds.minY, 0)
+        XCTAssertEqual(table.rect(ofRow: 3).maxY, clip.bounds.maxY)
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
+        let labels = try XCTUnwrap(cell.subviews.first).subviews.compactMap { $0 as? NSTextField }
+        let date = try XCTUnwrap(labels.first)
+        let message = try XCTUnwrap(labels.last)
+        XCTAssertEqual(table.convert(date.bounds, from: date).minX, 26)
+        XCTAssertEqual(table.convert(message.bounds, from: message).maxX, table.bounds.width - 26, accuracy: 0.5)
+    }
+
     func testHistoryFindsOlderErrorsAndContinuesAcrossRotation() throws {
         try withLogDirectory { directory in
             let warning = "[2026-11-28T14:51:41.995Z] [ERROR] [refresh] [session=pending] "
@@ -1279,7 +1436,7 @@ final class DashboardLogEntryTests: XCTestCase {
             picker.selectItem(at: 3)
             XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
             waitUntil { table.numberOfRows == 1 }
-            XCTAssertEqual(count.stringValue, "Found 1 entries")
+            XCTAssertEqual(count.stringValue, "Entries found: 1")
             XCTAssertTrue(hint.accessibilityLabel()?.contains("Searched all retained logs") == true)
 
             picker.selectItem(at: 0)

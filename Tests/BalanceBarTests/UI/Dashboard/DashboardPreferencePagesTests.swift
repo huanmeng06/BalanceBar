@@ -11977,7 +11977,7 @@ extension DashboardPreferencePagesTests {
         try Data("当前日志组合字符 é\n".utf8).write(to: SwitchLog.fileURL)
         defer { try? FileManager.default.removeItem(at: archive); try? FileManager.default.removeItem(at: SwitchLog.fileURL) }
 
-        switch SwitchLog.readSnapshot() {
+        switch SwitchLog.readRecentEntries() {
         case .data(let text, _, _):
             XCTAssertTrue(text.contains("归档中文 😀"))
             XCTAssertTrue(text.contains("当前日志组合字符 é"))
@@ -11992,9 +11992,9 @@ extension DashboardPreferencePagesTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let payload = String(repeating: "中文😀日志\n", count: 400_000)
         SwitchLog.write(payload, category: "test")
-        _ = SwitchLog.readSnapshot()
+        _ = SwitchLog.readRecentEntries()
         SwitchLog.write("rotation marker", category: "test")
-        _ = SwitchLog.readSnapshot()
+        _ = SwitchLog.readRecentEntries()
         defer { for url in SwitchLog.archiveURLs { try? FileManager.default.removeItem(at: url) }; try? FileManager.default.removeItem(at: SwitchLog.fileURL) }
 
         let archives = SwitchLog.archiveURLs
@@ -12009,7 +12009,7 @@ extension DashboardPreferencePagesTests {
     func testDiagnosticLogExportIncludesFullRetainedLogs() throws {
         try requireIsolatedDiagnosticDirectory()
         SwitchLog.write("export marker", category: "test")
-        _ = SwitchLog.readSnapshot()
+        _ = SwitchLog.readRecentEntries()
         let destination = SwitchLog.directoryURL.appendingPathComponent("export.log")
         defer { try? FileManager.default.removeItem(at: destination) }
         try SwitchLog.exportAll(to: destination)
@@ -12023,7 +12023,7 @@ extension DashboardPreferencePagesTests {
         try FileManager.default.createDirectory(at: SwitchLog.directoryURL, withIntermediateDirectories: true)
         let marker = String(repeating: "长日志😀", count: 40_000)
         try Data(marker.utf8).write(to: SwitchLog.fileURL)
-        guard case .data(let text, _, let warnings) = SwitchLog.readSnapshot() else {
+        guard case .data(let text, _, let warnings) = SwitchLog.readRecentEntries() else {
             return XCTFail("expected preview data")
         }
         XCTAssertFalse(text.isEmpty)
@@ -12034,7 +12034,7 @@ extension DashboardPreferencePagesTests {
         try requireIsolatedDiagnosticDirectory()
         try FileManager.default.createDirectory(at: SwitchLog.directoryURL, withIntermediateDirectories: true)
         SwitchLog.write("Authorization: Bearer abc123SECRET", category: "security")
-        _ = SwitchLog.readSnapshot()
+        _ = SwitchLog.readRecentEntries()
         let raw = try String(contentsOf: SwitchLog.fileURL, encoding: .utf8)
         XCTAssertFalse(raw.contains("abc123SECRET"))
         let destination = SwitchLog.directoryURL.appendingPathComponent("safe-export.log")
@@ -12062,7 +12062,7 @@ extension DashboardPreferencePagesTests {
         SwitchLog.write("Authorization: Negotiate \(negotiate); status=401", category: "security")
         SwitchLog.write("https://example.test/\(pathSecret)/v1/status", category: "security")
         SwitchLog.write(bareToken, category: "security")
-        _ = SwitchLog.readSnapshot()
+        _ = SwitchLog.readRecentEntries()
         let raw = try String(contentsOf: SwitchLog.fileURL, encoding: .utf8)
         XCTAssertFalse(raw.contains(basic))
         XCTAssertFalse(raw.contains(cookie))
@@ -12081,7 +12081,7 @@ extension DashboardPreferencePagesTests {
         try requireIsolatedDiagnosticDirectory()
         SwitchLog.write(#"{"error":"Authorization: Bearer abcDEF123456","status":401}"#, category: "security")
         SwitchLog.write(#"{"headers":{"X-Private-Session":"opaqueSECRET001"},"status":200}"#, category: "security")
-        _ = SwitchLog.readSnapshot()
+        _ = SwitchLog.readRecentEntries()
         let raw = try String(contentsOf: SwitchLog.fileURL, encoding: .utf8)
         XCTAssertFalse(raw.contains("abcDEF123456"))
         XCTAssertFalse(raw.contains("opaqueSECRET001"))

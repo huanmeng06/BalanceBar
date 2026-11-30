@@ -7,6 +7,7 @@ struct DashboardLogFilter: Equatable {
     private let keyword: String
     private let keywordBytes: [UInt8]
     private let categoryBytes: [UInt8]
+    private let keywordRequiresNonASCII: Bool
 
     init(minimumLevel: DashboardLogEntry.Level? = nil, query: String = "") {
         self.minimumLevel = minimumLevel
@@ -21,6 +22,8 @@ struct DashboardLogFilter: Equatable {
         }
         keywordBytes = Array(keyword.utf8).map(Self.foldASCII)
         categoryBytes = Array((category ?? "").utf8).map(Self.foldASCII)
+        // Basic Han ideographs have no ASCII canonical or case-folded equivalents.
+        keywordRequiresNonASCII = keyword.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
     }
 
     var isActive: Bool { minimumLevel != nil || !query.isEmpty }
@@ -38,6 +41,7 @@ struct DashboardLogFilter: Equatable {
             default: break
             }
         }
+        if keywordRequiresNonASCII, line.allSatisfy({ $0 < 128 }) { return false }
         guard (!keywordBytes.isEmpty || !categoryBytes.isEmpty),
               keywordBytes.allSatisfy({ $0 < 128 }), categoryBytes.allSatisfy({ $0 < 128 }),
               line.allSatisfy({ $0 < 128 }) else { return true }
@@ -74,7 +78,11 @@ struct DashboardLogFilter: Equatable {
         }
         if let category, !category.isEmpty,
            entry.category.range(of: category, options: [.caseInsensitive, .anchored]) == nil { return false }
-        return keyword.isEmpty || entry.rawLine.range(of: keyword, options: .caseInsensitive) != nil
+        return matchesKeyword(in: entry.rawLine)
+    }
+
+    func matchesKeyword(in text: String) -> Bool {
+        keyword.isEmpty || text.range(of: keyword, options: .caseInsensitive) != nil
     }
 
     func highlightRanges(in text: String) -> [Range<String.Index>] {

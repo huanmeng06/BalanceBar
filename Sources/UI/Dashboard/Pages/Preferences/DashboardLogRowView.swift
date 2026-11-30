@@ -94,13 +94,14 @@ final class DashboardLogCellView: NSTableCellView {
     static let valueFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
 
     struct Layout {
+        static let horizontalPadding: CGFloat = 16
         var width: CGFloat
-        var dateX: CGFloat { DashboardLogRowView.inset + 6 }
+        var dateX: CGFloat { Self.horizontalPadding + DashboardLogRowView.inset + 6 }
         var timeX: CGFloat { dateX + DashboardLogCellView.dateWidth + 6 }
         var levelX: CGFloat { timeX + DashboardLogCellView.timeWidth + 6 }
         var categoryX: CGFloat { levelX + 56 + 6 }
         var messageX: CGFloat { categoryX + DashboardLogCellView.categoryWidth + 6 }
-        var messageWidth: CGFloat { max(0, width - DashboardLogRowView.inset - 6 - messageX) }
+        var messageWidth: CGFloat { max(0, width - Self.horizontalPadding - DashboardLogRowView.inset - 6 - messageX) }
     }
 
     private let header = DashboardLogRowHeader()

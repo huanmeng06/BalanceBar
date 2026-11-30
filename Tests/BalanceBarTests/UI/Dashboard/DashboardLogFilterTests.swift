@@ -30,6 +30,16 @@ final class DashboardLogFilterTests: XCTestCase {
         XCTAssertTrue(entries.filter(DashboardLogFilter(query: "category:transport").matches).isEmpty)
     }
 
+    func testUnicodePrefilterPreservesCaseFoldingAndCanonicalEquivalence() throws {
+        for (query, message) in [("K", "k"), ("余额", "余额"), ("café", "cafe\u{301}"), ("STRASSE", "Straße")] {
+            let raw = "[2026-11-28T14:51:41.995Z] [INFO] [refresh] [session=pending] " + message
+            let entry = try XCTUnwrap(DashboardLogEntry.parse(raw).first)
+            let filter = DashboardLogFilter(query: query)
+            XCTAssertTrue(filter.matches(entry), query)
+            XCTAssertTrue(Data(raw.utf8).withUnsafeBytes { filter.mayMatch($0[...]) }, query)
+        }
+    }
+
     func testHighlightsRepeatedKeywordsInMessageCategoryAndFieldValues() throws {
         let entry = try XCTUnwrap(DashboardLogEntry.parse(
             "[2026-11-28T14:51:41.995Z] [WARN] [refresh.timeout] [session=pending] Timeout then TIMEOUT; reason=timeout"

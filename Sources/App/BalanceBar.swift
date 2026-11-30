@@ -36,7 +36,6 @@ enum SwitchLog {
     private static let maximumSize = 5 * 1_024 * 1_024
     private static let maximumArchives = 10
     private static let maximumStorageSize = 60 * 1_024 * 1_024
-    private static let viewerMaximumBytes = 160 * 1_024
     private static var lastWriteDates: [String: Date] = [:]
     private static var sessionID: String?
     private static var testingDirectoryURL: URL?
@@ -116,17 +115,6 @@ enum SwitchLog {
         }
     }
 
-    static func recentText() -> String? {
-        switch readSnapshot() { case .data(let text, _, _): return text; default: return nil }
-    }
-
-    static func readSnapshot() -> ReadResult {
-        queue.sync {
-            do { return try withFileLock { readSnapshotLocked(previewLimit: viewerMaximumBytes) } }
-            catch { return .failure("无法锁定诊断日志（锁错误）") }
-        }
-    }
-
     private static var retainedLogURLs: [URL] {
         var urls: [URL] = []
         if testingDirectoryURL == nil {
@@ -170,6 +158,9 @@ enum SwitchLog {
                                 if let first = buffer.firstIndex(of: 10) {
                                     buffer.removeSubrange(...first)
                                 } else {
+                                    buffer.removeAll()
+                                }
+                                if !buffer.contains(where: { $0 != 10 && $0 != 13 }) {
                                     warnings.append("单条日志记录超过预览限制：\(url.lastPathComponent)")
                                     continue
                                 }
@@ -261,9 +252,11 @@ enum SwitchLog {
         }
         let current = Dictionary(files.map { ($0.cursor.identity, $0.cursor.offset) }, uniquingKeysWith: max)
         let canContinue = previous.map { prior in
-            guard prior.filter == filter, prior.warnings.isEmpty,
+            guard prior.filter == filter,
+                  !files.contains(where: { prior.failedFiles.contains($0.url) }),
                   prior.matches.allSatisfy({ current[$0.file] != nil }) else { return false }
             let retained = prior.cursors.filter { current[$0.identity] != nil }
+            if prior.limited, retained.count != prior.cursors.count { return false }
             return !retained.isEmpty && retained.allSatisfy { current[$0.identity, default: 0] >= $0.offset }
                 && files.map(\.cursor.identity).prefix(retained.count).elementsEqual(retained.map(\.identity))
         } ?? false
@@ -308,7 +301,8 @@ enum SwitchLog {
                             }
                             if filter.mayMatch(line) {
                                 let raw = String(decoding: line, as: UTF8.self)
-                                if let entry = DashboardLogEntry.parse(raw).first, filter.matches(entry) {
+                                if filter.matchesKeyword(in: raw),
+                                   let entry = DashboardLogEntry.parse(raw).first, filter.matches(entry) {
                                     newestFirst.append(.init(line: raw, file: identity))
                                     if newestFirst.count > limit { return false }
                                 }
@@ -342,7 +336,7 @@ enum SwitchLog {
             guard !protected.contains(where: { $0.standardizedFileURL == destinationURL }) else {
                 throw NSError(domain: "BalanceBar.Diagnostics", code: 4, userInfo: [NSLocalizedDescriptionKey: "The export destination is part of the diagnostic store."])
             }
-            let snapshot = try withFileLock { readFilesLocked(previewLimit: nil) }
+            let snapshot = try withFileLock { readFilesLocked() }
             guard !snapshot.text.isEmpty else { throw NSError(domain: "BalanceBar.Diagnostics", code: 1, userInfo: [NSLocalizedDescriptionKey: "No diagnostic logs are available."]) }
             let warningText = redact(snapshot.warnings.joined(separator: " | "))
             let header = "# BalanceBar diagnostic export\n# Environment: \(environmentName)\n# Warnings: \(warningText)\n\n"
@@ -353,17 +347,9 @@ enum SwitchLog {
         try data.write(to: destination, options: .atomic)
     }
 
-    private static func readSnapshotLocked(previewLimit: Int) -> ReadResult {
-        let snapshot = readFilesLocked(previewLimit: previewLimit)
-        guard !snapshot.text.isEmpty else {
-            return snapshot.warnings.isEmpty ? .empty : .failure(snapshot.warnings.joined(separator: "\n"))
-        }
-        return .data(snapshot.text, truncated: snapshot.truncated, warnings: snapshot.warnings)
-    }
+    private struct FileReadSnapshot { var text = ""; var warnings: [String] = [] }
 
-    private struct FileReadSnapshot { var text = ""; var truncated = false; var warnings: [String] = [] }
-
-    private static func readFilesLocked(previewLimit: Int?) -> FileReadSnapshot {
+    private static func readFilesLocked() -> FileReadSnapshot {
         var urls: [URL] = []
         if testingDirectoryURL == nil {
             if FileManager.default.fileExists(atPath: legacyPreviousURL.path) { urls.append(legacyPreviousURL) }
@@ -377,45 +363,14 @@ enum SwitchLog {
         for url in urls {
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             do {
-                let tail = try readTail(of: url, maximumBytes: previewLimit)
-                let data = tail.data
-                let isValidUTF8 = String(data: data, encoding: .utf8) != nil
-                let decoded = String(decoding: data, as: UTF8.self)
-                if !isValidUTF8 { output.warnings.append("损坏或非法 UTF-8：\(url.lastPathComponent)") }
-                if tail.wasTruncated && previewLimit != nil {
-                    output.truncated = true
-                    if let newline = decoded.firstIndex(of: "\n") { output.text += String(decoded[decoded.index(after: newline)...]) }
-                    else if !decoded.isEmpty { output.text += decoded; output.warnings.append("单条日志记录超过预览限制：\(url.lastPathComponent)") }
-                } else { output.text += decoded }
+                let data = try Data(contentsOf: url)
+                if String(data: data, encoding: .utf8) == nil {
+                    output.warnings.append("损坏或非法 UTF-8：\(url.lastPathComponent)")
+                }
+                output.text += String(decoding: data, as: UTF8.self)
             } catch { output.warnings.append("无法读取诊断文件：\(url.lastPathComponent)") }
         }
-        if let previewLimit, output.text.utf8.count > previewLimit {
-            let tail = String(decoding: Array(output.text.utf8).suffix(previewLimit), as: UTF8.self)
-            output.text = tail.firstIndex(of: "\n").map { String(tail[tail.index(after: $0)...]) } ?? tail
-            output.truncated = true
-        }
         return output
-    }
-
-    private struct TailRead { let data: Data; let wasTruncated: Bool }
-
-    private static func readTail(of url: URL, maximumBytes: Int?) throws -> TailRead {
-        guard let maximumBytes else { return TailRead(data: try Data(contentsOf: url), wasTruncated: false) }
-        let size = ((try url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        let offset = size > maximumBytes ? size - maximumBytes : 0
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        if offset == 0 { return TailRead(data: try handle.readToEnd() ?? Data(), wasTruncated: false) }
-        for backtrack in 0...3 {
-            let start = max(0, offset - backtrack)
-            try handle.seek(toOffset: UInt64(start))
-            let candidate = try handle.readToEnd() ?? Data()
-            if String(data: candidate, encoding: .utf8) != nil {
-                return TailRead(data: candidate, wasTruncated: true)
-            }
-        }
-        try handle.seek(toOffset: UInt64(offset))
-        return TailRead(data: try handle.readToEnd() ?? Data(), wasTruncated: true)
     }
 
     private static func makeRecord(_ message: String, level: Level, category: String, date: Date) throws -> Data {

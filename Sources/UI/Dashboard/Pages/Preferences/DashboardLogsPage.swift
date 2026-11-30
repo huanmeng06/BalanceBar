@@ -14,6 +14,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private var measuredViewportHeight: CGFloat?
     private let detailPlaceholder = NSTextField(labelWithString: "")
     private var detailKey: DetailSelection?
+    private var detailLanguage: AppLanguage?
     private var detailDocument: DashboardLogDetailDocument?
     private lazy var detailHeight = detailPane.heightAnchor.constraint(equalToConstant: 0)
 
@@ -199,7 +200,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.style = .inset
+        table.style = .plain
         table.selectionHighlightStyle = .regular
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.autoresizingMask = [.width]
@@ -977,8 +978,10 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         } else {
             key = .none
         }
-        guard key != detailKey else { return }
+        let language = AppLanguage.resolved
+        guard key != detailKey || language != detailLanguage else { return }
         detailKey = key
+        detailLanguage = language
 
         if let focused = viewer.window?.firstResponder as? NSView, focused.isDescendant(of: detailPane) {
             viewer.window?.makeFirstResponder(table)
@@ -1794,8 +1797,9 @@ private final class DashboardLogNoticeView: NSView {
 
     override func layout() {
         super.layout()
-        image.frame = NSRect(x: 10, y: 4, width: 14, height: 14)
-        label.frame = NSRect(x: 30, y: 4, width: max(0, bounds.width - 40), height: 14)
-        separator.frame = NSRect(x: 4, y: 0, width: max(0, bounds.width - 8), height: 1)
+        let padding = DashboardLogCellView.Layout.horizontalPadding
+        image.frame = NSRect(x: padding + 10, y: 4, width: 14, height: 14)
+        label.frame = NSRect(x: padding + 30, y: 4, width: max(0, bounds.width - 2 * padding - 40), height: 14)
+        separator.frame = NSRect(x: padding + 4, y: 0, width: max(0, bounds.width - 2 * padding - 8), height: 1)
     }
 }
