@@ -52,7 +52,7 @@ enum AutomatedTestHost {
         // Wait for that write before unlinking this host's file.
         let plist = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Preferences/\(isolatedDefaultsSuiteName).plist")
-        let deadline = ProcessInfo.processInfo.systemUptime + 6
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
         repeat {
             if let preferences = NSDictionary(contentsOf: plist), preferences.count == 0 {
                 try? FileManager.default.removeItem(at: plist)
