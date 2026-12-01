@@ -26,15 +26,12 @@ enum AutomatedTestHost {
     /// (language, egress IP list, ...). Give each host its own empty suite so
     /// concurrent runs cannot reset each other's preferences.
     /// Must run before anything touches defaults.
-    private static let defaultsDirectory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("com.huanmeng06.BalanceBar.xctest-host.\(UUID().uuidString)", isDirectory: true)
-    static let isolatedDefaultsSuiteName = defaultsDirectory.appendingPathComponent("preferences").path
+    static let isolatedDefaultsSuiteName = "com.huanmeng06.BalanceBar.xctest-host.\(UUID().uuidString)"
     fileprivate static var isolatedDefaults: UserDefaults?
 
     static func isolateUserDefaults() {
         guard isolatedDefaults == nil else { return }
-        guard (try? FileManager.default.createDirectory(at: defaultsDirectory, withIntermediateDirectories: false)) != nil,
-              let suite = UserDefaults(suiteName: isolatedDefaultsSuiteName) else {
+        guard let suite = UserDefaults(suiteName: isolatedDefaultsSuiteName) else {
             preconditionFailure("Could not create isolated XCTest preferences")
         }
         isolatedDefaults = suite
@@ -51,8 +48,18 @@ enum AutomatedTestHost {
         guard let suite = isolatedDefaults else { return }
         suite.removePersistentDomain(forName: isolatedDefaultsSuiteName)
         _ = suite.synchronize()
-        // Removing the directory also prevents a deferred CFPreferences write from leaving an empty plist.
-        try? FileManager.default.removeItem(at: defaultsDirectory)
+        // CFPreferences can write an empty plist after synchronize() returns.
+        // Wait for that write before unlinking this host's file.
+        let plist = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(isolatedDefaultsSuiteName).plist")
+        let deadline = ProcessInfo.processInfo.systemUptime + 6
+        repeat {
+            if let preferences = NSDictionary(contentsOf: plist), preferences.count == 0 {
+                try? FileManager.default.removeItem(at: plist)
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        } while ProcessInfo.processInfo.systemUptime < deadline
     }
 
     private static var didSwizzle = false
