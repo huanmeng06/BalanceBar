@@ -112,8 +112,10 @@ private final class DashboardGlobalSearchResultsView: NSStackView {
     }
 }
 
-private final class DashboardGlobalSearchGroupView: DashboardAboutHoverHost {
+private final class DashboardGlobalSearchGroupView: NSStackView {
     var settingsSection: DashboardSection = .general
+    private var aboutHoverController: DashboardAboutHoverController?
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         identifier = DashboardPageSearch.globalSearchGroupIdentifier
@@ -131,6 +133,28 @@ private final class DashboardGlobalSearchGroupView: DashboardAboutHoverHost {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func installAboutHover() {
+        let controller = DashboardAboutHoverController(host: self)
+        aboutHoverController = controller
+        controller.install()
+        updateTrackingAreas()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        aboutHoverController?.connect(to: window)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        aboutHoverController?.updateTrackingArea()
+    }
+
+    override func layout() {
+        super.layout()
+        aboutHoverController?.refreshAfterLayout()
+    }
 
     func addPage(_ page: NSView) {
         addArrangedSubview(page)

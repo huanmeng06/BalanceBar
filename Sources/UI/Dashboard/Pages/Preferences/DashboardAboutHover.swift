@@ -14,15 +14,7 @@ class DashboardAboutHoverHost: NSStackView {
     func installAboutHover() {
         let controller = DashboardAboutHoverController(host: self)
         hoverController = controller
-        func registerButtons(in view: NSView) {
-            if let button = view as? DashboardAboutActionButton, button.isHoverEnabled {
-                button.hoverController = controller
-                controller.register(button)
-            }
-            view.subviews.forEach(registerButtons)
-        }
-        registerButtons(in: self)
-        controller.connect(to: window)
+        controller.install()
         updateTrackingAreas()
     }
 
@@ -35,10 +27,7 @@ class DashboardAboutHoverHost: NSStackView {
         super.updateTrackingAreas()
         guard let hoverController else { return }
         if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
-        let tracking = NSTrackingArea(
-            rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseEnteredAndExited, .mouseMoved, .cursorUpdate],
-            owner: self, userInfo: nil
-        )
+        let tracking = hoverController.makeTrackingArea(owner: self)
         addTrackingArea(tracking)
         hoverTrackingArea = tracking
         hoverController.refresh()
@@ -70,12 +59,13 @@ class DashboardAboutHoverHost: NSStackView {
 }
 
 @MainActor
-final class DashboardAboutHoverController {
+final class DashboardAboutHoverController: NSObject {
     private struct WeakTarget {
         weak var view: (any DashboardAboutHoverTarget)?
     }
 
     private weak var host: NSView?
+    private var trackingArea: NSTrackingArea?
     private var targets: [WeakTarget] = []
     private var observers: [NSObjectProtocol] = []
     private var isLiveScrolling = false
@@ -96,8 +86,52 @@ final class DashboardAboutHoverController {
         observers.forEach(NotificationCenter.default.removeObserver)
     }
 
-    func register(_ target: any DashboardAboutHoverTarget) {
-        targets.append(WeakTarget(view: target))
+    func install() {
+        guard let host else { return }
+        func registerButtons(in view: NSView) {
+            if let button = view as? DashboardAboutActionButton, button.isHoverEnabled {
+                button.hoverController = self
+                targets.append(WeakTarget(view: button))
+            }
+            view.subviews.forEach(registerButtons)
+        }
+        registerButtons(in: host)
+        connect(to: host.window)
+    }
+
+    func makeTrackingArea(owner: AnyObject) -> NSTrackingArea {
+        NSTrackingArea(
+            rect: .zero, options: [.inVisibleRect, .activeInActiveApp, .mouseEnteredAndExited, .mouseMoved, .cursorUpdate],
+            owner: owner, userInfo: nil
+        )
+    }
+
+    func updateTrackingArea() {
+        guard let host else { return }
+        if let trackingArea { host.removeTrackingArea(trackingArea) }
+        let tracking = makeTrackingArea(owner: self)
+        host.addTrackingArea(tracking)
+        trackingArea = tracking
+        refresh()
+    }
+
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) {
+        host?.mouseEntered(with: event)
+        refresh()
+    }
+
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) {
+        host?.mouseExited(with: event)
+        refresh()
+    }
+
+    @objc(mouseMoved:) func mouseMoved(with event: NSEvent) {
+        refresh()
+    }
+
+    @objc(cursorUpdate:) func cursorUpdate(with event: NSEvent) {
+        refresh()
+        host?.cursorUpdate(with: event)
     }
 
     func connect(to window: NSWindow?) {
