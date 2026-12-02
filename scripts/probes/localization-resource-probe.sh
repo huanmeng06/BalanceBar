@@ -16,7 +16,11 @@ die() {
 }
 
 source_keys="$(
-    sed -nE 's/^    case .* = "([^"]+)".*/\1/p' "$sources_dir/AppCore/LocalizationKeys.swift" \
+    sed -nE '/^    case notification/d; s/^    case .* = "([^"]+)".*/\1/p' "$sources_dir/AppCore/LocalizationKeys.swift" \
+        | LC_ALL=C sort
+)"
+notification_keys="$(
+    sed -nE 's/^    case notification.* = "([^"]+)".*/\1/p' "$sources_dir/AppCore/LocalizationKeys.swift" \
         | LC_ALL=C sort
 )"
 source_key_count="$(printf '%s\n' "$source_keys" | awk 'NF { count += 1 } END { print count + 0 }')"
@@ -39,6 +43,13 @@ for localization_directory in "${localization_directories[@]}"; do
         || die "$localization_directory contains duplicate keys"
     [[ "$resource_keys" == "$source_keys" ]] \
         || die "$localization_directory key set differs from LocalizationKey"
+
+    notification_file="$resource_root/$localization_directory/Notifications.strings"
+    [[ -f "$notification_file" ]] || die "source resource is missing: $notification_file"
+    while IFS= read -r notification_key; do
+        grep -Fq "\"$notification_key\" =" "$notification_file" \
+            || die "$localization_directory is missing $notification_key"
+    done <<< "$notification_keys"
 
     infoplist_file="$resource_root/$localization_directory/InfoPlist.strings"
     [[ -f "$infoplist_file" ]] || die "source resource is missing: $infoplist_file"
@@ -73,6 +84,9 @@ if [[ -n "$bundle_root" ]]; then
         packaged_file="$resources_dir/$localization_directory/Localizable.strings"
         [[ -s "$packaged_file" ]] \
             || die "packaged resource is missing or empty: $packaged_file"
+        packaged_notifications="$resources_dir/$localization_directory/Notifications.strings"
+        [[ -s "$packaged_notifications" ]] \
+            || die "packaged resource is missing or empty: $packaged_notifications"
         packaged_infoplist="$resources_dir/$localization_directory/InfoPlist.strings"
         [[ -s "$packaged_infoplist" ]] \
             || die "packaged resource is missing or empty: $packaged_infoplist"

@@ -340,27 +340,49 @@ enum DashboardSettingsComponents {
         return stack
     }
 
-    static func reveal(_ row: NSView) {
-        row.window?.layoutIfNeeded()
-        guard let scrollView = row.enclosingScrollView else { return }
-        let margin = max(0, (scrollView.contentView.bounds.height - row.bounds.height) / 2)
-        row.scrollToVisible(row.bounds.insetBy(dx: 0, dy: -margin))
-        flashRevealHighlight(on: row)
+    @discardableResult
+    static func reveal(_ target: NSView) -> NSView? {
+        target.window?.layoutIfNeeded()
+        var highlight = (target as? SettingsSectionView)?.cardView as NSView? ?? target
+        while let parent = highlight.superview,
+              !(highlight is SettingsSectionCardView), !(parent is SettingsSectionCardView),
+              !(parent is NSClipView) {
+            highlight = parent
+        }
+        var ancestor = target.superview
+        var pageScrollView = target.enclosingScrollView
+        while let view = ancestor {
+            if let scrollView = view as? NSScrollView { pageScrollView = scrollView }
+            ancestor = view.superview
+        }
+        guard let scrollView = pageScrollView, let document = scrollView.documentView else { return nil }
+        let rect = target.convert(target.bounds, to: document)
+        let viewport = scrollView.contentView.bounds.height
+        let margin = max(0, (viewport - rect.height) / 2)
+        document.scrollToVisible(NSRect(
+            x: rect.minX, y: document.isFlipped ? rect.minY - margin : rect.maxY + margin - viewport,
+            width: rect.width, height: min(viewport, rect.height + 2 * margin)
+        ))
+        if !(highlight is SettingsSectionCardView), !(highlight.superview is SettingsSectionCardView) {
+            highlight = target
+        }
+        flashRevealHighlight(on: highlight)
+        return highlight
     }
 
     static func flashRevealHighlight(on row: NSView) {
-        guard let card = row.superview as? SettingsSectionCardView else { return }
-        let visibleRows = card.arrangedSubviews.filter {
+        let card = row as? SettingsSectionCardView ?? row.superview as? SettingsSectionCardView
+        let visibleRows = card?.arrangedSubviews.filter {
             !$0.isHidden && ($0 as? NSBox)?.boxType != .separator
-        }
-        guard visibleRows.contains(where: { $0 === row }) else { return }
+        } ?? []
+        if let card, row !== card, !visibleRows.contains(where: { $0 === row }) { return }
         row.wantsLayer = true
         guard let layer = row.layer else { return }
         removeRevealHighlight(from: row)
 
         let border = SettingsSectionView.borderWidth
-        let first = row === visibleRows.first
-        let last = row === visibleRows.last
+        let first = row === card || card == nil || row === visibleRows.first
+        let last = row === card || card == nil || row === visibleRows.last
         // The parent layer's geometry determines which edge of its sublayer is up.
         let minYIsTop = layer.isGeometryFlipped
         let insetMinY = (minYIsTop ? first : last) ? border : 0
@@ -379,11 +401,20 @@ enum DashboardSettingsComponents {
         highlight.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         highlight.cornerRadius = corners.isEmpty ? 0 : SettingsSectionView.cornerRadius - border
         highlight.maskedCorners = corners
-        if let cardLayer = card.layer { highlight.cornerCurve = cardLayer.cornerCurve }
+        if let cardLayer = card?.layer { highlight.cornerCurve = cardLayer.cornerCurve }
 
         let base = NSColor.clear.cgColor
+        let accent = NSColor.controlAccentColor.withAlphaComponent(0.24).cgColor
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            highlight.backgroundColor = accent
+            layer.insertSublayer(highlight, at: 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak highlight] in
+                highlight?.removeFromSuperlayer()
+            }
+            return
+        }
         let animation = CAKeyframeAnimation(keyPath: "backgroundColor")
-        animation.values = [base, NSColor.controlAccentColor.withAlphaComponent(0.24).cgColor, base]
+        animation.values = [base, accent, base]
         animation.keyTimes = [0, 0.25, 1]
         animation.duration = revealHighlightDuration
         animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)

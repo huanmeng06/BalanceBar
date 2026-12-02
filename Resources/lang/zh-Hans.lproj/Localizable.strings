@@ -137,6 +137,7 @@
 "dashboard.search.placeholder" = "搜索";
 "dashboard.search.no_results" = "无结果";
 "dashboard.search.no_results_detail" = "没有符合此搜索的设置项。";
+"dashboard.search.result_count" = "搜索结果：%1$@ 条";
 "dashboard.navigation.back" = "后退";
 "dashboard.navigation.forward" = "前进";
 "dashboard.about.page.github_repository" = "GitHub 仓库";

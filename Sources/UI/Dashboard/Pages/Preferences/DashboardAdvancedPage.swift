@@ -146,6 +146,7 @@ final class DashboardAdvancedPage {
         logButtons.setContentCompressionResistancePriority(.required, for: .horizontal)
         logButtons.setContentHuggingPriority(.required, for: .vertical)
         let debugLogRow = SettingsRowView(
+            searchID: .keyDashboardAdvancedPageDebugLog,
             title: tr(.keyDashboardAdvancedPageDebugLog),
             detail: tr(.keyDashboardAdvancedPageRecordsRuntimeStatusAndErrors),
             accessoryView: logButtons
@@ -155,6 +156,7 @@ final class DashboardAdvancedPage {
             contentViews.append(Self.makePinnedLogViewer(logViewer))
         }
         let logs = SettingsSectionView(
+            searchID: .keyDashboardAdvancedPageDiagnostics,
             title: tr(.keyDashboardAdvancedPageDiagnostics),
             contentViews: contentViews
         )
@@ -209,11 +211,13 @@ final class DashboardAdvancedPage {
         }
         let rows = [
             SettingsRowView(
+                searchID: .keyDashboardAdvancedPageSourceValidityOauth,
                 title: tr(.keyDashboardAdvancedPageSourceValidityOauth),
                 detailLabel: validityLink,
                 titleAccessory: DashboardRefreshPage.agentIconStrip(["Claude"]),
                 accessoryView: controls[0]),
             SettingsRowView(
+                searchID: .keyDashboardAdvancedPageSourceValidityMod,
                 title: tr(.keyDashboardAdvancedPageSourceValidityMod),
                 titleAccessory: DashboardRefreshPage.agentIconStrip(["Claude"]),
                 accessoryView: controls[1]),
@@ -225,6 +229,7 @@ final class DashboardAdvancedPage {
         rows[0].setDependencyEnabled(input.preferences.claudeEgressGuardEnabled)
         refreshSourceValidityWarnings(preferences: input.preferences)
         return SettingsSectionView(
+            searchID: .keyDashboardAdvancedPageSourceValidity,
             title: tr(.keyDashboardAdvancedPageSourceValidity),
             contentViews: rows,
             footerView: timeline)
@@ -299,6 +304,7 @@ final class ClaudeEgressGuardSectionController: NSObject {
 
     func makeSection() -> SettingsSectionView {
         let toggleRow = SettingsRowView(
+            searchID: .keyDashboardAdvancedPageEgressGuardEnabled,
             title: tr(.keyDashboardAdvancedPageEgressGuardEnabled),
             detail: tr(.keyDashboardAdvancedPageEgressGuardEnabledDetail),
             titleAccessory: DashboardRefreshPage.agentIconStrip(["Claude"]),
@@ -311,16 +317,20 @@ final class ClaudeEgressGuardSectionController: NSObject {
             lookupCountry: actions.lookupCountry,
             onSave: { [weak self] ips in self?.save(ips) })
         editor.detectButton.target = self
+        editor.detectButton.searchable(as: .keyDashboardAdvancedPageEgressGuardDetect)
         editor.detectButton.action = #selector(detect)
         editor.addDetectedButton.target = self
         editor.addDetectedButton.action = #selector(addDetectedIP)
         editor.setEnabled(toggle.state == .on)
         listEditor = editor
 
-        return SettingsSectionView(
+        let section = SettingsSectionView(
+            searchID: .keyDashboardAdvancedPageEgressGuard,
             title: tr(.keyDashboardAdvancedPageEgressGuard),
             contentViews: [toggleRow, editor],
             footnote: tr(.keyDashboardAdvancedPageEgressGuardFootnote))
+        section.footnoteLabel?.searchable(as: .keyDashboardAdvancedPageEgressGuardFootnote)
+        return section
     }
 
     func revealToggle() {

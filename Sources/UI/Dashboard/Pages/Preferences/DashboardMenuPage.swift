@@ -484,10 +484,11 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
                 control: lunaReserveDisplayModeControl
             )
             let lunaReserveHideExhaustedQuotaRow = makeRow(
-                tr(.keyDashboardMenuPageHideExhaustedQuota),
+                .keyDashboardMenuPageHideExhaustedQuota,
                 subtitle: DashboardSettingsFormattedCopy.hideExhaustedQuotaDescription(),
                 control: lunaReserveHideExhaustedQuotaSwitch
             )
+            lunaReserveDisplayModeRow.searchable(as: .keyDashboardMenuPageLunaReserveDisplayMode)
             self.lunaReserveHideExhaustedQuotaRow = lunaReserveHideExhaustedQuotaRow
             lunaReserveRows = [
                 lunaReserveDisplayModeRow,
@@ -536,6 +537,8 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
             action: #selector(changeQuotaColorEditingMode(_:))
         )
         let editingModeLabel = tr(.keyDashboardMenuPageProgressColorEditingMode)
+        modePicker.searchable(as: .keyDashboardMenuPageProgressColorEditingMode)
+        resetButton.searchable(as: "menu.progressColorRestoreDefaults")
         modePicker.setAccessibilityLabel(editingModeLabel)
         modePicker.toolTip = editingModeLabel
         let colorRangeControls = NSStackView(views: [modePicker, resetButton])
@@ -587,6 +590,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         let balanceDisplay: SettingsSectionView? = lunaReserveRows.isEmpty
             ? nil
             : SettingsSectionView(
+                searchID: .keyDashboardMenuPageBalanceDisplay,
                 title: tr(.keyDashboardMenuPageBalanceDisplay),
                 contentViews: lunaReserveRows
             )
@@ -604,7 +608,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.showBankedResetSwitch = showBankedResetSwitch
         let showBankedResetRow = makeRow(
-            tr(.keyDashboardMenuPageShowBankedReset),
+            .keyDashboardMenuPageShowBankedReset,
             subtitle: tr(.keyDashboardMenuPageShowBankedResetDescription),
             control: showBankedResetSwitch
         )
@@ -616,7 +620,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.showNonOfficialBankedResetSwitch = showNonOfficialBankedResetSwitch
         let showNonOfficialBankedResetRow = makeRow(
-            tr(.keyDashboardMenuPageShowNonOfficialBankedReset),
+            .keyDashboardMenuPageShowNonOfficialBankedReset,
             subtitle: tr(.keyDashboardMenuPageShowNonOfficialBankedResetDescription),
             control: showNonOfficialBankedResetSwitch
         )
@@ -628,7 +632,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.showResetProbabilitySwitch = showResetProbabilitySwitch
         let showResetProbabilityRow = makeRow(
-            tr(.keyDashboardMenuPageShowResetProbability),
+            .keyDashboardMenuPageShowResetProbability,
             subtitle: tr(.keyDashboardMenuPageShowResetProbabilityDescription),
             control: showResetProbabilitySwitch
         )
@@ -640,7 +644,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.showNonOfficialResetProbabilitySwitch = showNonOfficialResetProbabilitySwitch
         let showNonOfficialResetProbabilityRow = makeRow(
-            tr(.keyDashboardMenuPageShowNonOfficialResetProbability),
+            .keyDashboardMenuPageShowNonOfficialResetProbability,
             subtitle: tr(.keyDashboardMenuPageShowNonOfficialResetProbabilityDescription),
             control: showNonOfficialResetProbabilitySwitch
         )
@@ -652,7 +656,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.showEmptyBankedResetSwitch = showEmptyBankedResetSwitch
         let showEmptyBankedResetRow = makeRow(
-            tr(.keyDashboardMenuPageShowEmptyBankedReset),
+            .keyDashboardMenuPageShowEmptyBankedReset,
             subtitle: tr(.keyDashboardMenuPageShowEmptyBankedResetDescription),
             control: showEmptyBankedResetSwitch
         )
@@ -662,7 +666,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.bankedResetDisplayModeControl = bankedResetDisplayModeControl
         let bankedResetDisplayModeRow = makeRow(
-            tr(.keyDashboardMenuPageBankedResetDisplayMode),
+            .keyDashboardMenuPageBankedResetDisplayMode,
             subtitle: tr(.keyDashboardMenuPageBankedResetDisplayModeDescription),
             control: bankedResetDisplayModeControl
         )
@@ -672,6 +676,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
             showNonOfficialBankedResetRow
         ]
         let bankedReset = SettingsSectionView(
+            searchID: .keyCodexBankedResetTitle,
             title: tr(.keyCodexBankedResetTitle),
             contentViews: [
                 showBankedResetRow,
@@ -683,6 +688,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         updateBankedResetSettingsVisibility(input.preferences.showBankedReset)
         resetProbabilityDetailRows = [showNonOfficialResetProbabilityRow]
         let resetProbability = SettingsSectionView(
+            searchID: .keyCodexBankedResetProbabilityPrefix,
             title: tr(.keyCodexBankedResetProbabilityPrefix),
             contentViews: [
                 showResetProbabilityRow,
@@ -699,7 +705,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.showQuotaProgressBarSwitch = showQuotaProgressBarSwitch
         let showQuotaProgressBarRow = makeRow(
-            tr(.keyDashboardMenuPageShowQuotaProgressBar),
+            .keyDashboardMenuPageShowQuotaProgressBar,
             subtitle: tr(.keyDashboardMenuPageShowQuotaProgressBarDescription),
             control: showQuotaProgressBarSwitch
         )
@@ -711,7 +717,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
         self.showQuotaPaceIndicatorSwitch = showQuotaPaceIndicatorSwitch
         let showQuotaPaceIndicatorRow = makeRow(
-            tr(.keyDashboardMenuPageShowQuotaPaceIndicator),
+            .keyDashboardMenuPageShowQuotaPaceIndicator,
             subtitle: tr(.keyDashboardMenuPageShowQuotaPaceIndicatorDescription),
             control: showQuotaPaceIndicatorSwitch
         )
@@ -723,22 +729,25 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
             minimumHeight: 90
         )
         self.colorRangesRow = colorRangesRow
+        colorRangesRow.searchable(as: "menu.progressColorRanges")
         let displayedColorsRow = makeRow(
-            tr(.keyDashboardMenuPageDisplayedColors),
+            .keyDashboardMenuPageDisplayedColors,
             subtitle: tr(.keyDashboardMenuPageDisplayedColorsDescription),
             control: colorControls
         )
         let thresholdRow = makeRow(
-            tr(.keyDashboardMenuPageLowBalanceDisplayThreshold),
+            .keyDashboardMenuPageLowBalanceDisplayThreshold,
             subtitle: tr(.keyDashboardMenuPageAfterARechargeKeepTheProgressBarRedWhileTheBalanceRemainsBelowThisAmount),
             control: balanceDisplayThreshold
         )
         progressBarDetailRows = [showQuotaPaceIndicatorRow, displayedColorsRow, thresholdRow]
         let progressBar = SettingsSectionView(
+            searchID: .keyDashboardMenuPageProgressBar,
             title: tr(.keyDashboardMenuPageProgressBar),
             contentViews: [showQuotaProgressBarRow, showQuotaPaceIndicatorRow]
         )
         let progressColors = SettingsSectionView(
+            searchID: .keyDashboardMenuPageProgressColorRanges,
             title: "",
             contentViews: [
                 colorRangesRow,
@@ -768,15 +777,16 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         )
 
         let items = SettingsSectionView(
+            searchID: .keyDashboardMenuPageMenuBehavior,
             title: tr(.keyDashboardMenuPageMenuBehavior),
             contentViews: [
                 makeRow(
-                    tr(.keyDashboardMenuPageQuickSwitch),
+                    .keyDashboardMenuPageQuickSwitch,
                     subtitle: tr(.keyDashboardMenuPageShowTheCcSwitchProviderSubmenu),
                     control: quickSwitch
                 ),
                 makeRow(
-                    tr(.keyDashboardMenuPageKeepOpenAfterRefresh),
+                    .keyDashboardMenuPageKeepOpenAfterRefresh,
                     subtitle: tr(.keyDashboardMenuPageReopenTheMenuAfterRefreshNow),
                     control: keepOpen
                 )
@@ -794,12 +804,12 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
 
         let quickLinkRows: [NSView] = [
             makeRow(
-                tr(.keyDashboardMenuPageOpenMainWindow),
+                .keyDashboardMenuPageOpenMainWindow,
                 subtitle: tr(.keyDashboardMenuPageTheOpenMainWindowItemIsAlwaysShown),
                 control: openMainWindow
             ),
             makeRow(
-                tr(.keyDashboardMenuPageOpenChatgpt),
+                .keyDashboardMenuPageOpenChatgpt,
                 subtitle: tr(.keyDashboardMenuPageShowChatgpt),
                 control: DashboardSettingsComponents.makeSwitch(
                     identifier: "showOpenChatGPTMenu",
@@ -809,14 +819,14 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
                 )
             ),
             makeRow(
-                tr(.keyDashboardMenuPageOpenCcSwitch),
+                .keyDashboardMenuPageOpenCcSwitch,
                 subtitle: tr(.keyDashboardMenuPageShowTheCcSwitchMainWindow),
                 control: openCC
             )
         ]
         let statusVisible = input.preferences.showStatusMenu
         let statusRow = makeRow(
-            tr(.keyDashboardMenuPageViewStatus),
+            .keyDashboardMenuPageViewStatus,
             subtitle: tr(.keyDashboardMenuPageShowCustomizableServiceStatusLinks),
             control: DashboardSettingsComponents.makeSwitch(
                 identifier: "showStatusMenu",
@@ -830,13 +840,16 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         statusLinksEditorHost = editorHost
         let editor = editorHost.ensureEditor()
         statusLinksEditor = editor
+        editor.resetButton.searchable(as: .keyStatusLinksEditorRestoreDefaults)
         editor.setVisible(true, animated: false)
         editor.setEditingEnabled(statusVisible)
         let quickLinks = SettingsSectionView(
+            searchID: .keyDashboardMenuPageOpenProject,
             title: tr(.keyDashboardMenuPageOpenProject),
             contentViews: quickLinkRows
         )
         let statusLinks = SettingsSectionView(title: "", contentViews: [statusRow, editorHost])
+        editorHost.searchable(as: .keyDashboardMenuPageStatusLinks)
         var sections: [[NSView]] = [[progressBar, progressColors], [bankedReset], [resetProbability], [items], [quickLinks, statusLinks]]
         if let balanceDisplay {
             sections.insert([balanceDisplay], at: 0)
@@ -1060,6 +1073,14 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         section.superview?.needsLayout = true
         section.superview?.invalidateIntrinsicContentSize()
         section.layoutSubtreeIfNeeded()
+    }
+
+    private func makeRow(
+        _ title: LocalizationKey,
+        subtitle: String? = nil,
+        control: NSView? = nil
+    ) -> SettingsRowView {
+        SettingsRowView(searchID: title, title: tr(title), detail: subtitle, accessoryView: control)
     }
 
     private func makeRow(

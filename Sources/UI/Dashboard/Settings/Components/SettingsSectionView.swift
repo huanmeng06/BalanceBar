@@ -30,6 +30,7 @@ final class SettingsSectionView: NSView {
     static let footnoteToDetailSpacing: CGFloat = 6
     static let footnoteDetailParagraphSpacing: CGFloat = 6
     private(set) var isFootnoteDetailExpanded = false
+    var onFootnoteDetailExpansionChanged: (() -> Void)?
     /// Clips the detail while its height springs open or shut; the sections below follow
     /// the clip's height, so they glide down and back up with it.
     private let footnoteDetailClip: NSView?
@@ -59,6 +60,7 @@ final class SettingsSectionView: NSView {
     }
 
     init(
+        searchID: LocalizationKey? = nil,
         title: String,
         contentViews: [NSView],
         separatorIndices: Set<Int>? = nil,
@@ -79,6 +81,7 @@ final class SettingsSectionView: NSView {
         self.footerView = footerView
         self.contentViews = contentViews
         super.init(frame: .zero)
+        settingsSearchID = searchID?.rawValue
         configure(title: title, separatorIndices: separatorIndices, headerAccessory: headerAccessory,
                   headerAccessoryAffectsHeight: headerAccessoryAffectsHeight)
         if let footnoteDetail { setFootnoteDetailText(footnoteDetail) }
@@ -126,6 +129,7 @@ final class SettingsSectionView: NSView {
               let heightConstraint = footnoteDetailClipHeight,
               expanded != isFootnoteDetailExpanded else { return }
         isFootnoteDetailExpanded = expanded
+        onFootnoteDetailExpansionChanged?()
         let animate = animated && window != nil
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         guard animate else {

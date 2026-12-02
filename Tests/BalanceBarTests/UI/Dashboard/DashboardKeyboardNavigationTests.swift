@@ -61,108 +61,48 @@ final class DashboardKeyboardNavigationTests: XCTestCase {
         XCTAssertNil(githubButton.window)
     }
 
-    func testSearchHideAndRestoreUpdatesVisibleStandardControls() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-445-search-loop.db")
-            )
-        )
-        defer { appDelegate.dashboardCompositionForTesting.teardownForTesting() }
-        let composition = appDelegate.dashboardCompositionForTesting
+    func testSidebarSearchKeepsMountedControlsVisible() throws {
+        let delegate = AppDelegate(repository: CCSwitchRepository(
+            databaseURL: URL(fileURLWithPath: "/nonexistent/sidebar-search-focus.db")
+        ))
+        let composition = delegate.dashboardCompositionForTesting
+        defer { composition.teardownForTesting() }
         let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-
-        let page = try XCTUnwrap(composition.pageContainerForTesting.currentPage?.view)
-        let silentSwitch = try XCTUnwrap(
-            descendant(in: page, as: NSSwitch.self) {
-                $0.identifier?.rawValue == AppPreferences.silentLaunchKey
-            }
-        )
-        let languagePopup = try XCTUnwrap(
-            descendant(in: page, as: NSPopUpButton.self) {
-                $0.identifier?.rawValue == AppLanguage.preferenceKey
-            }
-        )
-        let silentRow = try XCTUnwrap(SettingsRowView.enclosing(silentSwitch))
-
+        let page = composition.currentHostedPageContentForTesting()
+        let silentSwitch = try XCTUnwrap(descendant(in: page, as: NSSwitch.self) {
+            $0.identifier?.rawValue == AppPreferences.silentLaunchKey
+        })
         composition.applySearchQueryForTesting(tr(.keyDashboardGeneralAndRefreshPagesLanguage))
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-
-        let searchPage = composition.currentHostedPageContentForTesting()
-        let searchSilentSwitch = try XCTUnwrap(
-            descendant(in: searchPage, as: NSSwitch.self) {
-                $0.identifier?.rawValue == AppPreferences.silentLaunchKey
-            }
-        )
-        let searchLanguagePopup = try XCTUnwrap(
-            descendant(in: searchPage, as: NSPopUpButton.self) {
-                $0.identifier?.rawValue == AppLanguage.preferenceKey
-            }
-        )
-        let searchSilentRow = try XCTUnwrap(SettingsRowView.enclosing(searchSilentSwitch))
-        XCTAssertTrue(DashboardSearchVisibility.isCollapsedForSearchLayout(searchSilentRow))
-        XCTAssertNotNil(searchLanguagePopup.window)
-        XCTAssertFalse(DashboardSearchVisibility.isCollapsedForSearchLayout(searchLanguagePopup))
-
+        XCTAssertTrue(composition.currentHostedPageContentForTesting() === page)
+        XCTAssertTrue(silentSwitch.window === window)
+        XCTAssertFalse(silentSwitch.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(composition.settingsSearchResultsForTesting.isEmpty)
         composition.applySearchQueryForTesting("")
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-
-        XCTAssertFalse(DashboardSearchVisibility.isCollapsedForSearchLayout(silentRow))
-        XCTAssertNotNil(silentSwitch.window)
-        XCTAssertNotNil(languagePopup.window)
+        XCTAssertTrue(composition.currentHostedPageContentForTesting() === page)
+        XCTAssertTrue(silentSwitch.window === window)
     }
 
-    func testHidingEditedNumericFieldResignsFieldAndFieldEditor() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-445-numeric-resign.db")
-            )
-        )
-        defer { appDelegate.dashboardCompositionForTesting.teardownForTesting() }
-        let composition = appDelegate.dashboardCompositionForTesting
+    func testOpeningSearchResultResignsEditedFieldOnPreviousPage() throws {
+        let delegate = AppDelegate(repository: CCSwitchRepository(
+            databaseURL: URL(fileURLWithPath: "/nonexistent/sidebar-search-resign.db")
+        ))
+        let composition = delegate.dashboardCompositionForTesting
+        defer { composition.teardownForTesting() }
         let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .menu))
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-
-        let page = try XCTUnwrap(composition.pageContainerForTesting.currentPage?.view)
-        let field = try XCTUnwrap(
-            descendant(in: page, as: NSTextField.self) {
-                $0.identifier?.rawValue == AppPreferences.balanceDisplayThresholdKey && $0.isEditable
-            }
-        )
-        XCTAssertTrue(field.window === window)
-
-        let wasEditing = window.makeFirstResponder(field)
-        if wasEditing {
-            XCTAssertTrue(
-                window.firstResponder === field
-                    || (window.firstResponder as? NSTextView)?.delegate as AnyObject? === field
-            )
-        }
-        composition.applySearchQueryForTesting(tr(.keyDashboardMenuPageStatusLinks))
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-        let searchField = try XCTUnwrap(
-            descendant(in: composition.currentHostedPageContentForTesting(), as: NSTextField.self) {
-                $0.identifier?.rawValue == AppPreferences.balanceDisplayThresholdKey
-                    && $0.isEditable
-            }
-        )
-        let searchRow = try XCTUnwrap(SettingsRowView.enclosing(searchField))
-
-        if wasEditing {
-            XCTAssertTrue(DashboardSearchVisibility.isCollapsedForSearchLayout(searchRow))
-            XCTAssertFalse(window.firstResponder === field)
-            if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-                XCTAssertFalse((editor.delegate as AnyObject?) === field)
-            }
-            XCTAssertNil(field.currentEditor())
-        } else {
-            XCTAssertTrue(DashboardSearchVisibility.isCollapsedForSearchLayout(searchRow))
-        }
+        let page = composition.currentHostedPageContentForTesting()
+        let field = try XCTUnwrap(descendant(in: page, as: NSTextField.self) {
+            $0.identifier?.rawValue == AppPreferences.balanceDisplayThresholdKey && $0.isEditable
+        })
+        _ = window.makeFirstResponder(field)
+        composition.applySearchQueryForTesting(tr(.keyDashboardGeneralAndRefreshPagesLanguage))
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyDashboardGeneralAndRefreshPagesLanguage.rawValue
+        })
+        composition.openSettingsSearchResultForTesting(result)
+        XCTAssertEqual(composition.section, .general)
+        XCTAssertNil(field.window)
+        XCTAssertNil(field.currentEditor())
+        XCTAssertFalse(window.firstResponder === field)
     }
 
     func testSearchQueryDoesNotResignSidebarSearchField() throws {
@@ -352,7 +292,8 @@ final class DashboardKeyboardNavigationTests: XCTestCase {
             in: "Sources/UI/Dashboard/DashboardCompositionController.swift",
             until: "func refreshMenuPage()"
         )
-        XCTAssertTrue(refreshBody.contains("applyMountedPageSearch()"))
+        XCTAssertTrue(refreshBody.contains("dashboardPreferencePages.refreshMenuBar("))
+        XCTAssertFalse(refreshBody.contains("applyMountedPageSearch("))
         XCTAssertFalse(
             refreshBody.contains("DashboardKeyViewLoop.invalidate"),
             "Menu Bar snapshot refresh must not recalc the key-view loop on every preview update"

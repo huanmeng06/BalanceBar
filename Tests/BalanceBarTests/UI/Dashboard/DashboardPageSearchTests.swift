@@ -26,23 +26,6 @@ extension DashboardPageSearchTests {
 
 @MainActor
 final class DashboardPageSearchTests: XCTestCase {
-    func testClaudeTokenRefreshTitleMatchesGeneralInChineseAndEnglish() {
-        let old = AppLanguage.selected
-        defer { AppLanguage.selected = old }
-        for (language, query) in [(AppLanguage.english, "Auto-refresh sign-in token"), (.simplifiedChinese, "自动刷新令牌")] {
-            AppLanguage.selected = language
-            XCTAssertEqual(DashboardSettingsSearchCatalog.firstMatchingSection(query: query), .general)
-        }
-    }
-
-    func testTokenRefreshSearchIncludesOnAndOffInsteadOfWaiting() {
-        let keys = DashboardSettingsSearchCatalog.keys(for: .general)
-        XCTAssertTrue(keys.contains(.keyClaudeTokenRefreshStatusOff))
-        XCTAssertTrue(keys.contains(.keyClaudeTokenRefreshStatusOn))
-        XCTAssertTrue(keys.contains(.keyClaudeTokenRefreshStatusArmed))
-        XCTAssertFalse(keys.contains { $0.rawValue == "claude.token_refresh.status.waiting" })
-    }
-
     func testFixedSectionPagesReuseLifecycleAndInstrumentation() throws {
         var makeCounts: [DashboardSection: Int] = [:]
         var suspended: [DashboardSection] = []
@@ -139,58 +122,6 @@ final class DashboardPageSearchTests: XCTestCase {
         composition.applySearchQueryForTesting("")
         XCTAssertTrue(composition.currentHostedPageContentForTesting() === originalContent)
         XCTAssertTrue(originalContent.superview != nil)
-    }
-
-    func testSearchMenuBarProjectionSuspendsAndReceivesInjectedRestoreBehavior() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-474-search-lifecycle.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .menuBar))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-
-        var persistedTokens: [DashboardRestoreToken] = []
-        var relaunchCount = 0
-        composition.setPersistRestoreTokenForTesting { persistedTokens.append($0) }
-        composition.setRelaunchApplicationForTesting { relaunchCount += 1 }
-
-        composition.restorePageScrollOffsetY(120)
-        let productionOffset = composition.pageScrollOffsetY()
-        XCTAssertGreaterThan(productionOffset, 20)
-        composition.searchMenuBarPageForTesting.persistRestoreToken(
-            DashboardRestoreToken(section: .menuBar, scrollOffsetY: 42)
-        )
-        composition.searchMenuBarPageForTesting.relaunchApplication()
-        XCTAssertEqual(persistedTokens.map(\.scrollOffsetY), [42])
-        XCTAssertEqual(relaunchCount, 1)
-
-        composition.applySearchQueryForTesting(tr(.keyDashboardMenuBarPagePreview))
-        window.layoutIfNeeded()
-        XCTAssertTrue(composition.isSearchProjectionActiveForTesting)
-        let searchToken = composition.searchMenuBarPageForTesting.restoreSnapshotProvider()
-        XCTAssertEqual(searchToken.section, .menuBar)
-        XCTAssertEqual(searchToken.scrollOffsetY, Double(productionOffset), accuracy: 1)
-
-        let icon = NSImage(size: NSSize(width: 16, height: 16))
-        icon.isTemplate = true
-        composition.updateMenuBarPreviewAnimation(active: true, iconImage: icon)
-        window.layoutIfNeeded()
-        let searchHost = composition.searchMenuBarPageForTesting.previewAnimationHostForTesting
-        let installCount = searchHost.rotationAnimationInstallCount
-        XCTAssertNotNil(searchHost.rotationAnimationForTesting)
-
-        composition.applySearchQueryForTesting("")
-        XCTAssertFalse(composition.isSearchProjectionActiveForTesting)
-        composition.updateMenuBarPreviewAnimation(active: true, iconImage: icon)
-        XCTAssertEqual(searchHost.rotationAnimationInstallCount, installCount)
-        XCTAssertNil(searchHost.rotationAnimationForTesting)
-
-        composition.applySearchQueryForTesting(tr(.keyDashboardMenuBarPagePreview))
-        composition.updateMenuBarPreviewAnimation(active: true, iconImage: icon)
-        XCTAssertGreaterThan(searchHost.rotationAnimationInstallCount, installCount)
     }
 
     func testCommandRInvokesSessionManualRefreshActionOnceAndSurvivesRebuild() throws {
@@ -466,7 +397,7 @@ final class DashboardPageSearchTests: XCTestCase {
         owner.cancelSearch()
         XCTAssertEqual(composition.section, .menuBar)
         XCTAssertEqual(composition.searchQueryForTesting, "")
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
+        XCTAssertTrue(composition.settingsSearchResultsForTesting.isEmpty)
         XCTAssertFalse(owner.isSearchActive)
     }
 
@@ -500,1021 +431,6 @@ final class DashboardPageSearchTests: XCTestCase {
         }
     }
 
-    func testTitleFilterHidesUnmatchedRowsAndShowsEmptyState() {
-        let language = SettingsRowView(title: "Language")
-        let startup = SettingsRowView(title: "Startup")
-        let refresh = SettingsRowView(title: "Balance Data")
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "Application", contentViews: [language, startup]),
-            SettingsSectionView(title: "Refresh", contentViews: [refresh])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Language",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(language))
-        XCTAssertTrue(isCollapsedForSearch(startup))
-        XCTAssertTrue(
-            isCollapsedForSearch(refresh)
-                || refresh.enclosingSection.map(isCollapsedForSearch) == true
-        )
-        XCTAssertNil(emptyState(in: stack))
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "zzznomatch",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertEqual(
-            emptyState(in: stack)?.identifier,
-            DashboardPageSearch.emptyStateIdentifier
-        )
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(language))
-        XCTAssertFalse(isCollapsedForSearch(startup))
-        XCTAssertFalse(language.isHidden)
-        XCTAssertFalse(startup.isHidden)
-        XCTAssertTrue(emptyState(in: stack)?.isHidden != false)
-    }
-
-    func testFootnoteDetailWordsMatchAndKeepTheSectionVisibleEvenWhileCollapsed() {
-        let official = SettingsRowView(title: "Official calibration")
-        let mod = SettingsRowView(title: "Mod boost")
-        // Untitled, like the real Claude sources card: the footnote alone must carry the match.
-        let section = SettingsSectionView(title: "", contentViews: [official, mod],
-                                          footnote: "Both sources sync usage.", footnoteDetail: "")
-        section.setFootnoteDetailText("Example: 5h 90% → 80%")
-        XCTAssertFalse(section.isFootnoteDetailExpanded)
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-
-        XCTAssertTrue(
-            DashboardPageSearchFilter().apply(query: "90%", to: stack, pageTitle: "General", mode: .titles),
-            "words only in the expandable detail must still match"
-        )
-        XCTAssertFalse(isCollapsedForSearch(section))
-        XCTAssertFalse(isCollapsedForSearch(official))
-        XCTAssertFalse(isCollapsedForSearch(mod))
-    }
-
-    func testClaudeFootnoteDetailRoutesToGeneralButRanksBelowPagesThatOwnTheWords() {
-        let detail = DashboardGeneralPage.claudeSourcesFootnoteParts(calibrationInterval: 300).detail
-        XCTAssertTrue(detail.contains("90%"))
-        XCTAssertEqual(DashboardSettingsSearchCatalog.firstMatchingSection(query: "90%"), .general)
-        // The example names the 5-hour quota, but that setting lives on the menu bar page.
-        let fiveHour = tr(.keyDashboardMenuBarPageFiveHourQuota)
-        XCTAssertEqual(DashboardSettingsSearchCatalog.firstMatchingSection(query: fiveHour), .menuBar)
-    }
-
-    func testEmptyStateStaysVisibleAcrossRepeatedUnmatchedQueries() {
-        let language = SettingsRowView(title: "Language")
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "Application", contentViews: [language])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "zzznomatch",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Language",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(emptyState(in: stack)?.isHidden != false)
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "zzznomatch",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(emptyState(in: stack)?.isHidden != false)
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "stillnomatch",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "anothernomatch",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-    }
-
-    func testDataRefreshKeepsTheExistingSearchProjectionUntilRematch() {
-        let matching = SettingsRowView(title: "Target")
-        let unmatched = SettingsRowView(title: "Other")
-        let section = SettingsSectionView(title: "Settings", contentViews: [matching, unmatched])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(filter.apply(query: "Target", to: root, pageTitle: "Settings", mode: .titles))
-        XCTAssertFalse(isCollapsedForSearch(matching))
-        XCTAssertTrue(isCollapsedForSearch(unmatched))
-
-        filter.prepareForDataRefresh()
-        XCTAssertFalse(isCollapsedForSearch(matching))
-        XCTAssertTrue(isCollapsedForSearch(unmatched))
-
-        filter.markSearchStructureChanged()
-        XCTAssertFalse(isCollapsedForSearch(matching))
-        XCTAssertTrue(isCollapsedForSearch(unmatched))
-    }
-
-    func testEmptySearchCardKeepsTheSectionTitleBand() throws {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        AppLanguage.selected = .simplifiedChinese
-
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-empty-title-band.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 980, height: 640))
-
-        composition.applySearchQueryForTesting("zzznomatch")
-        window.layoutIfNeeded()
-        let empty = try XCTUnwrap(
-            emptyState(in: composition.currentHostedPageContentForTesting()) as? SettingsSectionView
-        )
-        let emptyCard = empty.cardView.convert(empty.cardView.bounds, to: nil)
-        let emptyHeading = empty.headingLabel.convert(empty.headingLabel.bounds, to: nil)
-        XCTAssertFalse(empty.headingLabel.isHidden)
-        XCTAssertEqual(empty.headingLabel.stringValue, "")
-        XCTAssertGreaterThanOrEqual(
-            emptyHeading.height,
-            ceil(SettingsSectionView.headingFont.boundingRectForFont.height) - 0.5
-        )
-        XCTAssertEqual(
-            sectionHeadingToCardGap(in: empty),
-            SettingsSectionView.headingToCardSpacing,
-            accuracy: 1
-        )
-
-        composition.applySearchQueryForTesting("7")
-        window.layoutIfNeeded()
-        let section = try XCTUnwrap(firstVisibleSearchSection(in: composition.currentHostedPageContentForTesting()))
-        let sectionCard = section.cardView.convert(section.cardView.bounds, to: nil)
-        let sectionHeading = section.headingLabel.convert(section.headingLabel.bounds, to: nil)
-        // The red title band is the content column: same edges as the card
-        // under a real section title, not the glyph width of that title.
-        XCTAssertEqual(emptyCard.minX, sectionCard.minX, accuracy: 1)
-        XCTAssertEqual(emptyCard.maxX, sectionCard.maxX, accuracy: 1)
-        XCTAssertEqual(emptyCard.width, sectionCard.width, accuracy: 1)
-        XCTAssertEqual(emptyCard.maxY, sectionCard.maxY, accuracy: 1)
-        XCTAssertEqual(emptyHeading.maxY, sectionHeading.maxY, accuracy: 1)
-        XCTAssertEqual(emptyHeading.height, sectionHeading.height, accuracy: 1)
-        XCTAssertEqual(emptyHeading.minX, sectionHeading.minX, accuracy: 1)
-        XCTAssertGreaterThan(emptyHeading.maxY, emptyCard.maxY)
-
-        composition.applySearchQueryForTesting("")
-        window.layoutIfNeeded()
-        composition.applySearchQueryForTesting("zzznomatch")
-        window.layoutIfNeeded()
-        let shownAgain = try XCTUnwrap(
-            emptyState(in: composition.currentHostedPageContentForTesting()) as? SettingsSectionView
-        )
-        XCTAssertFalse(shownAgain.isHidden)
-        XCTAssertGreaterThan(shownAgain.cardView.frame.height, 1)
-        composition.applySearchQueryForTesting("stillnomatch")
-        window.layoutIfNeeded()
-        let stillShown = try XCTUnwrap(
-            emptyState(in: composition.currentHostedPageContentForTesting()) as? SettingsSectionView
-        )
-        XCTAssertFalse(stillShown.isHidden)
-        XCTAssertGreaterThan(stillShown.cardView.frame.height, 1)
-    }
-
-    private func firstVisibleSearchSection(in view: NSView) -> SettingsSectionView? {
-        if let section = view as? SettingsSectionView,
-           section.identifier != DashboardPageSearch.emptyStateIdentifier,
-           !section.headingLabel.isHidden,
-           !DashboardSearchVisibility.isCollapsedForSearchLayout(section) {
-            return section
-        }
-        let children = view.subviews + ((view as? NSStackView)?.arrangedSubviews ?? [])
-        for child in children {
-            if let found = firstVisibleSearchSection(in: child) { return found }
-        }
-        return nil
-    }
-
-    func testGlobalSearchStartsAtTopAndRefreshKeepsTheScrolledOffset() throws {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        AppLanguage.selected = .simplifiedChinese
-
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-search-scroll-refresh.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 420))
-
-        composition.applySearchQueryForTesting("状态")
-        window.layoutIfNeeded()
-        let page = try XCTUnwrap(composition.scrollablePageForTesting)
-        XCTAssertEqual(
-            page.scrollOffset,
-            0,
-            accuracy: 1,
-            "the first global search starts at offset 0"
-        )
-
-        assertSearchRefreshPreservesScroll("refreshMenuPage", on: page, window: window) {
-            composition.refreshMenuPage()
-        }
-        assertSearchRefreshPreservesScroll("refreshMenuBarPage", on: page, window: window) {
-            composition.refreshMenuBarPage(snapshot: .placeholder)
-        }
-        assertSearchRefreshPreservesScroll("refreshMountedPage", on: page, window: window) {
-            composition.refreshMountedPage(snapshot: .placeholder, refreshDate: nil, revision: 1)
-        }
-
-        page.restoreScrollOffset(250)
-        window.layoutIfNeeded()
-        XCTAssertGreaterThan(page.scrollOffset, 100)
-        composition.applySearchQueryForTesting("语言")
-        window.layoutIfNeeded()
-        XCTAssertEqual(
-            page.scrollOffset,
-            0,
-            accuracy: 1,
-            "changing the query starts at the top"
-        )
-    }
-
-    private func assertSearchRefreshPreservesScroll(
-        _ label: String,
-        on page: DashboardScrollablePageViewController,
-        window: NSWindow,
-        refresh: () -> Void
-    ) {
-        page.restoreScrollOffset(250)
-        window.layoutIfNeeded()
-        let offsetBeforeRefresh = page.scrollOffset
-        let documentHeight = page.scrollViewForTesting.documentView?.frame.height ?? 0
-        XCTAssertEqual(
-            offsetBeforeRefresh,
-            250,
-            accuracy: 2,
-            "\(label) needs a scrolled search document; offset=\(offsetBeforeRefresh), documentHeight=\(documentHeight)"
-        )
-
-        refresh()
-        window.layoutIfNeeded()
-        XCTAssertEqual(
-            page.scrollOffset,
-            offsetBeforeRefresh,
-            accuracy: 2,
-            "\(label) must keep the user's scroll offset while rematching the same query"
-        )
-    }
-
-    func testSettingsSearchIncludesSubtitlesOptionsAndOnlyLanguageIsCrossLanguage() {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        AppLanguage.selected = .simplifiedChinese
-
-        let languagePopup = NSPopUpButton()
-        languagePopup.identifier = NSUserInterfaceItemIdentifier(AppLanguage.preferenceKey)
-        languagePopup.addItems(withTitles: ["跟随系统", "简体中文", "English"])
-        let languageRow = SettingsRowView(
-            title: tr(.keyDashboardGeneralAndRefreshPagesLanguage),
-            detail: tr(.keyDashboardGeneralAndRefreshPagesChangesApplyToTheEntireInterfaceImmediately),
-            accessoryView: languagePopup
-        )
-
-        let displayModePopup = NSPopUpButton()
-        displayModePopup.addItems(withTitles: [
-            tr(.keyDashboardMenuBarPageIconDisplayModeAlwaysVisible),
-            tr(.keyDashboardMenuBarPageIconDisplayModeOnlyWhileRunning)
-        ])
-        let displayModeRow = SettingsRowView(
-            title: tr(.keyDashboardMenuBarPageIconDisplayMode),
-            detail: tr(.keyDashboardMenuBarPageIconDisplayModeDescription),
-            accessoryView: displayModePopup
-        )
-        let launchRow = SettingsRowView(
-            title: tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin),
-            detail: tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginDescription)
-        )
-        let root = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "应用", contentViews: [languageRow, displayModeRow, launchRow])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: tr(.keyDashboardGeneralAndRefreshPagesChangesApplyToTheEntireInterfaceImmediately),
-                to: root,
-                pageTitle: "设置",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(languageRow))
-        XCTAssertTrue(isCollapsedForSearch(displayModeRow))
-
-        XCTAssertTrue(
-            filter.apply(
-                query: tr(.keyDashboardMenuBarPageIconDisplayModeAlwaysVisible),
-                to: root,
-                pageTitle: "设置",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(displayModeRow))
-
-        XCTAssertTrue(filter.apply(query: "language", to: root, pageTitle: "设置", mode: .titles))
-        XCTAssertTrue(filter.apply(query: "言語", to: root, pageTitle: "设置", mode: .titles))
-        XCTAssertTrue(isCollapsedForSearch(launchRow))
-
-        XCTAssertTrue(
-            filter.apply(
-                query: tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin),
-                to: root,
-                pageTitle: "设置",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(launchRow))
-        XCTAssertFalse(
-            DashboardSettingsSearchCatalog.matchingSections(query: "Open at Login")
-                .contains(.general)
-        )
-        XCTAssertEqual(
-            DashboardSettingsSearchCatalog.firstMatchingSection(query: "言語"),
-            .general
-        )
-    }
-
-    func testCatalogJumpsToTheSectionThatOwnsTheTitle() {
-        XCTAssertEqual(
-            DashboardSettingsSearchCatalog.firstMatchingSection(
-                query: tr(.keyDashboardMenuBarPagePreview)
-            ),
-            .menuBar
-        )
-        XCTAssertEqual(
-            DashboardSettingsSearchCatalog.firstMatchingSection(
-                query: tr(.keyDashboardGeneralAndRefreshPagesLanguage)
-            ),
-            .general
-        )
-        XCTAssertEqual(
-            DashboardSettingsSearchCatalog.firstMatchingSection(
-                query: tr(.keyDashboardAdvancedPageDiagnostics)
-            ),
-            .advanced
-        )
-        XCTAssertEqual(
-            DashboardSettingsSearchCatalog.firstMatchingSection(
-                query: tr(.keyDashboardMenuPageStatusLinks)
-            ),
-            .menu
-        )
-        XCTAssertEqual(
-            DashboardSettingsSearchCatalog.firstMatchingSection(
-                query: tr(.keyDashboardAboutPageGithubRepository)
-            ),
-            .about
-        )
-        XCTAssertNil(DashboardSettingsSearchCatalog.firstMatchingSection(query: "zzznomatch"))
-    }
-
-    func testMenuBarQuotaValueOptionsAreSearchable() {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        AppLanguage.selected = .simplifiedChinese
-        let titles = DashboardSettingsSearchCatalog.titles(for: .menuBar)
-        XCTAssertTrue(titles.contains("额度百分比"))
-        XCTAssertTrue(titles.contains("选择菜单栏和下拉菜单显示剩余百分比还是已用百分比"))
-        XCTAssertTrue(titles.contains { $0.contains("已用") })
-        XCTAssertTrue(titles.contains { $0.contains("剩余") })
-    }
-
-    func testSearchMatcherUsesNativeLocalizedSubstringSemantics() {
-        XCTAssertTrue(DashboardPageSearch.matches("Language", query: "language"))
-        XCTAssertTrue(DashboardPageSearch.matches("Menu Bar Font Size", query: "Font"))
-        XCTAssertFalse(DashboardPageSearch.matches("Menu Bar Font Size", query: "font menu"))
-        XCTAssertFalse(DashboardPageSearch.matches("Menu Bar Font Size", query: "menubarfont"))
-        XCTAssertFalse(DashboardPageSearch.matches("Language", query: "langauge"))
-        XCTAssertFalse(DashboardPageSearch.matches("Open at Login", query: "开机启动"))
-        XCTAssertNil(DashboardSettingsSearchCatalog.firstMatchingSection(query: "langauge"))
-        XCTAssertFalse(DashboardPageSearch.matches("Language", query: "zzznomatch"))
-    }
-
-    func testSearchDocumentsUseNativeSubstringDataAndHonorCancellation() {
-        let documents = [
-            DashboardSearchDocument(
-                id: "language",
-                sectionID: "general",
-                texts: ["Language"],
-                supportingTexts: ["语言"],
-                businessVisible: true,
-                order: 0
-            ),
-            DashboardSearchDocument(
-                id: "hidden",
-                sectionID: "general",
-                texts: ["Language"],
-                supportingTexts: [],
-                businessVisible: false,
-                order: 1
-            )
-        ]
-
-        XCTAssertEqual(
-            DashboardPageSearch.matchDocuments(documents, query: "lang")
-                .map(\.documentID),
-            ["language"]
-        )
-        XCTAssertTrue(
-            DashboardPageSearch.matchDocuments(
-                documents,
-                query: "language",
-                isCancelled: { true }
-            ).isEmpty
-        )
-    }
-
-    func testFreshDynamicStatusLinkQuerySelectsMenuSection() throws {
-        let defaults = UserDefaults.standard
-        let previousData = defaults.data(forKey: "statusLinks")
-        let previousStatusMenu = defaults.object(forKey: "showStatusMenu")
-        defer {
-            if let previousData {
-                defaults.set(previousData, forKey: "statusLinks")
-            } else {
-                defaults.removeObject(forKey: "statusLinks")
-            }
-            if let previousStatusMenu {
-                defaults.set(previousStatusMenu, forKey: "showStatusMenu")
-            } else {
-                defaults.removeObject(forKey: "showStatusMenu")
-            }
-        }
-        defaults.set(
-            try JSONEncoder().encode([
-                StatusLink(title: "Tibo", url: "https://tibo.example"),
-                StatusLink(title: "Codex", url: "https://codex.example")
-            ]),
-            forKey: "statusLinks"
-        )
-        defaults.set(true, forKey: "showStatusMenu")
-
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-dynamic-status-links.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-
-        func statusLinksEditor(in root: NSView) -> StatusLinksEditorHostingView? {
-            if let editor = root as? StatusLinksEditorHostingView { return editor }
-            for child in root.subviews {
-                if let editor = statusLinksEditor(in: child) { return editor }
-            }
-            return nil
-        }
-
-        for query in ["Tibo", "Codex"] {
-            composition.applySearchQueryForTesting(query)
-            let root = composition.currentHostedPageContentForTesting()
-            let editor = statusLinksEditor(in: root)
-            XCTAssertTrue(
-                editor?.isHidden == false,
-                "\(query): editorVisible=\(editor?.isHidden == false), materialized=\(DashboardPageSearchDiagnostics.globalSearchPagesMaterializedCount)"
-            )
-        }
-    }
-
-    func testSearchMatcherDoesNotCombineKeywordsAcrossRows() {
-        let first = SettingsRowView(title: "Menu")
-        let second = SettingsRowView(title: "Font Size")
-        let section = SettingsSectionView(title: "Settings", contentViews: [first, second])
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "font menu",
-                to: stack,
-                pageTitle: "Settings",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(first.isHidden)
-        XCTAssertTrue(second.isHidden)
-    }
-
-    func testQuotaSearchFindsDigitsInDescriptionAndUnselectedChoices() {
-        let fiveHourQuota = tr(.keyDashboardMenuBarPageFiveHourQuota)
-        let sevenDayQuota = tr(.keyDashboardMenuBarPageSevenDayQuota)
-        let options = NSPopUpButton()
-        options.addItems(withTitles: [fiveHourQuota, sevenDayQuota])
-        let quota = SettingsRowView(
-            title: "优先显示额度",
-            detail: "选择菜单栏显示的额度",
-            accessoryView: options
-        )
-        let other = SettingsRowView(title: "菜单栏字号")
-        let section = SettingsSectionView(title: "额度与重置", contentViews: [quota, other])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(DashboardSettingsSearchCatalog.matchingSections(query: "5").contains(.menuBar))
-        XCTAssertTrue(DashboardSettingsSearchCatalog.matchingSections(query: "7").contains(.menuBar))
-        for query in [fiveHourQuota, sevenDayQuota] {
-            XCTAssertEqual(DashboardSettingsSearchCatalog.firstMatchingSection(query: query), .menuBar)
-            XCTAssertTrue(filter.apply(query: query, to: root, pageTitle: "菜单栏", mode: .titles))
-            XCTAssertFalse(isCollapsedForSearch(quota), query)
-            XCTAssertTrue(isCollapsedForSearch(other), query)
-        }
-        quota.isHidden = true
-        XCTAssertFalse(filter.pageContainsMatch(
-            query: "5", in: root, pageTitle: "菜单栏", mode: .titles
-        ))
-        XCTAssertFalse(filter.apply(query: "5", to: root, pageTitle: "菜单栏", mode: .titles))
-        XCTAssertTrue(filter.apply(query: "", to: root, pageTitle: "菜单栏", mode: .titles))
-        XCTAssertTrue(quota.isHidden)
-        XCTAssertFalse(other.isHidden)
-    }
-
-    func testNativeSearchResultsRemainAvailableFromEachStartingSection() throws {
-        // One AppDelegate per test; each probe still gets a fresh window.
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-global-search.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        func rows(
-            startingAt section: DashboardSection,
-            query: String
-        ) throws -> [String] {
-            // Reuse one window: clear any query, return to the starting page, then search.
-            composition.applySearchQueryForTesting("")
-            composition.showSection(section)
-            window.layoutIfNeeded()
-            composition.applySearchQueryForTesting(query)
-            window.layoutIfNeeded()
-            return visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-        }
-
-        for query in [
-            tr(.keyDashboardGeneralAndRefreshPagesLanguage),
-            tr(.keyDashboardMenuBarPagePreview),
-            tr(.keyDashboardMenuPageStatusLinks)
-        ] {
-            let generalStartRows = try rows(startingAt: .general, query: query)
-            for startingSection in TestMatrix.representativeStartingSections {
-                let startRows = try rows(startingAt: startingSection, query: query)
-                XCTAssertEqual(startRows, generalStartRows, "query: \(query), section: \(startingSection)")
-            }
-        }
-    }
-
-    func testGlobalSearchFindsAboutVersionCopyLicenseAndFeedback() throws {
-        let previous = AppLanguage.selected
-        defer { AppLanguage.selected = previous }
-        let appDelegate = AppDelegate(repository: CCSwitchRepository(
-            databaseURL: URL(fileURLWithPath: "/nonexistent/issue-743-about-search.db")
-        ))
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        for (query, titleKey) in [
-            ("拷贝版本信息", LocalizationKey.keyDashboardAboutPageCopyVersion),
-            ("许可", .keyDashboardAboutPageLicense),
-            ("反馈问题", .keyDashboardAboutPageFeedback)
-        ] {
-            AppLanguage.selected = .simplifiedChinese
-            XCTAssertEqual(DashboardSettingsSearchCatalog.firstMatchingSection(query: query), .about, query)
-            composition.applySearchQueryForTesting(query)
-            let titles = visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-            var highlightedCopy: ModCopyButton?
-            if titleKey == .keyDashboardAboutPageCopyVersion {
-                let root = composition.currentHostedPageContentForTesting()
-                let button = composition.visibleSearchCopyForTesting(in: root)
-                XCTAssertTrue(button.contains(query))
-                func copyButton(in view: NSView) -> ModCopyButton? {
-                    if let copy = view as? ModCopyButton, copy.identifier?.rawValue == "about.copyVersion" { return copy }
-                    return view.subviews.lazy.compactMap(copyButton).first
-                }
-                highlightedCopy = try XCTUnwrap(copyButton(in: root))
-                XCTAssertEqual(highlightedCopy?.searchHighlighted, true)
-            } else {
-                XCTAssertTrue(titles.contains(tr(titleKey, language: .simplifiedChinese)), "\(query): \(titles)")
-            }
-            composition.applySearchQueryForTesting("")
-            if let highlightedCopy { XCTAssertFalse(highlightedCopy.searchHighlighted) }
-        }
-    }
-
-    func testAboutToSettingsWithActiveQueryEntersGlobalSearchWithoutRestoringAbout() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-about-navigation.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-
-        composition.applySearchQueryForTesting(
-            tr(.keyDashboardGeneralAndRefreshPagesLanguage)
-        )
-        let aboutRoot = composition.currentHostedPageContentForTesting()
-
-        composition.showSection(.general)
-
-        XCTAssertEqual(composition.section, .general)
-        XCTAssertFalse(composition.currentHostedPageContentForTesting() === aboutRoot)
-        XCTAssertFalse(visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting()).isEmpty)
-
-        composition.applySearchQueryForTesting("")
-        XCTAssertEqual(composition.section, .general)
-        XCTAssertFalse(composition.currentHostedPageContentForTesting() === aboutRoot)
-    }
-
-    func testGlobalSearchSingleCharacterMaterializesCompleteCatalogCandidates() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-search-materialization.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-
-        for query in ["t", "a"] {
-            DashboardPageSearchDiagnostics.reset()
-            composition.applySearchQueryForTesting(query)
-
-            let expectedSections = Set(
-                DashboardSettingsSearchCatalog.rankedSections(query: query)
-                    .map(\.section)
-            ).union([.general])
-            XCTAssertGreaterThanOrEqual(
-                DashboardPageSearchDiagnostics.globalSearchPagesMaterializedCount,
-                expectedSections.count,
-                "single-character candidate completeness (query: \(query))"
-            )
-            if query == "t" {
-                composition.applySearchQueryForTesting("ti")
-            }
-            composition.applySearchQueryForTesting("")
-        }
-    }
-
-    func testSteadyStateGlobalSearchReusesIndexAndDoesNotSynchronouslyLayout() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-search-steady-state.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-
-        DashboardPageSearchDiagnostics.reset()
-        composition.applySearchQueryForTesting("font")
-        let indexBuildsAfterFirstQuery = DashboardPageSearchDiagnostics.searchIndexBuildCount
-        let layoutsAfterFirstQuery = DashboardPageSearchDiagnostics.synchronousLayoutCount
-        XCTAssertGreaterThan(indexBuildsAfterFirstQuery, 0)
-        XCTAssertGreaterThan(layoutsAfterFirstQuery, 0)
-
-        composition.applySearchQueryForTesting("font menu")
-
-        XCTAssertEqual(
-            DashboardPageSearchDiagnostics.searchIndexBuildCount,
-            indexBuildsAfterFirstQuery,
-            "steady-state query changes must reuse the mounted search index"
-        )
-        XCTAssertEqual(
-            DashboardPageSearchDiagnostics.synchronousLayoutCount,
-            layoutsAfterFirstQuery,
-            "steady-state query changes must leave layout to the normal display cycle"
-        )
-
-        composition.refreshMenuPage()
-        XCTAssertEqual(
-            DashboardPageSearchDiagnostics.synchronousLayoutCount,
-            layoutsAfterFirstQuery,
-            "same-query refresh must not synchronously lay out the window to keep the scroll offset"
-        )
-    }
-
-    func testRuntimeSearchCorpusSelectsSectionsHiddenFromTheStaticCatalog() throws {
-        let provider = "MyPrivateProviderXYZ"
-        let current = try XCTUnwrap(AppSemanticVersion("1.0.0"))
-        let latest = try XCTUnwrap(AppSemanticVersion("9.8.7"))
-        let texts = DashboardSettingsSearchRuntime.textsBySection(
-            updateState: .available(current: current, latest: latest),
-            balanceDisplayThreshold: 37.42,
-            statusLinks: [
-                StatusLink(title: "TiboPrivate", url: "https://tibo.private.example")
-            ],
-            menuBarIconOffsetY: 7.3,
-            menuBarAmountOffsetY: 0,
-            menuBarWidthAdjustment: 0,
-            animationMode: .efficient,
-            animationFrameRate: 24,
-            menuBarPreviewPrimary: "PreviewSentinelXYZ",
-            menuBarPreviewSecondary: "",
-            ccSwitchConnectionSummaries: CCSwitchConnectionSummaries(
-                codex: CCSwitchConnectionSummary(mode: .direct, providerNames: [provider]),
-                claude: .unknown,
-                grok: .unknown
-            )
-        )
-        let cases: [(String, DashboardSection)] = [
-            (provider, .general),
-            ("9.8.7", .general),
-            ("37.42", .menu),
-            ("TiboPrivate", .menu),
-            ("tibo.private.example", .menu),
-            ("7.3", .menuBar),
-            ("PreviewSentinelXYZ", .menuBar)
-        ]
-        for (query, section) in cases {
-            XCTAssertFalse(
-                DashboardSettingsSearchCatalog.matchingSections(query: query).contains(section),
-                "static catalog must not know \(query)"
-            )
-            XCTAssertTrue(
-                DashboardSettingsSearchCatalog.matchingSections(
-                    query: query,
-                    runtimeTexts: texts
-                ).contains(section),
-                query
-            )
-        }
-    }
-
-    func testRuntimeSettingsCopyMatchesFromEveryStartingSection() throws {
-        let defaults = UserDefaults.standard
-        let previousThreshold = defaults.object(forKey: AppPreferences.balanceDisplayThresholdKey)
-        let previousIconOffset = defaults.object(forKey: AppPreferences.menuBarIconOffsetYKey)
-        defer {
-            if let previousThreshold {
-                defaults.set(previousThreshold, forKey: AppPreferences.balanceDisplayThresholdKey)
-            } else {
-                defaults.removeObject(forKey: AppPreferences.balanceDisplayThresholdKey)
-            }
-            if let previousIconOffset {
-                defaults.set(previousIconOffset, forKey: AppPreferences.menuBarIconOffsetYKey)
-            } else {
-                defaults.removeObject(forKey: AppPreferences.menuBarIconOffsetYKey)
-            }
-        }
-        defaults.set(37.42, forKey: AppPreferences.balanceDisplayThresholdKey)
-        defaults.set(7.3, forKey: AppPreferences.menuBarIconOffsetYKey)
-
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("issue-457-runtime-search-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let databaseURL = directory.appendingPathComponent("cc-switch.db")
-        try createProviderFixture(
-            at: databaseURL,
-            name: "MyPrivateProviderXYZ",
-            appType: AssistantClient.codex.appType
-        )
-        // The General page shows provider names beside the connection mode, so
-        // the fixture also needs a trustworthy live-state for the name to be
-        // published and searchable.
-        try FileManager.default.createDirectory(
-            at: directory.appendingPathComponent(".cc-switch"),
-            withIntermediateDirectories: true
-        )
-        try Data(#"{"version":1,"apps":{"codex":{"mode":"direct"}}}"#.utf8)
-            .write(to: directory.appendingPathComponent(".cc-switch/live-state.json"))
-        let repository = CCSwitchRepository(databaseURL: databaseURL)
-
-        let appDelegate = AppDelegate(repository: repository)
-        let metadata = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            appDelegate.providerChoicesForTesting.contains { $0.name == "MyPrivateProviderXYZ" }
-                && appDelegate.connectionSummariesForTesting.codex.providerNames
-                    .contains("MyPrivateProviderXYZ")
-        }, object: nil)
-        // Provider metadata is published by ProviderMetadataReader's background
-        // read; the wait ends at publication, the timeout only bounds failure.
-        wait(for: [metadata], timeout: 10)
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        func rows(startingAt section: DashboardSection, query: String) throws -> [String] {
-            // Reuse one window: clear any query, return to the starting page, then search.
-            composition.applySearchQueryForTesting("")
-            composition.showSection(section)
-            window.layoutIfNeeded()
-            composition.applySearchQueryForTesting(query)
-            window.layoutIfNeeded()
-            return visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-        }
-
-        for query in ["MyPrivateProviderXYZ", "37.42", "7.3"] {
-            let generalRows = try rows(startingAt: .general, query: query)
-            XCTAssertFalse(generalRows.isEmpty, query)
-            for startingSection in [DashboardSection.advanced] {
-                let startRows = try rows(startingAt: startingSection, query: query)
-                XCTAssertEqual(startRows, generalRows, "query: \(query), section: \(startingSection)")
-            }
-        }
-    }
-
-    func testArgumentBearingCopyIsInTheStaticCatalog() {
-        let cases: [(String, DashboardSection)] = [
-            (DashboardSettingsFormattedCopy.autoSwitchLunaReserveDescription(), .menuBar),
-            (DashboardSettingsFormattedCopy.lunaReserveResetTimeDescription(), .menuBar),
-            (DashboardSettingsFormattedCopy.lunaReserveResetTimeModeTitle(.lunaReserve), .menuBar),
-            (DashboardSettingsFormattedCopy.menuLunaReserveDisplayModeDescription(), .menu),
-            (DashboardSettingsFormattedCopy.hideExhaustedQuotaDescription(), .menu)
-        ]
-        for (query, section) in cases {
-            XCTAssertTrue(
-                DashboardSettingsSearchCatalog.matchingSections(query: query).contains(section),
-                query
-            )
-        }
-    }
-
-    func testArgumentBearingSettingsCopyMatchesFromEveryStartingSection() throws {
-        let previousOverride = LunaReserveUserFacing.testOverride
-        LunaReserveUserFacing.testOverride = true
-        defer { LunaReserveUserFacing.testOverride = previousOverride }
-        let defaults = UserDefaults.standard
-        let modeKey = AppPreferences.menuLunaReserveDisplayModeKey
-        let autoSwitchKey = AppPreferences.menuBarAutoSwitchLunaReserveKey
-        let previousMode = defaults.string(forKey: modeKey)
-        let previousAutoSwitch = defaults.object(forKey: autoSwitchKey)
-        defaults.set(LunaReserveDisplayMode.always.rawValue, forKey: modeKey)
-        defaults.set(true, forKey: autoSwitchKey)
-        defer {
-            if let previousMode {
-                defaults.set(previousMode, forKey: modeKey)
-            } else {
-                defaults.removeObject(forKey: modeKey)
-            }
-            if let previousAutoSwitch {
-                defaults.set(previousAutoSwitch, forKey: autoSwitchKey)
-            } else {
-                defaults.removeObject(forKey: autoSwitchKey)
-            }
-        }
-        let repository = CCSwitchRepository(
-            databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-argument-copy.db")
-        )
-        let cases: [(String, DashboardSection, DashboardSection)] = [
-            (
-                DashboardSettingsFormattedCopy.autoSwitchLunaReserveDescription(),
-                .menuBar,
-                .general
-            ),
-            (
-                DashboardSettingsFormattedCopy.lunaReserveResetTimeDescription(),
-                .menuBar,
-                .menu
-            ),
-            (
-                DashboardSettingsFormattedCopy.menuLunaReserveDisplayModeDescription(),
-                .menu,
-                .general
-            ),
-            (
-                DashboardSettingsFormattedCopy.hideExhaustedQuotaDescription(),
-                .menu,
-                .advanced
-            )
-        ]
-
-        let appDelegate = AppDelegate(repository: repository)
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        func rows(startingAt section: DashboardSection, query: String) throws -> [String] {
-            // Reuse one window: clear any query, return to the starting page, then search.
-            composition.applySearchQueryForTesting("")
-            composition.showSection(section)
-            window.layoutIfNeeded()
-            composition.applySearchQueryForTesting(query)
-            window.layoutIfNeeded()
-            return visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-        }
-
-        for (query, owner, other) in cases {
-            let ownerRows = try rows(startingAt: owner, query: query)
-            XCTAssertFalse(ownerRows.isEmpty, query)
-            let otherRows = try rows(startingAt: other, query: query)
-            XCTAssertEqual(otherRows, ownerRows, query)
-        }
-    }
-
-    func testCandidateCorpusCoversMountedSettingsCopy() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-mounted-copy.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        for section in [DashboardSection.general, .menuBar, .menu, .advanced] {
-            composition.showSection(section)
-            window.layoutIfNeeded()
-            let runtime = composition.searchRuntimeTextsForTesting()
-            let copy = composition.visibleSearchCopyForTesting(
-                in: composition.currentHostedPageContentForTesting()
-            )
-            // A multi-line subtitle (the Mod row's description + status) is separate pieces of copy.
-            for text in Set(copy.flatMap { $0.components(separatedBy: "\n") }) {
-                let trimmed = text
-                    .replacingOccurrences(of: "\u{2060}", with: "")
-                    .replacingOccurrences(of: "● ", with: "") // status-dot decoration, not searchable copy
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else { continue }
-                XCTAssertTrue(
-                    DashboardSettingsSearchCatalog.matchingSections(
-                        query: trimmed,
-                        runtimeTexts: runtime
-                    ).contains(section),
-                    "\(section) visible copy is missing from the candidate corpus: \(trimmed)"
-                )
-            }
-        }
-    }
 
     func testSemanticSubtitleSearchUsesSourceTextWithoutLayoutJoiners() {
         let text = "An inline value + 7.3 pt"
@@ -1562,7 +478,9 @@ final class DashboardPageSearchTests: XCTestCase {
         )
         let repository = CCSwitchRepository(databaseURL: databaseURL)
         let loadChoicesCount = LockedInt()
+        let loadSourcesCount = LockedInt()
         repository.loadChoicesObserver = { loadChoicesCount.increment() }
+        repository.loadSummarySourcesObserver = { _ in loadSourcesCount.increment() }
         let appDelegate = AppDelegate(repository: repository)
         let composition = appDelegate.dashboardCompositionForTesting
         defer { composition.teardownForTesting() }
@@ -1571,1730 +489,24 @@ final class DashboardPageSearchTests: XCTestCase {
         window.layoutIfNeeded()
 
         loadChoicesCount.reset()
+        loadSourcesCount.reset()
+        var pageBuilds = 0
+        DashboardPageInstrumentation.eventRecorder = { phase, boundary in
+            if phase == .makeSectionPage && boundary == .begin { pageBuilds += 1 }
+        }
+        defer { DashboardPageInstrumentation.eventRecorder = nil }
+        let content = composition.currentHostedPageContentForTesting()
         for query in ["s", "st", "sta", "stat", "status"] {
             composition.applySearchQueryForTesting(query)
         }
         XCTAssertEqual(
             loadChoicesCount.value,
             0,
-            "candidate selection must read the in-memory provider name"
-        )
-    }
-
-    func testGlobalSearchAdvancedProjectionDoesNotCreateLogViewer() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-search-advanced.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-
-        composition.applySearchQueryForTesting("diagnostics")
-
-        func containsLogViewerHost(_ view: NSView) -> Bool {
-            if view.identifier == DashboardAdvancedPage.logViewerHostIdentifier { return true }
-            return view.subviews.contains(where: containsLogViewerHost)
-        }
-        XCTAssertFalse(
-            containsLogViewerHost(composition.currentHostedPageContentForTesting()),
-            "search projections must not create the Advanced page's NSText log viewer"
-        )
-    }
-
-    func testGlobalSearchUsesStackVisibilityToRemoveProjectionSpacing() throws {
-        func makeGroup(sectionTitles: [String]) -> NSStackView {
-            let group = NSStackView()
-            group.identifier = DashboardPageSearch.globalSearchGroupIdentifier
-            group.orientation = .vertical
-            group.alignment = .leading
-            group.spacing = DashboardSettingsComponents.settingsSectionSpacing
-            group.distribution = .gravityAreas
-            group.detachesHiddenViews = false
-            group.translatesAutoresizingMaskIntoConstraints = false
-            for title in sectionTitles {
-                let section = SettingsSectionView(
-                    title: title,
-                    contentViews: [SettingsRowView(title: "\(title) option")]
-                )
-                group.addArrangedSubview(section)
-                section.translatesAutoresizingMaskIntoConstraints = false
-                section.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
-            }
-            return group
-        }
-
-        let matchingGroup = makeGroup(sectionTitles: ["Progress", "Banked", "Items", "Quick", "Tibo"])
-        let staleGroup = makeGroup(sectionTitles: ["Other"])
-        let root = NSStackView(views: [matchingGroup, staleGroup])
-        root.orientation = .vertical
-        root.alignment = .leading
-        root.spacing = DashboardSettingsComponents.settingsSectionSpacing
-        root.distribution = .gravityAreas
-        root.detachesHiddenViews = false
-        root.translatesAutoresizingMaskIntoConstraints = false
-        root.frame = NSRect(x: 0, y: 0, width: 700, height: 2_000)
-        matchingGroup.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
-        staleGroup.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(filter.apply(query: "Tibo", to: root, pageTitle: "", mode: .titles))
-        root.layoutSubtreeIfNeeded()
-
-        let visibleSections = matchingGroup.arrangedSubviews.filter {
-            !DashboardSearchVisibility.isSearchHidden($0)
-                && !DashboardSearchVisibility.isBusinessHidden($0)
-        }
-        XCTAssertEqual(visibleSections.count, 1)
-        XCTAssertEqual(
-            matchingGroup.arrangedSubviews.filter {
-                matchingGroup.visibilityPriority(for: $0) == .notVisible
-            }.count,
-            4
-        )
-        let visibleHeight = visibleSections[0].fittingSize.height
-        XCTAssertLessThanOrEqual(
-            matchingGroup.fittingSize.height,
-            visibleHeight + 1,
-            "hidden global sections must not leave their 28pt stack spacing"
-        )
-        XCTAssertEqual(root.visibilityPriority(for: staleGroup), .notVisible)
-        XCTAssertLessThanOrEqual(
-            root.fittingSize.height,
-            matchingGroup.fittingSize.height + 1,
-            "a hidden global group must not leave its 12pt outer spacing"
-        )
-    }
-
-    func testGlobalSearchInvalidatesOwnerChainWhenRowsCollapse() throws {
-        let rows = [
-            SettingsRowView(title: "First"),
-            SettingsRowView(title: "Second"),
-            SettingsRowView(title: "Third")
-        ]
-        let section = SettingsSectionView(title: "Startup", contentViews: rows)
-        let group = NSStackView(views: [section])
-        group.identifier = DashboardPageSearch.globalSearchGroupIdentifier
-        group.orientation = .vertical
-        group.alignment = .leading
-        group.distribution = .gravityAreas
-        group.detachesHiddenViews = true
-        group.frame = NSRect(x: 0, y: 0, width: 700, height: 900)
-        section.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(filter.apply(query: "Third", to: group, pageTitle: "", mode: .titles))
-        group.layoutSubtreeIfNeeded()
-
-        XCTAssertFalse(rows[2].isHidden)
-        XCTAssertTrue(rows[0].isHidden)
-        XCTAssertTrue(rows[1].isHidden)
-        XCTAssertLessThanOrEqual(
-            section.cardView.frame.height,
-            rows[2].frame.height + 2,
-            "collapsing rows must invalidate card, section and global owner intrinsic sizes"
-        )
-        XCTAssertLessThanOrEqual(rows[2].frame.height, 100)
-    }
-
-    func testGlobalSearchResizeWhileHiddenKeepsFirstRestoreHeight() async throws {
-        let target = SettingsRowView(title: "Target")
-        let other = SettingsRowView(title: "Other")
-        let section = SettingsSectionView(title: "Resize", contentViews: [target, other])
-        let group = NSStackView(views: [section])
-        group.identifier = DashboardPageSearch.globalSearchGroupIdentifier
-        group.orientation = .vertical
-        group.alignment = .leading
-        group.distribution = .gravityAreas
-        group.detachesHiddenViews = true
-        group.frame = NSRect(x: 0, y: 0, width: 1_000, height: 900)
-        section.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(filter.apply(query: "Other", to: group, pageTitle: "", mode: .titles))
-        group.layoutSubtreeIfNeeded()
-
-        group.setFrameSize(NSSize(width: 420, height: group.frame.height))
-        group.needsLayout = true
-        group.layoutSubtreeIfNeeded()
-
-        XCTAssertTrue(filter.apply(query: "Target", to: group, pageTitle: "", mode: .titles))
-        let firstRowHeight = target.frame.height
-        let firstCardHeight = section.cardView.frame.height
-
-        await drainMainQueue()
-        group.needsLayout = true
-        group.layoutSubtreeIfNeeded()
-
-        XCTAssertEqual(target.frame.height, firstRowHeight, accuracy: 1)
-        XCTAssertEqual(section.cardView.frame.height, firstCardHeight, accuracy: 1)
-        XCTAssertLessThanOrEqual(target.frame.height, 100)
-    }
-
-    func testGlobalSearchDirectAndIncrementalQueriesConverge() throws {
-        let previousLanguage = AppLanguage.selected
-        AppLanguage.selected = .english
-        defer { AppLanguage.selected = previousLanguage }
-        let query = tr(.keyDashboardGeneralAndRefreshPagesLanguage)
-        let prefixes = stride(from: 1, through: query.count, by: 1).map {
-            String(query.prefix($0))
-        }
-
-        func snapshot(_ root: NSView) -> ([String], [CGFloat], [String], [CGFloat]) {
-            var rows: [String] = []
-            var groupHeights: [CGFloat] = []
-            var rowFrames: [String] = []
-            var rowHeights: [CGFloat] = []
-            var visited = Set<ObjectIdentifier>()
-            func walk(_ view: NSView) {
-                guard visited.insert(ObjectIdentifier(view)).inserted else { return }
-                if DashboardPageSearch.isSearchableRow(view), !isCollapsedForSearch(view) {
-                    if let row = view as? SettingsRowView {
-                        rows.append(row.titleLabel.stringValue)
-                        rowHeights.append(row.frame.height)
-                        rowFrames.append(
-                            "\(row.titleLabel.stringValue)=row:\(NSStringFromRect(row.frame)) content:\(NSStringFromRect(row.contentStack.frame)) labels:\(NSStringFromRect(row.labelsStack.frame)) title:\(NSStringFromRect(row.titleLabel.frame)) detail:\(NSStringFromRect(row.detailLabel.frame))"
-                        )
-                    }
-                }
-                if view.identifier == DashboardPageSearch.globalSearchGroupIdentifier,
-                   !isCollapsedForSearch(view) {
-                    groupHeights.append(view.fittingSize.height)
-                }
-                for child in view.subviews {
-                    walk(child)
-                }
-                if let stack = view as? NSStackView {
-                    for child in stack.arrangedSubviews {
-                        walk(child)
-                    }
-                }
-            }
-            walk(root)
-            return (rows, groupHeights, rowFrames, rowHeights)
-        }
-
-        let typedAppDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-typed-search.db")
-            )
-        )
-        let typedComposition = typedAppDelegate.dashboardCompositionForTesting
-        defer { typedComposition.teardownForTesting() }
-        let typedWindow = try XCTUnwrap(typedComposition.makeWindowForTesting(showing: .general))
-        typedWindow.setContentSize(NSSize(width: 1_000, height: 700))
-        for prefix in prefixes {
-            typedComposition.applySearchQueryForTesting(prefix)
-            typedWindow.layoutIfNeeded()
-        }
-        let typedSnapshot = snapshot(typedComposition.currentHostedPageContentForTesting())
-
-        let directAppDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-direct-search.db")
-            )
-        )
-        let directComposition = directAppDelegate.dashboardCompositionForTesting
-        defer { directComposition.teardownForTesting() }
-        let directWindow = try XCTUnwrap(directComposition.makeWindowForTesting(showing: .general))
-        directWindow.setContentSize(NSSize(width: 1_000, height: 700))
-        directComposition.applySearchQueryForTesting(query)
-        directWindow.layoutIfNeeded()
-        let directSnapshot = snapshot(directComposition.currentHostedPageContentForTesting())
-
-        XCTAssertEqual(typedSnapshot.0, directSnapshot.0)
-        XCTAssertEqual(typedSnapshot.1.count, directSnapshot.1.count)
-        XCTAssertEqual(typedSnapshot.3.count, directSnapshot.3.count)
-        for (typedHeight, directHeight) in zip(typedSnapshot.3, directSnapshot.3) {
-            XCTAssertEqual(typedHeight, directHeight, accuracy: 1.0)
-        }
-        XCTAssertTrue(typedSnapshot.3.allSatisfy { $0 <= 100 })
-        for (typedHeight, directHeight) in zip(typedSnapshot.1, directSnapshot.1) {
-            XCTAssertEqual(
-                typedHeight,
-                directHeight,
-                accuracy: 1.0,
-                "typed heights=\(typedSnapshot.1), direct heights=\(directSnapshot.1), typed rows=\(typedSnapshot.2), direct rows=\(directSnapshot.2)"
-            )
-        }
-    }
-
-    func testGlobalSearchRestoresSectionWidthsAfterQueryBroadens() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-search-width.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1_000, height: 700))
-
-        func visibleSectionWidths(in root: NSView) -> [(String, CGFloat, CGFloat)] {
-            var result: [(String, CGFloat, CGFloat)] = []
-            var visited = Set<ObjectIdentifier>()
-            func walk(_ view: NSView) {
-                guard visited.insert(ObjectIdentifier(view)).inserted else { return }
-                if let section = view as? SettingsSectionView,
-                   !DashboardSearchVisibility.isSearchHidden(section),
-                   !DashboardSearchVisibility.isBusinessHidden(section),
-                   let stack = section.superview as? NSStackView {
-                    result.append((section.headingLabel.stringValue, section.frame.width, stack.frame.width))
-                }
-                for child in view.subviews {
-                    walk(child)
-                }
-                if let stack = view as? NSStackView {
-                    for child in stack.arrangedSubviews {
-                        walk(child)
-                    }
-                }
-            }
-            walk(root)
-            return result
-        }
-
-        func settle() -> [(String, CGFloat, CGFloat)] {
-            window.layoutIfNeeded()
-            let root = composition.currentHostedPageContentForTesting()
-            root.layoutSubtreeIfNeeded()
-            window.layoutIfNeeded()
-            return visibleSectionWidths(in: root)
-        }
-
-        composition.applySearchQueryForTesting("t")
-        let initial = settle()
-        XCTAssertFalse(initial.isEmpty)
-
-        composition.applySearchQueryForTesting("ti")
-        _ = settle()
-        composition.applySearchQueryForTesting("t")
-        let restored = settle()
-
-        XCTAssertEqual(restored.count, initial.count)
-        for (title, width, ownerWidth) in restored {
-            XCTAssertGreaterThan(width, 300, "restored section \(title) became a narrow column")
-            XCTAssertEqual(width, ownerWidth, accuracy: 1.0, "section \(title) lost its full-width constraint")
-        }
-    }
-
-    func testGlobalSearchUsesSharedSectionSpacingAcrossGroups() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-search-spacing.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1_000, height: 700))
-        composition.applySearchQueryForTesting("Menu")
-        window.layoutIfNeeded()
-
-        let root = try XCTUnwrap(composition.currentHostedPageContentForTesting() as? NSStackView)
-        XCTAssertEqual(root.spacing, DashboardSettingsComponents.settingsSectionSpacing)
-        var groups: [NSStackView] = []
-        var visited = Set<ObjectIdentifier>()
-        func collect(_ view: NSView) {
-            guard visited.insert(ObjectIdentifier(view)).inserted else { return }
-            if view.identifier == DashboardPageSearch.globalSearchGroupIdentifier,
-               let group = view as? NSStackView {
-                groups.append(group)
-            }
-            for child in view.subviews {
-                collect(child)
-            }
-            if let stack = view as? NSStackView {
-                for child in stack.arrangedSubviews {
-                    collect(child)
-                }
-            }
-        }
-        collect(root)
-        XCTAssertGreaterThanOrEqual(groups.count, 1)
-        for group in groups {
-            XCTAssertEqual(group.spacing, DashboardSettingsComponents.settingsSectionSpacing)
-        }
-    }
-
-    func testSearchDoesNotExpandRefreshIntervalPopupsOrTheirRow() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-refresh-layout.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 705, height: 509))
-
-        func settleLayout() {
-            for _ in 0..<3 {
-                window.layoutIfNeeded()
-                composition.currentHostedPageContentForTesting().layoutSubtreeIfNeeded()
-                SettingsRowView.flushPendingWrappingHeightCommits(
-                    in: composition.currentHostedPageContentForTesting()
-                )
-            }
-        }
-        settleLayout()
-
-        let root = composition.currentHostedPageContentForTesting()
-        let row = try XCTUnwrap(settingsRow(
-            titled: tr(.keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks),
-            in: root
-        ))
-        let section = try XCTUnwrap(SettingsSectionView.enclosing(row))
-        let active = try XCTUnwrap(firstDescendant(of: row) {
-            $0.identifier?.rawValue == "codexUsageRefreshInterval"
-        } as? NSPopUpButton)
-        let originalPopupSizes = [active.frame.size]
-        let originalRowHeight = row.frame.height
-        let originalCardHeight = section.cardView.frame.height
-        let originalRowWidth = row.bounds.width
-        let originalContentOrientation = row.contentStack.orientation
-        let originalDetailWidth = row.detailLabel.preferredMaxLayoutWidth
-        let originalDetailHeight = row.detailLabel.frame.height
-
-        XCTAssertLessThan(active.frame.width, 180)
-        XCTAssertLessThan(originalRowHeight, 220)
-
-        composition.applySearchQueryForTesting(
-            tr(.keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks)
-        )
-        settleLayout()
-        let resultRoot = composition.currentHostedPageContentForTesting()
-        let resultRow = try XCTUnwrap(settingsRow(
-            titled: tr(.keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks),
-            in: resultRoot
-        ))
-        let resultSection = try XCTUnwrap(SettingsSectionView.enclosing(resultRow))
-        let resultActive = try XCTUnwrap(firstDescendant(of: resultRow) {
-            $0.identifier?.rawValue == "codexUsageRefreshInterval"
-        } as? NSPopUpButton)
-
-        XCTAssertFalse(isCollapsedForSearch(resultRow))
-        XCTAssertEqual(resultActive.frame.size.width, originalPopupSizes[0].width, accuracy: 1)
-        XCTAssertEqual(resultActive.frame.size.height, originalPopupSizes[0].height, accuracy: 1)
-        XCTAssertEqual(
-            resultRow.frame.height,
-            originalRowHeight,
-            accuracy: 2,
-            "section=\(composition.section), row width \(originalRowWidth)->\(resultRow.bounds.width), content \(resultRow.contentStack.frame), orientation \(originalContentOrientation.rawValue)->\(resultRow.contentStack.orientation.rawValue), intrinsic=\(resultRow.intrinsicContentSize.height), detail width \(originalDetailWidth)->\(resultRow.detailLabel.preferredMaxLayoutWidth), detail height \(originalDetailHeight)->\(resultRow.detailLabel.frame.height), labels \(resultRow.labelsStack.frame), accessory \(String(describing: resultRow.accessoryView?.frame))"
-        )
-        XCTAssertLessThan(resultSection.cardView.frame.height, originalCardHeight - 40)
-        XCTAssertLessThanOrEqual(sectionHeadingToCardGap(in: resultSection), 16)
-    }
-
-    func testSearchKeepsApplicationHeadingCloseToItsResultCard() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-heading-gap.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 855, height: 457))
-
-        composition.applySearchQueryForTesting(tr(.keyDashboardGeneralAndRefreshPagesLanguage))
-        window.layoutIfNeeded()
-        let root = composition.currentHostedPageContentForTesting()
-        root.layoutSubtreeIfNeeded()
-        let row = try XCTUnwrap(settingsRow(
-            titled: tr(.keyDashboardGeneralAndRefreshPagesLanguage),
-            in: root
-        ))
-        let section = try XCTUnwrap(SettingsSectionView.enclosing(row))
-
-        XCTAssertLessThanOrEqual(
-            sectionHeadingToCardGap(in: section),
-            SettingsSectionView.headingToCardSpacing + 1,
-            "search should keep the section heading and its result card together; section=\(section.frame), intrinsic=\(section.intrinsicContentSize), stack=\(section.contentStack.frame), heading=\(section.headingLabel.frame), card=\(section.cardView.frame), cardIntrinsic=\(section.cardView.intrinsicContentSize)"
-        )
-        XCTAssertFalse(
-            section.hasSearchNaturalHeightConstraintForTesting,
-            "global search sections use intrinsic height without a required exact-height lock"
-        )
-        XCTAssertLessThanOrEqual(
-            section.frame.height,
-            section.intrinsicContentSize.height + 1,
-            "a filtered section should stay at its natural height; section=\(section.frame), intrinsic=\(section.intrinsicContentSize), stack=\(section.contentStack.frame), heading=\(section.headingLabel.frame), card=\(section.cardView.frame), gap=\(sectionHeadingToCardGap(in: section))"
-        )
-    }
-
-    func testSidebarSearchKeepsGlobalResultsAndQueryOnPageChange() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-436-search-filter.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-
-        let owner = try XCTUnwrap(window.toolbar?.delegate as? DashboardToolbarController)
-        owner.beginSearch()
-        let searchField = owner.searchField
-        XCTAssertEqual(
-            searchField.placeholderString,
-            tr(.keyDashboardSearchPlaceholder)
-        )
-
-        composition.applySearchQueryForTesting(tr(.keyDashboardGeneralAndRefreshPagesLanguage))
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.section, .general)
-        XCTAssertEqual(
-            composition.searchQueryForTesting,
-            tr(.keyDashboardGeneralAndRefreshPagesLanguage)
-        )
-        let languageRow = try XCTUnwrap(
-            settingsRow(
-                titled: tr(.keyDashboardGeneralAndRefreshPagesLanguage),
-                in: composition.currentHostedPageContentForTesting()
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(languageRow))
-        let launchRow = try XCTUnwrap(
-            settingsRow(
-                titled: tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin),
-                in: composition.currentHostedPageContentForTesting()
-            )
-        )
-        XCTAssertTrue(isCollapsedForSearch(launchRow))
-
-        composition.showSection(.menuBar)
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.section, .menuBar)
-        XCTAssertEqual(
-            composition.searchQueryForTesting,
-            tr(.keyDashboardGeneralAndRefreshPagesLanguage)
-        )
-        XCTAssertEqual(
-            visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting()),
-            [tr(.keyDashboardGeneralAndRefreshPagesLanguage)]
-        )
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-
-        composition.showSection(.general)
-        window.layoutIfNeeded()
-        XCTAssertFalse(
-            try XCTUnwrap(
-                settingsRow(
-                    titled: tr(.keyDashboardGeneralAndRefreshPagesLanguage),
-                    in: composition.currentHostedPageContentForTesting()
-                )
-            ).isHidden
-        )
-    }
-
-    func testActiveGlobalSearchSidebarSelectionKeepsSearchRootMountedUntilClear() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-457-search-sidebar.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-
-        composition.applySearchQueryForTesting(
-            tr(.keyDashboardGeneralAndRefreshPagesLanguage)
-        )
-        let searchRoot = composition.currentHostedPageContentForTesting()
-        let materializedBeforeSelection = DashboardPageSearchDiagnostics.globalSearchPagesMaterializedCount
-
-        composition.showSection(.menuBar)
-
-        XCTAssertTrue(
-            composition.currentHostedPageContentForTesting() === searchRoot,
-            "active global search must not replace its result root for a sidebar selection"
-        )
-        XCTAssertEqual(composition.section, .menuBar)
-        XCTAssertEqual(
-            DashboardPageSearchDiagnostics.globalSearchPagesMaterializedCount,
-            materializedBeforeSelection
-        )
-
-        composition.showSection(.about)
-        let aboutSearchRoot = composition.currentHostedPageContentForTesting()
-        XCTAssertFalse(aboutSearchRoot === searchRoot)
-        XCTAssertEqual(composition.section, .about)
-
-        composition.showSection(.general)
-        XCTAssertFalse(composition.currentHostedPageContentForTesting() === aboutSearchRoot)
-        XCTAssertEqual(composition.section, .general)
-
-        composition.applySearchQueryForTesting("")
-
-        XCTAssertFalse(composition.currentHostedPageContentForTesting() === searchRoot)
-        XCTAssertEqual(composition.section, .general)
-    }
-
-    func testSearchShowsCrossSectionResultsThenClearsToTheStartingPage() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-436-search-jump.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.layoutIfNeeded()
-
-        composition.applySearchQueryForTesting(tr(.keyDashboardMenuBarPagePreview))
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.section, .general)
-        XCTAssertFalse(
-            try XCTUnwrap(
-                firstSection(
-                    titled: tr(.keyDashboardMenuBarPagePreview),
-                    in: composition.currentHostedPageContentForTesting()
-                )
-            ).isHidden
-        )
-
-        composition.applySearchQueryForTesting("")
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.section, .general)
-        XCTAssertEqual(composition.searchQueryForTesting, "")
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-    }
-
-    func testSidebarSearchStaysOnProviderPages() throws {
-        let choices = [
-            ProviderChoice(id: "current", name: "Current", isCurrent: true)
-        ]
-        let controller = DashboardShellTestHarness(
-            actions: DashboardWindowControllerActions(
-                makeSectionPage: { _ in DashboardHostedPageViewController() },
-                makeProviderPage: { _ in
-                    DashboardScrollablePageViewController(
-                        wrapping: DashboardSettingsComponents.makeSettingsPageContent([
-                            SettingsSectionView(
-                                title: "Usage",
-                                contentViews: [SettingsRowView(title: "Remaining")]
-                            )
-                        ])
-                    )
-                },
-                providerChoices: { choices },
-                prepareForPageReplacement: {},
-                didShowPage: {},
-                didClose: {},
-                didResize: {}
-            )
-        )
-        defer { controller.teardown() }
-        controller.open()
-        controller.showProvider("current")
-        let window = try XCTUnwrap(controller.window)
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-
-        let owner = controller.pageSession.toolbarController
-        XCTAssertTrue(owner.searchField.window === window)
-        XCTAssertEqual(window.titleVisibility, .visible)
-        XCTAssertEqual(window.title, choices[0].name)
-        XCTAssertTrue(window.titlebarAccessoryViewControllers.isEmpty)
-    }
-
-    func testEmptyStateUsesSettingsStructureWithoutCustomChrome() {
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(
-                title: "Application",
-                contentViews: [SettingsRowView(title: "Language")]
-            )
-        ])
-        let filter = DashboardPageSearchFilter()
-        XCTAssertFalse(
-            filter.apply(
-                query: "zzznomatch",
-                to: stack,
-                pageTitle: "General",
-                mode: .titles
-            )
-        )
-        let empty = try? XCTUnwrap(emptyState(in: stack) as? SettingsSectionView)
-        XCTAssertNotNil(empty)
-        XCTAssertFalse(empty?.wantsLayer == true && empty?.layer?.shadowOpacity ?? 0 > 0)
-        XCTAssertNil(empty.flatMap { firstDescendant(of: $0, named: "NSGlassEffectView") })
-    }
-
-    func testBusinessHiddenRowIsNotATitleMatchAndDoesNotCreateAGhostSection() {
-        let hidden = SettingsRowView(title: "Reverse Mouse Buttons")
-        hidden.isHidden = true
-        let visible = SettingsRowView(title: "Right Click")
-        let section = SettingsSectionView(
-            title: "Behavior",
-            contentViews: [visible, hidden]
-        )
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "Reverse Mouse Buttons",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(hidden.isHidden)
-        XCTAssertTrue(isCollapsedForSearch(section))
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-        XCTAssertEqual(
-            emptyState(in: stack)?.identifier,
-            DashboardPageSearch.emptyStateIdentifier
-        )
-    }
-
-    func testClearingSearchDoesNotRevealABusinessHiddenRow() {
-        let hidden = SettingsRowView(title: "Reverse Mouse Buttons")
-        hidden.isHidden = true
-        let visible = SettingsRowView(title: "Right Click")
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "Behavior", contentViews: [visible, hidden])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Right Click",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(hidden.isHidden)
-        XCTAssertFalse(isCollapsedForSearch(visible))
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(hidden.isHidden)
-        XCTAssertFalse(isCollapsedForSearch(visible))
-        XCTAssertFalse(visible.isHidden)
-    }
-
-    func testClearingSearchKeepsARowHiddenIfBusinessHidesItDuringSearch() {
-        let row = SettingsRowView(title: "Reverse Mouse Buttons")
-        let other = SettingsRowView(title: "Right Click")
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "Behavior", contentViews: [other, row])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Right Click",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(isCollapsedForSearch(row))
-        row.isHidden = true
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(row.isHidden)
-        XCTAssertFalse(isCollapsedForSearch(other))
-        XCTAssertFalse(other.isHidden)
-    }
-
-    func testBusinessHiddenRowThatBecomesVisibleDuringSearchRemainsFiltered() {
-        let rightClick = SettingsRowView(title: "Right Click")
-        let reverseMouseButtons = SettingsRowView(title: "Reverse Mouse Buttons")
-        reverseMouseButtons.isHidden = true
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "Behavior", contentViews: [rightClick, reverseMouseButtons])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Right Click",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(reverseMouseButtons.isHidden)
-        XCTAssertTrue(DashboardSearchVisibility.isSearchHidden(reverseMouseButtons))
-
-        reverseMouseButtons.isHidden = false
-        XCTAssertTrue(reverseMouseButtons.isHidden)
-        XCTAssertTrue(DashboardSearchVisibility.isSearchHidden(reverseMouseButtons))
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(reverseMouseButtons.isHidden)
-    }
-
-    func testLegacySettingsCardSearchCollapseRemeasuresAndRestoresHeight() throws {
-        let kept = DashboardSettingsComponents.makeSettingsRow("Keep")
-        let filtered = DashboardSettingsComponents.makeSettingsRow("Filter")
-        let alsoFiltered = DashboardSettingsComponents.makeSettingsRow("Also Filter")
-        let section = DashboardSettingsComponents.makeSettingsSection(
-            "Legacy",
-            rows: [kept, filtered, alsoFiltered]
-        )
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        defer { window.orderOut(nil) }
-        window.contentView = root
-        root.frame = window.contentView?.bounds ?? .zero
-        root.autoresizingMask = [.width, .height]
-
-        func layout() {
-            root.needsLayout = true
-            root.layoutSubtreeIfNeeded()
-            window.layoutIfNeeded()
-            SettingsRowView.flushPendingWrappingHeightCommits(in: root)
-            root.layoutSubtreeIfNeeded()
-            window.layoutIfNeeded()
-            root.layoutSubtreeIfNeeded()
-        }
-
-        layout()
-        let rowsStack = try XCTUnwrap(kept.superview as? NSStackView)
-        let card = try XCTUnwrap(rowsStack.superview)
-        let expandedHeight = card.frame.height
-        XCTAssertGreaterThan(expandedHeight, SettingsRowView.minimumHeight * 2)
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(
-            filter.apply(
-                query: "Keep",
-                to: root,
-                pageTitle: "Legacy",
-                mode: .titles
-            )
-        )
-        layout()
-        XCTAssertLessThan(card.frame.height, expandedHeight - SettingsRowView.minimumHeight)
-        XCTAssertFalse(kept.isHidden)
-        XCTAssertTrue(filtered.isHidden || DashboardSearchVisibility.isSearchHidden(filtered))
-        XCTAssertTrue(alsoFiltered.isHidden || DashboardSearchVisibility.isSearchHidden(alsoFiltered))
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: root,
-                pageTitle: "Legacy",
-                mode: .titles
-            )
-        )
-        layout()
-        XCTAssertEqual(card.frame.height, expandedHeight, accuracy: 1.0)
-        XCTAssertFalse(filtered.isHidden)
-        XCTAssertFalse(alsoFiltered.isHidden)
-    }
-
-    func testMenuPageRefreshReconcilesActiveSearchForDedicatedProgressRow() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-436-menu-refresh.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .menu))
-        window.layoutIfNeeded()
-
-        let progressSwitch = try XCTUnwrap(
-            firstDescendant(of: composition.currentHostedPageContentForTesting()) { view in
-                (view as? NSSwitch)?.identifier?.rawValue == AppPreferences.showQuotaProgressBarKey
-            } as? NSSwitch
-        )
-        if progressSwitch.state != .on {
-            progressSwitch.state = .on
-            _ = NSApp.sendAction(
-                try XCTUnwrap(progressSwitch.action),
-                to: progressSwitch.target,
-                from: progressSwitch
-            )
-        }
-
-        let query = tr(.keyDashboardMenuPageProgressColorRanges)
-        composition.applySearchQueryForTesting(query)
-        window.layoutIfNeeded()
-        let progressRow = try XCTUnwrap(
-            row(containingTitle: query, in: composition.currentHostedPageContentForTesting())
-        )
-        XCTAssertFalse(progressRow.isHidden)
-
-        progressSwitch.state = .off
-        _ = NSApp.sendAction(
-            try XCTUnwrap(progressSwitch.action),
-            to: progressSwitch.target,
-            from: progressSwitch
-        )
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.searchQueryForTesting, query)
-        XCTAssertFalse(progressRow.isHidden)
-        let slider = try XCTUnwrap(firstDescendant(of: progressRow) { $0 is QuotaColorThresholdSlider } as? QuotaColorThresholdSlider)
-        XCTAssertFalse(slider.isEnabled)
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-
-        progressSwitch.state = .on
-        _ = NSApp.sendAction(
-            try XCTUnwrap(progressSwitch.action),
-            to: progressSwitch.target,
-            from: progressSwitch
-        )
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.searchQueryForTesting, query)
-        XCTAssertFalse(progressRow.isHidden)
-        XCTAssertTrue(slider.isEnabled)
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-    }
-
-    func testMenuBarRefreshReconcilesActiveSearchWhenBusinessVisibilityChanges() throws {
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-436-menubar-refresh.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .menuBar))
-        window.layoutIfNeeded()
-
-        let reverseTitle = tr(.keyDashboardMenuBarPageReverseMouseButtons)
-
-        func currentRightClickControl() throws -> NSPopUpButton {
-            try XCTUnwrap(
-                firstDescendant(of: composition.currentHostedPageContentForTesting()) { view in
-                    (view as? NSPopUpButton)?.identifier?.rawValue
-                        == DashboardMenuBarPage.rightClickActionIdentifier
-                } as? NSPopUpButton
-            )
-        }
-
-        func select(_ action: MenuBarRightClickAction) throws {
-            let rightClick = try currentRightClickControl()
-            let index = try XCTUnwrap(
-                rightClick.itemArray.firstIndex {
-                    ($0.representedObject as? String) == action.rawValue
-                }
-            )
-            rightClick.selectItem(at: index)
-            _ = NSApp.sendAction(
-                try XCTUnwrap(rightClick.action),
-                to: rightClick.target,
-                from: rightClick
-            )
-            window.layoutIfNeeded()
-        }
-
-        try select(.openMainWindow)
-        let normalReverseRow = try XCTUnwrap(
-            row(containingTitle: reverseTitle, in: composition.currentHostedPageContentForTesting())
-        )
-        XCTAssertFalse(normalReverseRow.isHidden)
-
-        composition.applySearchQueryForTesting(reverseTitle)
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.searchQueryForTesting, reverseTitle)
-        let reverseSearchRow = try XCTUnwrap(
-            row(containingTitle: reverseTitle, in: composition.currentHostedPageContentForTesting())
-        )
-        XCTAssertFalse(reverseSearchRow.isHidden)
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-
-        try select(.matchLeftClick)
-        XCTAssertEqual(composition.searchQueryForTesting, reverseTitle)
-        XCTAssertFalse(reverseSearchRow.isHidden)
-        XCTAssertEqual((reverseSearchRow as? SettingsRowView)?.titleLabel.textColor, .disabledControlTextColor)
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-
-        composition.applySearchQueryForTesting("")
-        window.layoutIfNeeded()
-        let restoredReverseRow = try XCTUnwrap(
-            row(containingTitle: reverseTitle, in: composition.currentHostedPageContentForTesting())
-        )
-        XCTAssertFalse(restoredReverseRow.isHidden)
-        XCTAssertEqual((restoredReverseRow as? SettingsRowView)?.titleLabel.textColor, .disabledControlTextColor)
-
-        try select(.openMainWindow)
-        XCTAssertFalse(restoredReverseRow.isHidden)
-
-        composition.applySearchQueryForTesting(reverseTitle)
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.searchQueryForTesting, reverseTitle)
-        let secondSearchRow = try XCTUnwrap(
-            row(containingTitle: reverseTitle, in: composition.currentHostedPageContentForTesting())
-        )
-        XCTAssertFalse(secondSearchRow.isHidden)
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-    }
-
-    func testSearchSeparatorReappearsWhenBusinessHiddenMatchingRowIsRevealed() throws {
-        let first = SettingsRowView(title: "Option A")
-        let second = SettingsRowView(title: "Option B")
-        second.isHidden = true
-        let section = SettingsSectionView(title: "Settings", contentViews: [first, second])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(filter.apply(query: "Option", to: root, pageTitle: "Settings", mode: .titles))
-        let separator = try XCTUnwrap(section.separators.first)
-        XCTAssertFalse(first.isHidden)
-        XCTAssertTrue(second.isHidden)
-        XCTAssertTrue(separator.isHidden)
-        XCTAssertFalse(DashboardSearchVisibility.isSearchHidden(separator))
-
-        second.isHidden = false
-        XCTAssertFalse(second.isHidden)
-        XCTAssertFalse(separator.isHidden)
-        XCTAssertFalse(DashboardSearchVisibility.isSearchHidden(separator))
-        XCTAssertNotEqual(section.cardView.visibilityPriority(for: separator), .notVisible)
-    }
-
-    func testSearchSeparatorConvergesWhenBusinessRowHidesAndStaysHiddenAfterClear() throws {
-        let first = SettingsRowView(title: "Option A")
-        let second = SettingsRowView(title: "Option B")
-        let section = SettingsSectionView(title: "Settings", contentViews: [first, second])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-        let query = "Option"
-
-        XCTAssertTrue(filter.apply(query: query, to: root, pageTitle: "Settings", mode: .titles))
-        let separator = try XCTUnwrap(section.separators.first)
-        XCTAssertFalse(separator.isHidden)
-
-        second.isHidden = true
-        XCTAssertTrue(filter.apply(query: query, to: root, pageTitle: "Settings", mode: .titles))
-        XCTAssertFalse(first.isHidden)
-        XCTAssertTrue(second.isHidden)
-        XCTAssertTrue(separator.isHidden)
-
-        XCTAssertTrue(filter.apply(query: "", to: root, pageTitle: "Settings", mode: .titles))
-        XCTAssertFalse(first.isHidden)
-        XCTAssertTrue(second.isHidden)
-        XCTAssertTrue(separator.isHidden)
-    }
-
-    func testSearchSeparatorRestoresWhenHeadingMatchFollowsSingleRowFilter() throws {
-        let first = SettingsRowView(title: "Alpha Item")
-        let second = SettingsRowView(title: "Beta Item")
-        let section = SettingsSectionView(title: "Group Heading", contentViews: [first, second])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-        let separator = try XCTUnwrap(section.separators.first)
-
-        XCTAssertTrue(filter.apply(query: "Alpha Item", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertTrue(isCollapsedForSearch(second))
-        XCTAssertTrue(isCollapsedForSearch(separator))
-
-        XCTAssertTrue(filter.apply(query: "Group Heading", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertFalse(isCollapsedForSearch(second))
-        assertSeparatorIsShown(separator, in: section)
-        assertAdjacentVisibleRowsHaveOneSeparator(section)
-    }
-
-    func testSearchSeparatorRestoresWhenBothRowsMatchAfterSingleRowFilter() throws {
-        let first = SettingsRowView(title: "Alpha Item")
-        let second = SettingsRowView(title: "Beta Item")
-        let section = SettingsSectionView(title: "Group Heading", contentViews: [first, second])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-        let separator = try XCTUnwrap(section.separators.first)
-
-        XCTAssertTrue(filter.apply(query: "Alpha Item", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertTrue(isCollapsedForSearch(separator))
-
-        XCTAssertTrue(filter.apply(query: "Item", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertFalse(isCollapsedForSearch(second))
-        assertSeparatorIsShown(separator, in: section)
-        assertAdjacentVisibleRowsHaveOneSeparator(section)
-    }
-
-    func testSearchSeparatorRestoresOnClearAfterSingleRowFilter() throws {
-        let first = SettingsRowView(title: "Alpha Item")
-        let second = SettingsRowView(title: "Beta Item")
-        let section = SettingsSectionView(title: "Group Heading", contentViews: [first, second])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-        let separator = try XCTUnwrap(section.separators.first)
-
-        XCTAssertTrue(filter.apply(query: "Beta Item", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertTrue(isCollapsedForSearch(first))
-        XCTAssertFalse(isCollapsedForSearch(second))
-        XCTAssertTrue(isCollapsedForSearch(separator))
-
-        XCTAssertTrue(filter.apply(query: "", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertFalse(isCollapsedForSearch(second))
-        assertSeparatorIsShown(separator, in: section)
-        assertAdjacentVisibleRowsHaveOneSeparator(section)
-    }
-
-    func testSearchSeparatorRestoresWhenPageTitleMatchesAfterSingleRowFilter() throws {
-        let first = SettingsRowView(title: "Alpha Item")
-        let second = SettingsRowView(title: "Beta Item")
-        let section = SettingsSectionView(title: "Group Heading", contentViews: [first, second])
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-        let separator = try XCTUnwrap(section.separators.first)
-
-        XCTAssertTrue(filter.apply(query: "Alpha Item", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertTrue(isCollapsedForSearch(separator))
-
-        XCTAssertTrue(filter.apply(query: "Settings Page", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertFalse(isCollapsedForSearch(second))
-        assertSeparatorIsShown(separator, in: section)
-        assertAdjacentVisibleRowsHaveOneSeparator(section)
-    }
-
-    func testSearchSeparatorsRestoreAcrossThreeRowCard() throws {
-        let first = SettingsRowView(title: "Alpha Item")
-        let middle = SettingsRowView(title: "Gamma Item")
-        let last = SettingsRowView(title: "Beta Item")
-        let section = SettingsSectionView(
-            title: "Group Heading",
-            contentViews: [first, middle, last]
-        )
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-        XCTAssertEqual(section.separators.count, 2)
-
-        XCTAssertTrue(filter.apply(query: "Gamma Item", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertTrue(isCollapsedForSearch(first))
-        XCTAssertFalse(isCollapsedForSearch(middle))
-        XCTAssertTrue(isCollapsedForSearch(last))
-        XCTAssertTrue(section.separators.allSatisfy { isCollapsedForSearch($0) })
-
-        XCTAssertTrue(filter.apply(query: "Group Heading", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertFalse(isCollapsedForSearch(middle))
-        XCTAssertFalse(isCollapsedForSearch(last))
-        for separator in section.separators {
-            assertSeparatorIsShown(separator, in: section)
-        }
-        assertAdjacentVisibleRowsHaveOneSeparator(section)
-
-        XCTAssertTrue(filter.apply(query: "Alpha Item", to: root, pageTitle: "Settings Page", mode: .titles))
-        XCTAssertTrue(filter.apply(query: "", to: root, pageTitle: "Settings Page", mode: .titles))
-        for separator in section.separators {
-            assertSeparatorIsShown(separator, in: section)
-        }
-        assertAdjacentVisibleRowsHaveOneSeparator(section)
-    }
-
-    func testSearchKeepsOneSeparatorAcrossBusinessHiddenMiddleRow() throws {
-        let first = SettingsRowView(title: "Display Mode")
-        let middle = SettingsRowView(title: "Delay")
-        let last = SettingsRowView(title: "Overflow Warning")
-        middle.isHidden = true
-        let section = SettingsSectionView(
-            title: "Preview",
-            contentViews: [first, middle, last]
-        )
-        let root = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 740, height: 520),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView = root
-        defer {
-            window.contentView = nil
-            window.orderOut(nil)
-        }
-        window.layoutIfNeeded()
-        XCTAssertEqual(section.separators.count, 2)
-        XCTAssertFalse(section.separators[0].isHidden)
-        XCTAssertTrue(section.separators[1].isHidden)
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(filter.apply(query: "Display Mode", to: root, pageTitle: "Menu Bar", mode: .titles))
-        window.layoutIfNeeded()
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertTrue(isCollapsedForSearch(middle))
-        XCTAssertTrue(isCollapsedForSearch(last))
-        XCTAssertTrue(section.separators.allSatisfy(\.isHidden))
-
-        XCTAssertTrue(filter.apply(query: "Preview", to: root, pageTitle: "Menu Bar", mode: .titles))
-        window.layoutIfNeeded()
-        XCTAssertFalse(isCollapsedForSearch(first))
-        XCTAssertTrue(isCollapsedForSearch(middle))
-        XCTAssertFalse(isCollapsedForSearch(last))
-        XCTAssertFalse(section.separators[0].isHidden)
-        XCTAssertTrue(section.separators[1].isHidden)
-        XCTAssertFalse(DashboardSearchVisibility.isSearchHidden(section.separators[0]))
-        assertVisualSeparatorsMatchVisibleRows(section)
-    }
-
-    func testGeneralRefreshSeparatorReturnsAfterHeadingMatch() throws {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        AppLanguage.selected = .english
-
-        let suiteName = "DashboardPageSearchTests.RefreshSeparator.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let page = DashboardGeneralPage().make(.init(
-            preferences: AppPreferences(defaults: defaults),
-            relay: DashboardPreferencePageRelay(),
-            updateState: .idle(current: try XCTUnwrap(AppSemanticVersion("1.0.6")))
-        ))
-        defer { DashboardSettingsComponents.disconnectPopUpButtonActions(in: page) }
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 740, height: 900),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView = page
-        defer {
-            window.contentView = nil
-            window.orderOut(nil)
-        }
-        window.layoutIfNeeded()
-        page.layoutSubtreeIfNeeded()
-
-        let refreshHeading = tr(.keyDashboardGeneralAndRefreshPagesRefresh, language: .english)
-        let firstTitle = tr(.keyDashboardOfficialQuotaRefreshFrequency, language: .english)
-        let secondTitle = tr(.keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks, language: .english)
-        let section = try XCTUnwrap(firstSection(titled: refreshHeading, in: page) as? SettingsSectionView)
-        // The headed card holds the shared Codex/Grok and API selectors; the Claude rows
-        // (including the BalanceBar Mod status) form a second card under the same heading.
-        XCTAssertEqual(section.contentViews.count, 2)
-        XCTAssertEqual(section.separators.count, 1)
-        XCTAssertTrue(section.separators.allSatisfy { !$0.isHidden })
-        let codexIndex = 0
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(filter.apply(query: firstTitle, to: page, pageTitle: "General", mode: .titles))
-        window.layoutIfNeeded()
-        for (index, row) in section.contentViews.enumerated() {
-            XCTAssertEqual(isCollapsedForSearch(row), index != codexIndex, "row \(index)")
-        }
-        XCTAssertTrue(section.separators.allSatisfy(\.isHidden))
-
-        XCTAssertTrue(filter.apply(query: refreshHeading, to: page, pageTitle: "General", mode: .titles))
-        window.layoutIfNeeded()
-        XCTAssertTrue(section.contentViews.allSatisfy { !isCollapsedForSearch($0) })
-        for separator in section.separators {
-            XCTAssertFalse(separator.isHidden)
-            XCTAssertFalse(DashboardSearchVisibility.isSearchHidden(separator))
-            XCTAssertNotEqual(section.cardView.visibilityPriority(for: separator), .notVisible)
-        }
-        assertVisualSeparatorsMatchVisibleRows(section)
-        XCTAssertTrue(section.contentViews[codexIndex] === settingsRow(titled: firstTitle, in: section))
-        XCTAssertTrue(section.contentViews[1] === settingsRow(titled: secondTitle, in: section))
-    }
-
-    func testGeneralSearchCatalogCoversUnifiedRefreshSettings() {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        for language in [AppLanguage.english, .simplifiedChinese, .german, .japanese] {
-            AppLanguage.selected = language
-            let titles = DashboardSettingsSearchCatalog.titles(for: .general)
-            for key in [
-                LocalizationKey.keyDashboardOfficialQuotaRefreshFrequency,
-                .keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks,
-                .keyDashboardRefreshOfficialScope,
-                .keyDashboardRefreshAPIScope,
-                .keyDashboardGeneralAndRefreshPagesRefreshNow,
-                .keyClaudeQuotaCalibration
-            ] {
-                XCTAssertTrue(titles.contains(tr(key)), "\(language) search catalog lacks \(key.rawValue)")
-            }
-            // The shared official selector is Codex-only now; Claude has no adjustable interval.
-            XCTAssertFalse(tr(.keyDashboardOfficialQuotaRefreshFrequency).contains("Claude"))
-            XCTAssertFalse(tr(.keyDashboardRefreshOfficialScope).contains("Claude"))
-        }
-    }
-
-    func testSearchingRefreshScopeKeepsTheMatchingRow() throws {
-        let previousLanguage = AppLanguage.selected
-        defer { AppLanguage.selected = previousLanguage }
-        for language in [AppLanguage.english, .simplifiedChinese] {
-            AppLanguage.selected = language
-            let suiteName = "DashboardPageSearchTests.RefreshFootnote.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suiteName)!
-            defer { defaults.removePersistentDomain(forName: suiteName) }
-            let page = DashboardGeneralPage().make(.init(
-                preferences: AppPreferences(defaults: defaults),
-                relay: DashboardPreferencePageRelay(),
-                updateState: .idle(current: try XCTUnwrap(AppSemanticVersion("1.0.6")))
-            ))
-            defer { DashboardSettingsComponents.disconnectPopUpButtonActions(in: page) }
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 900),
-                styleMask: [.borderless], backing: .buffered, defer: false)
-            window.contentView = page
-            defer { window.contentView = nil; window.orderOut(nil) }
-            window.layoutIfNeeded()
-            page.layoutSubtreeIfNeeded()
-
-            let heading = tr(.keyDashboardGeneralAndRefreshPagesRefresh)
-            let section = try XCTUnwrap(firstSection(titled: heading, in: page) as? SettingsSectionView)
-            let filter = DashboardPageSearchFilter()
-            XCTAssertTrue(filter.apply(query: tr(.keyDashboardRefreshOfficialScope), to: page,
-                pageTitle: "General", mode: .titles), "\(language) scope query finds the section")
-            window.layoutIfNeeded()
-            XCTAssertFalse(isCollapsedForSearch(section.contentViews[0]))
-            XCTAssertTrue(isCollapsedForSearch(section.contentViews[1]))
-        }
-    }
-
-    func testVisibleCopySkipsHiddenSubtreeCopy() {
-        let hiddenField = NSTextField(labelWithString: "Hidden Provider Copy")
-        hiddenField.isHidden = true
-        let hiddenButton = NSButton(title: "Hidden Provider Button", target: nil, action: nil)
-        hiddenButton.isHidden = true
-        let hiddenHost = NSView()
-        hiddenHost.addSubview(hiddenField)
-        hiddenHost.addSubview(hiddenButton)
-        hiddenHost.isHidden = true
-        let visible = SettingsRowView(title: "Visible Row")
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "Usage", contentViews: [visible, hiddenHost])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "Hidden Provider Copy",
-                to: stack,
-                pageTitle: "Provider",
-                mode: .visibleCopy
-            )
-        )
-        XCTAssertFalse(
-            filter.apply(
-                query: "Hidden Provider Button",
-                to: stack,
-                pageTitle: "Provider",
-                mode: .visibleCopy
-            )
-        )
-        XCTAssertFalse(filter.pageContainsMatch(
-            query: "Hidden Provider Copy",
-            in: stack,
-            pageTitle: "Provider",
-            mode: .visibleCopy
-        ))
-        XCTAssertTrue(hiddenHost.isHidden)
-        XCTAssertTrue(hiddenField.isHidden)
-        XCTAssertTrue(hiddenButton.isHidden)
-    }
-
-    func testHiddenLunaReserveCardCopyIsNotAVisibleCopyMatch() {
-        let card = LunaReserveCardView()
-        card.update(
-            quota: LunaReserveQuota(status: .available, remaining: 40, reset: "2h")
-        )
-        card.isHidden = true
-        let visible = SettingsRowView(title: "Remaining")
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([
-            SettingsSectionView(title: "Usage", contentViews: [visible, card])
-        ])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertFalse(
-            filter.apply(
-                query: tr(.keyLunaReserveTitle),
-                to: stack,
-                pageTitle: "Provider",
-                mode: .visibleCopy
-            )
-        )
-        XCTAssertTrue(card.isHidden)
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-    }
-
-    func testDisabledReverseMouseButtonsRowOnMenuBarPageRemainsSearchable() throws {
-        let suiteName = "DashboardPageSearchTests.ReverseMouse.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let preferences = AppPreferences(defaults: defaults)
-        XCTAssertEqual(preferences.menuBarRightClickAction, .matchLeftClick)
-        let page = DashboardMenuBarPage().make(.init(
-            preferences: preferences,
-            snapshot: Snapshot.official("OpenAI", 72, "7-day", "2h", Date(timeIntervalSince1970: 1)),
-            menuBarSnapshot: { $0 },
-            iconImage: nil,
-            relay: DashboardPreferencePageRelay()
-        ))
-        let reverseTitle = tr(.keyDashboardMenuBarPageReverseMouseButtons)
-        let reverseRow = try XCTUnwrap(row(containingTitle: reverseTitle, in: page))
-        XCTAssertFalse(reverseRow.isHidden)
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(
-            filter.apply(
-                query: reverseTitle,
-                to: page,
-                pageTitle: DashboardSection.menuBar.title,
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(reverseRow.isHidden)
-        XCTAssertEqual((reverseRow as? SettingsRowView)?.titleLabel.textColor, .disabledControlTextColor)
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: page,
-                pageTitle: DashboardSection.menuBar.title,
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(reverseRow.isHidden)
-    }
-
-    func testDisabledResetCountdownRowRemainsSearchable() throws {
-        let suiteName = "DashboardPageSearchTests.ResetCountdown.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let preferences = AppPreferences(defaults: defaults)
-        preferences.showMenuBarAmount = false
-        let page = DashboardMenuBarPage().make(.init(
-            preferences: preferences,
-            snapshot: Snapshot.official("OpenAI", 72, "7-day", "2h", Date(timeIntervalSince1970: 1)),
-            menuBarSnapshot: { $0 },
-            iconImage: nil,
-            relay: DashboardPreferencePageRelay()
-        ))
-        let resetTitle = tr(.keyDashboardMenuBarPageResetCountdown)
-        let resetRow = try XCTUnwrap(row(containingTitle: resetTitle, in: page))
-        XCTAssertFalse(resetRow.isHidden)
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(
-            filter.apply(
-                query: resetTitle,
-                to: page,
-                pageTitle: DashboardSection.menuBar.title,
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(resetRow.isHidden)
-        XCTAssertEqual((resetRow as? SettingsRowView)?.titleLabel.textColor, .disabledControlTextColor)
-    }
-
-    func testHiddenAnimationFallbackWarningIsNotSearchable() {
-        let suiteName = "DashboardPageSearchTests.AnimationFallback.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let preferences = AppPreferences(defaults: defaults)
-        let warning = DashboardMenuBarPage.animationFallbackWarningText()
-        let page = DashboardMenuBarPage().make(.init(
-            preferences: preferences,
-            snapshot: Snapshot.official("OpenAI", 72, "7-day", "2h", Date(timeIntervalSince1970: 1)),
-            menuBarSnapshot: { $0 },
-            iconImage: nil,
-            relay: DashboardPreferencePageRelay(),
-            animationFallbackActive: false
-        ))
-        let warningRow = firstDescendant(of: page) {
-            $0.identifier?.rawValue == DashboardMenuBarPage.animationFallbackWarningIdentifier + "Row"
-        }
-        XCTAssertEqual(warningRow?.isHidden, true)
-
-        let filter = DashboardPageSearchFilter()
-        XCTAssertFalse(
-            filter.pageContainsMatch(
-                query: warning,
-                in: page,
-                pageTitle: DashboardSection.menuBar.title,
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(
-            filter.apply(
-                query: warning,
-                to: page,
-                pageTitle: DashboardSection.menuBar.title,
-                mode: .visibleCopy
-            )
-        )
-        XCTAssertEqual(warningRow?.isHidden, true)
-    }
-
-    func testGlobalSearchIncludesDisabledReverseMouseButtons() throws {
-        let previous = UserDefaults.standard.string(
-            forKey: AppPreferences.menuBarRightClickActionKey
-        )
-        defer {
-            if let previous {
-                UserDefaults.standard.set(previous, forKey: AppPreferences.menuBarRightClickActionKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: AppPreferences.menuBarRightClickActionKey)
-            }
-        }
-        UserDefaults.standard.set(
-            MenuBarRightClickAction.matchLeftClick.rawValue,
-            forKey: AppPreferences.menuBarRightClickActionKey
-        )
-
-        XCTAssertEqual(
-            DashboardSettingsSearchCatalog.firstMatchingSection(
-                query: tr(.keyDashboardMenuBarPageReverseMouseButtons)
-            ),
-            .menuBar
-        )
-
-        let appDelegate = AppDelegate(
-            repository: CCSwitchRepository(
-                databaseURL: URL(fileURLWithPath: "/nonexistent/issue-436-search-ghost.db")
-            )
-        )
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.layoutIfNeeded()
-
-        composition.applySearchQueryForTesting(tr(.keyDashboardMenuBarPageReverseMouseButtons))
-        window.layoutIfNeeded()
-        XCTAssertEqual(composition.section, .general)
-        XCTAssertTrue(
-            visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-                .contains(tr(.keyDashboardMenuBarPageReverseMouseButtons))
-        )
-        XCTAssertTrue(emptyState(in: composition.currentHostedPageContentForTesting())?.isHidden != false)
-
-        composition.applySearchQueryForTesting("")
-        window.layoutIfNeeded()
-        composition.showSection(.menuBar)
-        window.layoutIfNeeded()
-        let reverseRow = try XCTUnwrap(
-            row(
-                containingTitle: tr(.keyDashboardMenuBarPageReverseMouseButtons),
-                in: composition.currentHostedPageContentForTesting()
-            )
-        )
-        XCTAssertFalse(reverseRow.isHidden)
-        XCTAssertEqual((reverseRow as? SettingsRowView)?.titleLabel.textColor, .disabledControlTextColor)
-    }
-
-    func testBusinessHiddenNonMatchingRowStaysSearchHiddenWhenBusinessRevealsItDuringActiveQuery() {
-        let rightClick = SettingsRowView(title: "Right Click")
-        let reverseMouseButtons = SettingsRowView(title: "Reverse Mouse Buttons")
-        reverseMouseButtons.isHidden = true
-        let section = SettingsSectionView(
-            title: "Behavior",
-            contentViews: [rightClick, reverseMouseButtons]
-        )
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Right Click",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(rightClick))
-        XCTAssertTrue(isCollapsedForSearch(reverseMouseButtons))
-        XCTAssertTrue(DashboardSearchVisibility.isSearchHidden(reverseMouseButtons))
-
-        reverseMouseButtons.isHidden = false
-
-        XCTAssertTrue(DashboardSearchVisibility.isSearchHidden(reverseMouseButtons))
-        XCTAssertTrue(isCollapsedForSearch(reverseMouseButtons))
-        XCTAssertTrue(reverseMouseButtons.isHidden)
-        XCTAssertFalse(isCollapsedForSearch(rightClick))
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(DashboardSearchVisibility.isSearchHidden(reverseMouseButtons))
-        XCTAssertFalse(isCollapsedForSearch(reverseMouseButtons))
-        XCTAssertFalse(reverseMouseButtons.isHidden)
-    }
-
-    func testBusinessHiddenMatchingRowBecomesVisibleResultWhenBusinessRevealsItDuringActiveQuery() {
-        let rightClick = SettingsRowView(title: "Right Click")
-        let reverseMouseButtons = SettingsRowView(title: "Reverse Mouse Buttons")
-        reverseMouseButtons.isHidden = true
-        let section = SettingsSectionView(
-            title: "Behavior",
-            contentViews: [rightClick, reverseMouseButtons]
-        )
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertFalse(
-            filter.apply(
-                query: "Reverse Mouse Buttons",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(reverseMouseButtons.isHidden)
-        XCTAssertTrue(isCollapsedForSearch(section))
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-        XCTAssertFalse(
-            filter.pageContainsMatch(
-                query: "Reverse Mouse Buttons",
-                in: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-
-        reverseMouseButtons.isHidden = false
-
-        XCTAssertFalse(DashboardSearchVisibility.isSearchHidden(reverseMouseButtons))
-        XCTAssertFalse(isCollapsedForSearch(reverseMouseButtons))
-        XCTAssertFalse(reverseMouseButtons.isHidden)
-        XCTAssertFalse(isCollapsedForSearch(section))
-        XCTAssertTrue(emptyState(in: stack)?.isHidden != false)
-        XCTAssertTrue(
-            filter.pageContainsMatch(
-                query: "Reverse Mouse Buttons",
-                in: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertTrue(isCollapsedForSearch(rightClick))
-    }
-
-    func testSearchAndBusinessVisibilityChangesDoNotLeaveLeadingTrailingOrDoubleSeparators() {
-        let first = SettingsRowView(title: "Right Click")
-        let middle = SettingsRowView(title: "Reverse Mouse Buttons")
-        let last = SettingsRowView(title: "Layout")
-        middle.isHidden = true
-        let section = SettingsSectionView(
-            title: "Behavior",
-            contentViews: [first, middle, last]
-        )
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Right Click",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        assertSectionSeparatorsAreValid(section)
-
-        middle.isHidden = false
-        XCTAssertTrue(isCollapsedForSearch(middle))
-        assertSectionSeparatorsAreValid(section)
-
-        last.isHidden = true
-        XCTAssertFalse(
-            filter.apply(
-                query: "Layout",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(try XCTUnwrap(emptyState(in: stack)).isHidden)
-        assertSectionSeparatorsAreValid(section)
-
-        last.isHidden = false
-        XCTAssertFalse(isCollapsedForSearch(last))
-        XCTAssertTrue(emptyState(in: stack)?.isHidden != false)
-        assertSectionSeparatorsAreValid(section)
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(first.isHidden)
-        XCTAssertFalse(middle.isHidden)
-        XCTAssertFalse(last.isHidden)
-        assertSectionSeparatorsAreValid(section)
-    }
-
-    func testSearchRestoreDoesNotOverwriteCustomStackVisibilityPriority() {
-        let kept = SettingsRowView(title: "Right Click")
-        let filtered = SettingsRowView(title: "Reverse Mouse Buttons")
-        let section = SettingsSectionView(
-            title: "Behavior",
-            contentViews: [kept, filtered]
-        )
-        let customPriority = NSStackView.VisibilityPriority(rawValue: 250)
-        section.cardView.setVisibilityPriority(customPriority, for: filtered)
-        XCTAssertEqual(section.cardView.visibilityPriority(for: filtered), customPriority)
-
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-        XCTAssertTrue(
-            filter.apply(
-                query: "Right Click",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertEqual(section.cardView.visibilityPriority(for: filtered), .notVisible)
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertEqual(section.cardView.visibilityPriority(for: filtered), customPriority)
-        XCTAssertEqual(section.cardView.visibilityPriority(for: kept), .mustHold)
+            "matching uses the settings index"
+        )
+        XCTAssertEqual(pageBuilds, 0)
+        XCTAssertEqual(loadSourcesCount.value, 0)
+        XCTAssertTrue(composition.currentHostedPageContentForTesting() === content)
     }
 
     func testMenuBarSearchableRowsUseDefaultStackVisibilityPriority() throws {
@@ -3329,44 +541,6 @@ final class DashboardPageSearchTests: XCTestCase {
             )
         }
         XCTAssertGreaterThan(visibleRowCount, 0)
-    }
-
-    func testSearchStillFiltersLegacyRowAfterBusinessIdentifierOverwrite() {
-        let matching = DashboardSettingsComponents.makeSettingsRow("Right Click")
-        let hiddenBySearch = DashboardSettingsComponents.makeSettingsRow("Reverse Mouse Buttons")
-        hiddenBySearch.identifier = NSUserInterfaceItemIdentifier("menuBar.animationFallbackWarningRow")
-        XCTAssertNotEqual(hiddenBySearch.identifier, DashboardPageSearch.rowIdentifier)
-        XCTAssertTrue(DashboardPageSearch.isSearchableRow(hiddenBySearch))
-
-        let section = DashboardSettingsComponents.makeSettingsSection(
-            "Behavior",
-            rows: [matching, hiddenBySearch]
-        )
-        let stack = DashboardSettingsComponents.makeSettingsPageContent([section])
-        let filter = DashboardPageSearchFilter()
-
-        XCTAssertTrue(
-            filter.apply(
-                query: "Right Click",
-                to: stack,
-                pageTitle: "Menu Bar",
-                mode: .titles
-            )
-        )
-        XCTAssertFalse(isCollapsedForSearch(matching))
-        XCTAssertTrue(isCollapsedForSearch(hiddenBySearch))
-    }
-
-    func testSearchVisibilityMutationRestoresFlagWhenNested() {
-        DashboardSearchVisibility.isMutatingSearchVisibility = false
-        DashboardSearchVisibility.withSearchVisibilityMutation {
-            XCTAssertTrue(DashboardSearchVisibility.isMutatingSearchVisibility)
-            DashboardSearchVisibility.withSearchVisibilityMutation {
-                XCTAssertTrue(DashboardSearchVisibility.isMutatingSearchVisibility)
-            }
-            XCTAssertTrue(DashboardSearchVisibility.isMutatingSearchVisibility)
-        }
-        XCTAssertFalse(DashboardSearchVisibility.isMutatingSearchVisibility)
     }
 
     func testDashboardNavigationHistoryUsesCursorSemantics() {
@@ -3593,7 +767,7 @@ final class DashboardPageSearchTests: XCTestCase {
         XCTAssertEqual(harness.navigationHistory.destinations, [.section(.general)])
     }
 
-    func testRebuildRefreshAndSearchProjectionDoNotChangeNavigationCursor() throws {
+    func testRebuildRefreshAndSidebarSearchDoNotChangeNavigationCursor() throws {
         let appDelegate = AppDelegate(
             repository: CCSwitchRepository(
                 databaseURL: URL(fileURLWithPath: "/nonexistent/issue-481-history-isolation.db")
@@ -3745,32 +919,6 @@ private func drainMainQueue() async {
     }
 }
 
-private func emptyState(in root: NSView) -> NSView? {
-    if root.identifier == DashboardPageSearch.emptyStateIdentifier {
-        return root
-    }
-    var children = root.subviews
-    if let stack = root as? NSStackView {
-        children.append(contentsOf: stack.arrangedSubviews)
-    }
-    var visited = Set<ObjectIdentifier>()
-    for child in children {
-        let identity = ObjectIdentifier(child)
-        guard visited.insert(identity).inserted else { continue }
-        if let found = emptyState(in: child) {
-            return found
-        }
-    }
-    return nil
-}
-
-private func isCollapsedForSearch(_ view: NSView) -> Bool {
-    view.isHidden || DashboardSearchVisibility.isSearchHidden(view)
-}
-
-private func settingsRow(titled title: String, in root: NSView) -> SettingsRowView? {
-    row(containingTitle: title, in: root) as? SettingsRowView
-}
 
 private func searchableRows(in root: NSView) -> [NSView] {
     var rows: [NSView] = []
@@ -3783,21 +931,6 @@ private func searchableRows(in root: NSView) -> [NSView] {
     return rows
 }
 
-private func visibleSearchableRowTitles(in root: NSView) -> [String] {
-    func visibleRows(in view: NSView) -> [String] {
-        guard view.identifier != DashboardPageSearch.emptyStateIdentifier,
-              !isCollapsedForSearch(view) else { return [] }
-        var titles: [String] = []
-        if let row = view as? SettingsRowView {
-            titles.append(row.titleLabel.stringValue)
-        }
-        for child in view.subviews {
-            titles.append(contentsOf: visibleRows(in: child))
-        }
-        return titles
-    }
-    return visibleRows(in: root).sorted()
-}
 
 private func createProviderFixture(at databaseURL: URL, name: String, appType: String) throws {
     var database: OpaquePointer?
@@ -3835,144 +968,6 @@ private func createProviderFixture(at databaseURL: URL, name: String, appType: S
     }
 }
 
-private func sectionHeadingToCardGap(in section: SettingsSectionView) -> CGFloat {
-    let heading = section.headingLabel.convert(section.headingLabel.bounds, to: section)
-    let card = section.cardView.convert(section.cardView.bounds, to: section)
-    if heading.minY >= card.maxY {
-        return heading.minY - card.maxY
-    }
-    if card.minY >= heading.maxY {
-        return card.minY - heading.maxY
-    }
-    return 0
-}
-
-private func assertSectionSeparatorsAreValid(_ section: SettingsSectionView) {
-    let visible = section.cardView.arrangedSubviews.filter { view in
-        if view is NSBox {
-            return !view.isHidden && !DashboardSearchVisibility.isSearchHidden(view)
-        }
-        return !isCollapsedForSearch(view)
-    }
-    if visible.isEmpty {
-        XCTAssertTrue(isCollapsedForSearch(section))
-        return
-    }
-    XCTAssertFalse(visible.first is NSBox, "leading separator")
-    XCTAssertFalse(visible.last is NSBox, "trailing separator")
-    for index in 1..<visible.count {
-        XCTAssertFalse(
-            visible[index] is NSBox && visible[index - 1] is NSBox,
-            "double separator"
-        )
-    }
-}
-
-private func assertSeparatorIsShown(_ separator: NSView, in section: SettingsSectionView) {
-    XCTAssertFalse(separator.isHidden)
-    XCTAssertFalse(DashboardSearchVisibility.isSearchHidden(separator))
-    XCTAssertFalse(DashboardSearchVisibility.isCollapsedForSearchLayout(separator))
-    XCTAssertNotEqual(section.cardView.visibilityPriority(for: separator), .notVisible)
-}
-
-private func assertAdjacentVisibleRowsHaveOneSeparator(_ section: SettingsSectionView) {
-    let arranged = section.cardView.arrangedSubviews
-    var lastVisibleContentIndex: Int?
-    for (index, view) in arranged.enumerated() {
-        guard !(view is NSBox), !isCollapsedForSearch(view) else { continue }
-        if let previous = lastVisibleContentIndex {
-            let between = arranged[(previous + 1)..<index]
-            if between.allSatisfy({ $0 is NSBox }) {
-                let visibleSeparators = between.filter { separator in
-                    !separator.isHidden
-                        && !DashboardSearchVisibility.isSearchHidden(separator)
-                        && !DashboardSearchVisibility.isCollapsedForSearchLayout(separator)
-                        && section.cardView.visibilityPriority(for: separator) != .notVisible
-                }
-                XCTAssertEqual(
-                    visibleSeparators.count,
-                    1,
-                    "expected one visible separator between adjacent visible rows"
-                )
-            }
-        }
-        lastVisibleContentIndex = index
-    }
-    XCTAssertNotNil(lastVisibleContentIndex)
-}
-
-private func assertVisualSeparatorsMatchVisibleRows(_ section: SettingsSectionView) {
-    let rows = section.contentViews
-    let separators = section.separators
-    var lastVisibleIndex: Int?
-    for (index, row) in rows.enumerated() {
-        guard !DashboardSearchVisibility.isCollapsedForSearchLayout(row) else { continue }
-        if let previous = lastVisibleIndex {
-            let between = separators.enumerated().filter { $0.offset >= previous && $0.offset < index }
-            let visibleSeparators = between.filter { candidate in
-                !candidate.element.isHidden
-                    && !DashboardSearchVisibility.isSearchHidden(candidate.element)
-                    && !DashboardSearchVisibility.isCollapsedForSearchLayout(candidate.element)
-            }
-            XCTAssertEqual(
-                visibleSeparators.count,
-                1,
-                "expected one separator between visible rows \(previous) and \(index)"
-            )
-        }
-        lastVisibleIndex = index
-    }
-    XCTAssertNotNil(lastVisibleIndex)
-}
-
-private func row(containingTitle title: String, in root: NSView) -> NSView? {
-    if let row = root as? SettingsRowView, row.titleLabel.stringValue == title {
-        return row
-    }
-    if DashboardPageSearch.isSearchableRow(root),
-       firstLabel(in: root, matching: title) != nil {
-        return root
-    }
-    for child in root.subviews {
-        if let found = row(containingTitle: title, in: child) {
-            return found
-        }
-    }
-    return nil
-}
-
-private func firstLabel(in root: NSView, matching title: String) -> NSTextField? {
-    if let field = root as? NSTextField, field.stringValue == title {
-        return field
-    }
-    for child in root.subviews {
-        if let found = firstLabel(in: child, matching: title) {
-            return found
-        }
-    }
-    return nil
-}
-
-private func firstSection(titled title: String, in root: NSView) -> NSView? {
-    if let section = root as? SettingsSectionView, section.headingLabel.stringValue == title {
-        return section
-    }
-    if root.identifier == DashboardPageSearch.sectionIdentifier,
-       let heading = (root as? NSStackView)?.arrangedSubviews.first as? NSTextField,
-       heading.stringValue == title {
-        return root
-    }
-    for child in root.subviews {
-        if let found = firstSection(titled: title, in: child) {
-            return found
-        }
-    }
-    return nil
-}
-
-private func firstDescendant(of root: NSView, named className: String) -> NSView? {
-    firstDescendant(of: root) { NSStringFromClass(type(of: $0)) == className }
-}
 
 private func firstDescendant(of root: NSView, matching predicate: (NSView) -> Bool) -> NSView? {
     if predicate(root) {
@@ -4052,18 +1047,250 @@ extension DashboardPageSearchTests {
         var operation: ModPanelState = .intro(dismissChecked: false)
     }
 
+    @MainActor
+    func testIndexMatchesMountedRowsInSixPagesAndThreeLanguages() async throws {
+        let previousLanguage = AppLanguage.selected
+        let previousLunaOverride = LunaReserveUserFacing.testOverride
+        defer {
+            AppLanguage.selected = previousLanguage
+            LunaReserveUserFacing.testOverride = previousLunaOverride
+        }
+        let suite = "SettingsIndexParity.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AppPreferences(defaults: defaults)
+        let client = FakeBalanceNotificationClient(status: .denied, requestResult: false)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        XCTAssertEqual(coordinator.permissionState, .denied)
+        let notifications = DashboardNotificationPageConfiguration(coordinator: coordinator, providerChoices: { _ in [] })
+
+        for language in [AppLanguage.english, .simplifiedChinese, .traditionalChineseTaiwan] {
+            AppLanguage.selected = language
+            for luna in [false, true] {
+                LunaReserveUserFacing.testOverride = luna
+                preferences.menuLunaReserveDisplayMode = luna ? .whenQuotaExhausted : .disabled
+                let composition = modCardComposition(ModCardRefreshState(), defaults: defaults, notifications: notifications)
+                defer { composition.teardownForTesting() }
+                _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+                let entries = composition.settingsSearchEntriesForTesting
+                XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
+                for page in DashboardSection.navigationCases {
+                    composition.showSection(page)
+                    let root = composition.currentHostedPageContentForTesting()
+                    let indexedEntries = entries.filter { $0.page == page && $0.isAvailable && $0.kind != .page }
+                    let liveViews = [root] + allSearchDescendants(in: root)
+                    let targetIDs = liveViews.compactMap(\.settingsSearchID)
+                    XCTAssertEqual(Set(targetIDs).count, targetIDs.count)
+                    for entry in indexedEntries {
+                        guard let target = root.settingsSearchTarget(entry.id) else {
+                            XCTFail("Missing \(language) \(page) search target \(entry.id)")
+                            continue
+                        }
+                        if let row = target as? SettingsRowView {
+                            XCTAssertEqual(row.titleLabel.stringValue, entry.title)
+                        } else if let row = target as? DashboardAboutKeyValueRow {
+                            XCTAssertEqual(row.nameLabel.stringValue, entry.title)
+                        } else if entry.kind == .group, let card = target as? SettingsSectionView,
+                                  !card.headingLabel.stringValue.isEmpty {
+                            XCTAssertEqual(card.headingLabel.stringValue, entry.title)
+                        }
+                    }
+                    let indexedIDs = Set(indexedEntries.map(\.id))
+                    for view in liveViews where !view.isHiddenOrHasHiddenAncestor {
+                        if let row = view as? SettingsRowView, !row.titleLabel.stringValue.isEmpty {
+                            XCTAssertNotNil(row.settingsSearchID, "Unindexed \(page) row \(row.titleLabel.stringValue)")
+                        }
+                        if let id = view.settingsSearchID { XCTAssertTrue(indexedIDs.contains(id), id) }
+                    }
+                }
+            }
+        }
+    }
+
+    func testIndexMatchesTermsWithinOneEntryAndRanksTitleBeforeDescription() throws {
+        let old = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = old }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let index = DashboardSettingsIndex(entries: composition.settingsSearchEntriesForTesting)
+        let quota = LocalizationKey.keyDashboardMenuBarPageQuotaAndReset
+        let resetMode = LocalizationKey.keyDashboardMenuBarPageQuotaResetDisplayMode
+        let quotaTitle = tr(quota)
+        XCTAssertEqual(index.results(for: quotaTitle).filter { $0.page == .menuBar }.map(\.id), [quota.rawValue])
+        XCTAssertTrue(index.results(for: "reset quota").contains { $0.id == resetMode.rawValue })
+        XCTAssertEqual(Set(index.results(for: "quota reset").map(\.id)), Set(index.results(for: "reset quota").map(\.id)))
+        XCTAssertTrue(index.results(for: "launch acknowledgments").isEmpty)
+        XCTAssertTrue(index.results(for: "Mod is not installed").isEmpty)
+        XCTAssertEqual(index.results(for: tr(resetMode)).first?.id, resetMode.rawValue)
+        XCTAssertTrue(index.results(for: "New York").contains { $0.id == LocalizationKey.keyTimeZoneTitle.rawValue })
+        XCTAssertTrue(index.results(for: "日本語").contains {
+            $0.id == LocalizationKey.keyDashboardGeneralAndRefreshPagesLanguage.rawValue
+        })
+        AppLanguage.selected = .simplifiedChinese
+        composition.rebuild()
+        composition.applySearchQueryForTesting("额度 重置")
+        XCTAssertTrue(composition.settingsSearchResultsForTesting.contains { $0.id == resetMode.rawValue })
+    }
+
+    @MainActor
+    func testSidebarSearchSupportsKeyboardSelectionAndEscape() async throws {
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
+        let owner = try XCTUnwrap(window.toolbar?.delegate as? DashboardToolbarController)
+        let query = tr(.keyDashboardGeneralAndRefreshPagesLanguage)
+        owner.beginSearch()
+        owner.setQuery(query)
+        let table = try XCTUnwrap(composition.settingsSearchTableForTesting)
+        let editor = try XCTUnwrap(owner.searchField.currentEditor() as? NSTextView)
+        XCTAssertEqual(table.selectedRow, -1)
+        XCTAssertEqual(composition.section, .about)
+        XCTAssertTrue(owner.control(owner.searchField, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))))
+        await drainMainQueue()
+        XCTAssertEqual(table.selectedRow, 0)
+        XCTAssertTrue(window.firstResponder === table)
+        XCTAssertEqual(composition.section, .general)
+        XCTAssertEqual(owner.searchQuery, query)
+        owner.cancelSearch()
+        XCTAssertNil(table.window)
+        XCTAssertEqual(composition.selectedSidebarSectionForTesting, .general)
+        XCTAssertEqual(composition.section, .general)
+        XCTAssertTrue(owner.searchField.window === window)
+    }
+
+    @MainActor
+    func testSameResultsFromAllPagesAndProviderAndQuerySurvivesNavigation() async throws {
+        let provider = ProviderChoice(id: "settings-search-provider", name: "Settings Search Provider", isCurrent: true)
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard, providers: [provider])
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let query = tr(.keyDashboardGeneralAndRefreshPagesLanguage)
+        composition.applySearchQueryForTesting(query)
+        let results = composition.settingsSearchResultsForTesting
+        let language = try XCTUnwrap(results.first {
+            $0.id == LocalizationKey.keyDashboardGeneralAndRefreshPagesLanguage.rawValue
+        })
+        for page in DashboardSection.navigationCases {
+            composition.showSection(page)
+            XCTAssertEqual(composition.settingsSearchResultsForTesting, results)
+            XCTAssertEqual(window.title, page.title)
+        }
+        composition.showProvider(provider.id)
+        XCTAssertEqual(composition.settingsSearchResultsForTesting, results)
+        XCTAssertEqual(window.title, provider.name)
+
+        composition.openSettingsSearchResultForTesting(language)
+        await drainMainQueue()
+        XCTAssertEqual(composition.navigationHistoryForTesting.currentDestination, .section(.general))
+        let root = composition.currentHostedPageContentForTesting()
+        let row = try XCTUnwrap(root.settingsSearchTarget(language.id))
+        XCTAssertNotNil(revealHighlight(on: row))
+        let count = composition.navigationHistoryForTesting.destinations.count
+        composition.openSettingsSearchResultForTesting(language)
+        await drainMainQueue()
+        XCTAssertEqual(composition.navigationHistoryForTesting.destinations.count, count)
+        XCTAssertTrue(composition.currentHostedPageContentForTesting() === root)
+        XCTAssertNotNil(revealHighlight(on: row))
+        try performNavigationSegment(0, in: window)
+        XCTAssertEqual(composition.selectedProviderID, provider.id)
+        XCTAssertEqual(composition.searchQueryForTesting, query)
+        try performNavigationSegment(1, in: window)
+        XCTAssertEqual(composition.section, .general)
+        composition.applySearchQueryForTesting("")
+        XCTAssertTrue(composition.currentHostedPageContentForTesting() === root)
+    }
+
+    @MainActor
+    func testCardMatchExpandsAndRapidSelectionsOnlyRevealTheLastTarget() async throws {
+        let language = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = language }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
+        composition.applySearchQueryForTesting("只是")
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue
+        })
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+        let root = composition.currentHostedPageContentForTesting()
+        let card = try XCTUnwrap(root.settingsSearchTarget(result.id) as? SettingsSectionView)
+        XCTAssertFalse(card.isFootnoteDetailExpanded)
+        XCTAssertNotNil(revealHighlight(on: card.cardView))
+        composition.applySearchQueryForTesting("登录过期")
+        let detail = try XCTUnwrap(composition.settingsSearchResultsForTesting.first { $0.id == result.id })
+        composition.openSettingsSearchResultForTesting(detail)
+        await drainMainQueue()
+        XCTAssertTrue(card.isFootnoteDetailExpanded)
+
+        let id = LocalizationKey.keyTimeZoneTitle.rawValue
+        let timeZone = try XCTUnwrap(composition.settingsSearchEntriesForTesting.first { $0.id == id })
+        composition.scrollablePageForTesting?.scheduleVisualOffsetRestoration(0)
+        composition.openSettingsSearchResultForTesting(result)
+        composition.openSettingsSearchResultForTesting(timeZone)
+        await drainMainQueue()
+        let row = try XCTUnwrap(root.settingsSearchTarget(id))
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        XCTAssertNotNil(revealHighlight(on: row))
+        let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
+        XCTAssertTrue(clip.bounds.intersects(row.convert(row.bounds, to: clip)))
+    }
+
+    @MainActor
+    func testResultWithDisappearedRowRevealsItsCardThenPageTop() async throws {
+        let previous = LunaReserveUserFacing.testOverride
+        LunaReserveUserFacing.testOverride = true
+        defer { LunaReserveUserFacing.testOverride = previous }
+        let suite = "SearchDisappearingRow.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AppPreferences(defaults: defaults)
+        preferences.menuLunaReserveDisplayMode = .whenQuotaExhausted
+        let composition = modCardComposition(ModCardRefreshState(), defaults: defaults)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .menu))
+        let id = LocalizationKey.keyDashboardMenuPageHideExhaustedQuota.rawValue
+        let result = try XCTUnwrap(composition.settingsSearchEntriesForTesting.first { $0.id == id })
+        let root = composition.currentHostedPageContentForTesting()
+        _ = try XCTUnwrap(root.settingsSearchTarget(id))
+        preferences.menuLunaReserveDisplayMode = .disabled
+        composition.refreshMenuPage()
+        XCTAssertNil(root.settingsSearchTarget(id))
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+        let card = try XCTUnwrap(root.settingsSearchTarget(try XCTUnwrap(result.groupID)) as? SettingsSectionView)
+        XCTAssertNotNil(revealHighlight(on: card.cardView))
+        card.isHidden = true
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+        XCTAssertEqual(composition.pageScrollOffsetY(), 0, accuracy: 1)
+    }
+
+    private func allSearchDescendants(in root: NSView) -> [NSView] {
+        root.subviews.flatMap { [$0] + allSearchDescendants(in: $0) }
+    }
+
+    private func revealHighlight(on view: NSView) -> CALayer? {
+        view.layer?.sublayers?.first { $0.name == DashboardSettingsComponents.revealHighlightAnimationKey }
+    }
+
     private func modCardComposition(
         _ value: ModCardRefreshState,
         defaults: UserDefaults,
-        visibilityChanged: @escaping (Bool) -> Void = { _ in }
+        visibilityChanged: @escaping (Bool) -> Void = { _ in },
+        notifications: DashboardNotificationPageConfiguration? = nil,
+        providers: [ProviderChoice] = []
     ) -> DashboardCompositionController {
         DashboardCompositionController(state: DashboardCompositionState(
             preferences: AppPreferences(defaults: defaults), devBundleIdentifier: "com.huanmeng06.BalanceBar.dev",
-            providerPollInterval: 3, currentProviderIsOfficial: { true }, providerChoices: { [] },
+            providerPollInterval: 3, currentProviderIsOfficial: { true }, providerChoices: { providers },
             snapshot: { .placeholder }, quickSwitchSummaries: { [:] }, refreshDate: { nil },
             menuBarSnapshot: { $0 }, iconImage: { nil }, statusItemVisibility: { .unknown },
             updateState: { .idle(current: AppSemanticVersion("1.7.39")!) }, statusLinks: { [] },
-            defaultStatusLinks: { [] }, setStatusLinks: { _ in },
+            defaultStatusLinks: { [] }, setStatusLinks: { _ in }, notificationConfiguration: notifications,
             modSyncStatus: { value.status }, modPanelState: { value.operation }),
             actions: DashboardCompositionActions(
                 onManualRefresh: {}, onSwitchProvider: { _ in }, onOpenProvider: { _ in }, onSelectProvider: { _ in },
@@ -4085,35 +1312,6 @@ extension DashboardPageSearchTests {
                 onModSyncVisibilityChanged: visibilityChanged))
     }
 
-    func testTokenRefreshStateUpdatesBothGeneralAndSearchRows() throws {
-        let old = AppLanguage.selected
-        AppLanguage.selected = .english
-        defer { AppLanguage.selected = old }
-        let suite = "TokenRefreshSearch.\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let composition = modCardComposition(ModCardRefreshState(), defaults: defaults)
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        window.layoutIfNeeded()
-        func tokenRow() throws -> SettingsRowView {
-            try XCTUnwrap(firstDescendant(of: composition.currentHostedPageContentForTesting()) { view in
-                (view as? SettingsRowView)?.titleLabel.stringValue == tr(.keyClaudeTokenRefreshTitle)
-            } as? SettingsRowView)
-        }
-        let general = try tokenRow()
-        composition.applySearchQueryForTesting(tr(.keyClaudeTokenRefreshTitle))
-        window.layoutIfNeeded()
-        let search = try tokenRow()
-        XCTAssertFalse(search === general)
-        composition.refreshClaudeTokenAutoRefresh(DashboardGeneralPage.claudeTokenRefreshPresentation(
-            enabled: true, guardEnabled: true, allowedIPs: ["203.0.113.20"], mod: .available, state: .paused))
-        for row in [general, search] {
-            XCTAssertTrue(row.detailLabel.stringValue.contains(tr(.keyClaudeTokenRefreshReasonLoginInvalid)))
-        }
-    }
-
     func testSearchFollowsTheClaudeFootnoteAfterTheCalibrationIntervalChanges() throws {
         let language = AppLanguage.selected
         AppLanguage.selected = .english
@@ -4122,65 +1320,31 @@ extension DashboardPageSearchTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let preferences = AppPreferences(defaults: defaults)
-        preferences.claudeCalibrationInterval = 300
+        preferences.claudeCalibrationInterval = 900
         let composition = modCardComposition(ModCardRefreshState(), defaults: defaults)
         defer { composition.teardownForTesting() }
         let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
         window.setContentSize(NSSize(width: 1000, height: 700))
         window.layoutIfNeeded()
-        // The sentence that quotes the interval, word for word, at 5 and at 15 minutes.
+        // Use 15 and 6 so neither interval is a substring of the other.
         func intervalSentence(_ interval: TimeInterval) -> String {
             DashboardGeneralPage.claudeSourcesFootnoteParts(calibrationInterval: interval)
                 .detail.components(separatedBy: "\n")[0]
         }
-        let calibration = tr(.keyClaudeQuotaCalibration)
-        func claudeRowsShown(for query: String) -> Bool {
+        func footnoteMatched(for query: String) -> Bool {
             composition.applySearchQueryForTesting(query)
-            window.layoutIfNeeded()
-            return visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-                .contains(calibration)
+            return composition.settingsSearchResultsForTesting.contains {
+                $0.id == LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue
+            }
         }
-        XCTAssertNotEqual(intervalSentence(300), intervalSentence(900))
-        XCTAssertTrue(claudeRowsShown(for: intervalSentence(300)), "builds the search index at 5 minutes")
+        XCTAssertNotEqual(intervalSentence(900), intervalSentence(360))
+        XCTAssertTrue(footnoteMatched(for: intervalSentence(900)))
 
-        preferences.claudeCalibrationInterval = 900
+        preferences.claudeCalibrationInterval = 360
         composition.refreshClaudeSourceValidity()
 
-        XCTAssertTrue(claudeRowsShown(for: intervalSentence(900)), "the new footnote must be searchable")
-        XCTAssertFalse(claudeRowsShown(for: intervalSentence(300)), "the old footnote must no longer match")
-    }
-
-    func testSearchFollowsTheCalibrationRowWhenOfficialRequestsAreSwitched() throws {
-        let language = AppLanguage.selected
-        AppLanguage.selected = .english
-        defer { AppLanguage.selected = language }
-        let suite = "EgressToggleSearch.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let preferences = AppPreferences(defaults: defaults)
-        preferences.claudeEgressGuardEnabled = true
-        let composition = modCardComposition(ModCardRefreshState(), defaults: defaults)
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        window.setContentSize(NSSize(width: 1000, height: 700))
-        window.layoutIfNeeded()
-        let calibration = tr(.keyClaudeQuotaCalibration)
-        let offNote = tr(.keyClaudeQuotaCalibrationOffDetail)
-        func calibrationShown(for query: String) -> Bool {
-            composition.applySearchQueryForTesting(query)
-            window.layoutIfNeeded()
-            return visibleSearchableRowTitles(in: composition.currentHostedPageContentForTesting())
-                .contains(calibration)
-        }
-        XCTAssertFalse(calibrationShown(for: offNote), "requests on: the row shows its login line")
-
-        preferences.claudeEgressGuardEnabled = false
-        composition.refreshClaudeEgressGuard()
-        XCTAssertTrue(calibrationShown(for: offNote), "requests off: the off note must be searchable")
-
-        preferences.claudeEgressGuardEnabled = true
-        composition.refreshClaudeEgressGuard()
-        XCTAssertFalse(calibrationShown(for: offNote), "requests back on: the off note must no longer match")
+        XCTAssertTrue(footnoteMatched(for: intervalSentence(360)), "the new footnote must be searchable")
+        XCTAssertFalse(footnoteMatched(for: intervalSentence(900)), "the old footnote must no longer match")
     }
 
     private func modCardRow(_ composition: DashboardCompositionController) throws -> SettingsRowView {
@@ -4257,28 +1421,7 @@ extension DashboardPageSearchTests {
         XCTAssertEqual(modStatusLine(row), "● Not installed · Install to sync quota in real time")
     }
 
-    func testGlobalSearchModCardReceivesLiveStatusUpdates() throws {
-        let language = AppLanguage.selected
-        AppLanguage.selected = .english
-        defer { AppLanguage.selected = language }
-        let suite = "ModCardSearch.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let value = ModCardRefreshState()
-        let composition = modCardComposition(value, defaults: defaults)
-        defer { composition.teardownForTesting() }
-        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        composition.applySearchQueryForTesting("BalanceBar Mod")
-        window.layoutIfNeeded()
-        XCTAssertTrue(composition.isSearchProjectionActiveForTesting)
-        value.status = .notInstalled(hasOtherScopeInstall: false)
-        value.operation = .uninstallSucceeded
-        composition.refreshModSync()
-        window.layoutIfNeeded()
-        XCTAssertTrue(modStatusLine(try modCardRow(composition)).hasPrefix("● Not installed"))
-    }
-
-    func testModCardVisibilityTracksAdvancedAndGlobalSearchProjection() throws {
+    func testModCardVisibilityTracksMountedGeneralDuringSearch() throws {
         let suite = "ModCardVisibility.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -4311,8 +1454,8 @@ extension DashboardPageSearchTests {
         XCTAssertEqual(visibilityChanges.last, false, "leaving General stops visible polling")
 
         composition.applySearchQueryForTesting("BalanceBar Mod")
-        XCTAssertEqual(visibilityChanges.last, true, "global search projection enables polling")
+        XCTAssertEqual(visibilityChanges.last, false, "showing a result does not mount General")
         composition.applySearchQueryForTesting("")
-        XCTAssertEqual(visibilityChanges.last, false, "clearing search disables polling when Advanced is hidden")
+        XCTAssertEqual(visibilityChanges.last, false, "clearing search leaves the Menu page mounted")
     }
 }

@@ -260,6 +260,8 @@ struct DashboardCompositionActions {
 /// refresh implementation and consumes only value/callback boundaries.
 final class DashboardCompositionController {
     private let state: DashboardCompositionState
+    private var settingsIndex = DashboardSettingsIndex(entries: [])
+    private var searchIndexContext: DashboardSettingsIndex.Context?
     private let actions: DashboardCompositionActions
     private let launchAtLoginController: LaunchAtLoginController
     private let launchWithChatGPTController: LaunchWithChatGPTController
@@ -334,7 +336,7 @@ final class DashboardCompositionController {
             modPanelStateProvider: state.modPanelState,
             claudeSourceTimelineProvider: state.claudeSourceTimeline,
             claudeLoginStatusProvider: state.claudeLoginStatus,
-            onSearchableCopyChanged: { [weak self] in self?.invalidateSearchData() },
+            onSearchableCopyChanged: {},
             claudeEgressGuard: actions.claudeEgressGuard,
             claudeTokenAutoRefreshProvider: state.claudeTokenAutoRefresh,
             onClaudeTokenAutoRefresh: actions.onClaudeTokenAutoRefresh
@@ -375,12 +377,6 @@ final class DashboardCompositionController {
             providerChoices: { [weak self] in self?.state.providerChoices() ?? [] },
             prepareForPageReplacement: { [weak self] in self?.prepareForPageReplacement() },
             didShowPage: { [weak self] in
-                // Page replacement invokes this callback synchronously. The
-                // toolbar's searchQuery is the live accepted editor value, so
-                // the search page cannot be cleared by an older submission.
-                if self?.isBuildingGlobalSearchPage != true {
-                    self?.applyMountedPageSearch()
-                }
                 self?.updateModSyncCardVisibility()
                 self?.actions.onDidShowPage()
             },
@@ -486,6 +482,7 @@ final class DashboardCompositionController {
         refreshLaunchWithChatGPT()
     }
     func rebuild() {
+        searchIndexContext = nil
         invalidateSearchData()
         pageSession.rebuild(on: windowController)
     }
@@ -523,7 +520,6 @@ final class DashboardCompositionController {
     func teardown() {
         setModSyncCardVisible(false)
         removeModSyncVisibilityObservers()
-        invalidateSearchData()
         isGlobalSettingsSearchActive = false
         dashboardPreferencePages.setSearchProjectionActive(false)
         globalSettingsSearchContent = nil
@@ -545,52 +541,22 @@ final class DashboardCompositionController {
             revision: revision
         )
         dashboardProviderPages.refreshDisplayTimeZone(input: input)
-        // Reformat the mounted menu-bar preview without rebuilding the whole dashboard.
-        refreshMenuBarPage(snapshot: snapshot, invalidateSearchData: false, reapplySearch: false)
-        // Timezone titles and offsets participate in global settings search.
+        refreshMenuBarPage(snapshot: snapshot)
         invalidateSearchData()
-        if !pageSession.toolbarController.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            applyMountedPageSearch()
-        }
     }
 
     func refreshMountedPage(snapshot: Snapshot, refreshDate: Date?, revision: UInt64) {
-        invalidateSearchData()
         _ = dashboardProviderPages.refreshMountedPage(
             input: makeProviderPageInput(
-                snapshot: snapshot,
-                refreshDate: refreshDate,
-                useLastSuccessfulRefresh: false,
-                revision: revision
+                snapshot: snapshot, refreshDate: refreshDate,
+                useLastSuccessfulRefresh: false, revision: revision
             )
         )
-        refreshMenuBarPage(
-            snapshot: snapshot,
-            invalidateSearchData: false,
-            reapplySearch: false
-        )
-        if !pageSession.toolbarController.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            applyMountedPageSearch()
-        }
+        refreshMenuBarPage(snapshot: snapshot)
     }
 
     func refreshMenuBarPage(snapshot: Snapshot) {
-        refreshMenuBarPage(
-            snapshot: snapshot,
-            invalidateSearchData: true,
-            reapplySearch: true
-        )
-    }
-
-    private func refreshMenuBarPage(
-        snapshot: Snapshot,
-        invalidateSearchData: Bool,
-        reapplySearch: Bool
-    ) {
         guard canUpdateSettingsPage(.menuBar) else { return }
-        if invalidateSearchData {
-            self.invalidateSearchData()
-        }
         dashboardPreferencePages.refreshMenuBar(
             snapshot: snapshot,
             menuBarSnapshot: state.menuBarSnapshot,
@@ -601,31 +567,20 @@ final class DashboardCompositionController {
             animationSpriteImage: menuBarPreviewAnimationSpriteImage,
             animationFallbackActive: menuBarAnimationFallbackActive
         )
-        if reapplySearch,
-           !pageSession.toolbarController.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            applyMountedPageSearch()
-        }
     }
 
     func refreshMenuPage() {
-        guard canUpdateSettingsPage(.menu) else { return }
         invalidateSearchData()
+        guard canUpdateSettingsPage(.menu) else { return }
         dashboardPreferencePages.refreshMenu()
-        if !pageSession.toolbarController.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            applyMountedPageSearch()
-        } else {
-            DashboardKeyViewLoop.invalidate(window)
-        }
+        DashboardKeyViewLoop.invalidate(window)
     }
 
     func refreshNotificationsPage() {
+        invalidateSearchData()
         guard canUpdateSettingsPage(.notifications) else { return }
         dashboardPreferencePages.refreshNotifications()
-        if !pageSession.toolbarController.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            applyMountedPageSearch()
-        } else {
-            DashboardKeyViewLoop.invalidate(window)
-        }
+        DashboardKeyViewLoop.invalidate(window)
     }
 
     /// Mirrors an already-rendered menu bar frame into the visible preview.
@@ -762,45 +717,33 @@ final class DashboardCompositionController {
     func refreshCCSwitchConnectionSummaries() {
         guard canUpdateSettingsPage(.general) else { return }
         dashboardPreferencePages.refreshConnectionSummaries(state.ccSwitchConnectionSummaries())
-        invalidateSearchData()
     }
 
     /// Live Claude Mod realtime sync status from the coordinator's detection and the
-    /// pipeline's snapshot evidence. Covers an already-visible General page and an
-    /// active global search projection.
+    /// pipeline's snapshot evidence. Covers an already-visible General page.
     func refreshModSync() {
         guard canUpdateSettingsPage(.general) else { return }
         dashboardPreferencePages.refreshModSync()
-        invalidateSearchData()
     }
 
-    /// Both Advanced page copies re-read the egress guard settings, and the General page's
-    /// calibration row swaps between the login line and the "official requests are off" note;
-    /// both are searchable, so search data is refreshed.
     func refreshClaudeTokenAutoRefresh(_ presentation: ClaudeTokenRefreshPresentation) {
-        if dashboardPreferencePages.refreshClaudeTokenAutoRefresh(presentation) { invalidateSearchData() }
+        _ = dashboardPreferencePages.refreshClaudeTokenAutoRefresh(presentation)
     }
 
     func refreshClaudeEgressGuard() {
         dashboardPreferencePages.refreshClaudeEgressGuard()
-        invalidateSearchData()
     }
 
     /// The calibration interval bounds the official-validity choices on the Advanced page and is
-    /// quoted in the Claude sources footnote on the General page; both are searchable, so the
-    /// built search indexes are dropped.
+    /// quoted in the Claude sources footnote on the General page.
     func refreshClaudeSourceValidity() {
         dashboardPreferencePages.refreshClaudeSourceValidity()
         invalidateSearchData()
     }
 
-    /// New Claude source activity or status: redraws the Advanced page's timeline and the
-    /// General page's login line. The chart carries no searchable text; the login line does,
-    /// so search data is refreshed only when that line changed.
+    /// Redraws the Advanced timeline and General login line.
     func refreshClaudeSourceTimeline() {
-        if dashboardPreferencePages.refreshClaudeSourceTimeline() {
-            invalidateSearchData()
-        }
+        _ = dashboardPreferencePages.refreshClaudeSourceTimeline()
     }
 
     func refreshLaunchAtLogin() {
@@ -903,12 +846,20 @@ final class DashboardCompositionController {
     var searchQueryForTesting: String { pageSession.toolbarController.searchQuery }
 
     func applySearchQueryForTesting(_ query: String) {
-        synchronousSearchForTesting = true
-        defer { synchronousSearchForTesting = false }
         pageSession.toolbarController.setQuery(query)
-        pendingDashboardSearchWorkItem?.cancel()
-        dashboardSearchGeneration &+= 1
-        handleDashboardSearch(query)
+    }
+
+    var settingsSearchEntriesForTesting: [DashboardSettingsIndex.Entry] { settingsIndex.entries }
+    var settingsSearchResultsForTesting: [DashboardSettingsIndex.Entry] {
+        pageSession.sidebarSearchController?.results ?? []
+    }
+    var settingsSearchTableForTesting: NSTableView? { pageSession.sidebarSearchController?.table }
+    var selectedSidebarSectionForTesting: DashboardSection? {
+        pageSession.sourceListController?.selectedSection()
+    }
+
+    func openSettingsSearchResultForTesting(_ result: DashboardSettingsIndex.Entry) {
+        pageSession.openSearchResult(result)
     }
 
     func currentHostedPageContentForTesting() -> NSView {
@@ -924,42 +875,16 @@ final class DashboardCompositionController {
     }
 
     private func bindDashboardSearch() {
-        pageSession.shouldPreserveSectionSelection = { [weak self] target in
-            guard let self else { return false }
-            let query = self.pageSession.toolbarController.searchQuery
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return !query.isEmpty
-                && target != .about
-                && (self.isGlobalSettingsSearchActive
-                    || self.pageSession.mountedSection == .about)
-        }
-        pageSession.onPreservedSectionSelection = { [weak self] target in
-            guard let self,
-                  self.pageSession.mountedSection == .about,
-                  target != .about else { return }
-            let query = self.pageSession.toolbarController.searchQuery
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !query.isEmpty else { return }
-            // About remains mounted while the logical selection changes. Move
-            // directly into the Settings search root so no unfiltered target
-            // page is displayed between the two presentations.
-            self.applyMountedPageSearch(queryOverride: query)
-        }
-        pageSession.preparePageForDisplay = { [weak self] in
-            guard let self,
-                  !self.isBuildingGlobalSearchPage,
-                  self.pageSession.section == .about else { return }
-            let query = self.pageSession.toolbarController.searchQuery
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !query.isEmpty else { return }
-            // A Settings -> About navigation replaces the root. Apply the
-            // visible-copy projection before display so the first frame is
-            // already filtered.
-            self.applyMountedPageSearch(queryOverride: query, synchronously: true)
-        }
+        invalidateSearchData()
         pageSession.toolbarController.onSearchQueryChanged = { [weak self] query in
-            self?.scheduleDashboardSearch(query)
+            self?.updateSidebarSearch(query)
         }
+    }
+
+    private func updateSidebarSearch(_ query: String) {
+        pageSession.showSidebarSearchResults(
+            DashboardSettingsIndex.words(query).isEmpty ? nil : settingsIndex.results(for: query)
+        )
     }
 
     private func scheduleDashboardSearch(_ query: String) {
@@ -979,24 +904,27 @@ final class DashboardCompositionController {
     }
 
     private func invalidateSearchData() {
-        let activeQuery = pageSession.toolbarController.searchQuery
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if activeQuery.isEmpty {
-            pendingSearchScrollPreserve = nil
-        } else {
-            // Capture before refresh mutates the mounted pages. The rematch
-            // below must put this offset back instead of scrolling to the
-            // first match.
-            pendingSearchScrollPreserve = (
-                query: activeQuery,
-                offset: pageSession.pageScrollOffsetY()
-            )
-        }
-        searchDataRevision &+= 1
-        cancelPendingSearchMatch()
-        pageSearchFilter.prepareForDataRefresh()
-        lastAppliedSearchQuery = nil
-        lastAppliedSearchRoot = nil
+        let preferences = state.preferences
+        let config = state.notificationConfiguration
+        let context = DashboardSettingsIndex.Context(
+            language: AppLanguage.resolved,
+            statusLinks: state.statusLinks(),
+            calibrationInterval: preferences.claudeCalibrationInterval,
+            oauthValidityChoices: preferences.claudeOAuthValidityChoices,
+            lunaEnabled: LunaReserveUserFacing.isCurrentlyEnabled,
+            lunaMode: preferences.menuLunaReserveDisplayMode,
+            autoUpdatesAvailable: searchIndexContext?.autoUpdatesAvailable ?? UpdateSignatureVerifier().hasTrustedKeys,
+            notificationsAvailable: config != nil,
+            notificationPermissionDenied: config?.coordinator.permissionState == .denied,
+            timeZone: preferences.displayTimeZoneSelection
+        )
+        guard searchIndexContext != context else { return }
+        searchIndexContext = context
+        settingsIndex = .make(
+            context: context,
+            version: DashboardAboutPage.BuildVersion(bundle: .main, devBundleIdentifier: state.devBundleIdentifier)
+        )
+        updateSidebarSearch(pageSession.toolbarController.searchQuery)
     }
 
     private func handleDashboardSearch(_ query: String) {
@@ -1423,7 +1351,7 @@ final class DashboardCompositionController {
     }
 
     private func canUpdateSettingsPage(_ target: DashboardSection) -> Bool {
-        window?.isVisible == true && (section == target || isGlobalSettingsSearchActive)
+        window?.isVisible == true && pageSession.mountedSection == target && pageSession.selectedProviderID == nil
     }
 
     private func updateModSyncCardVisibility() {
@@ -1432,7 +1360,8 @@ final class DashboardCompositionController {
             && window?.isMiniaturized != true
             && !modSyncApplicationHidden
             && !NSApp.isHidden
-            && (section == .general || isGlobalSettingsSearchActive)
+            && pageSession.mountedSection == .general
+            && pageSession.selectedProviderID == nil
         setModSyncCardVisible(visible)
     }
 

@@ -583,6 +583,7 @@ final class DashboardGeneralPage {
         ccSwitchButton = openButton
         connectionSummaries = input.connectionSummaries
         let currentProviderRow = SettingsRowView(
+            searchID: .keyDashboardGeneralAndRefreshPagesCcSwitch,
             title: tr(.keyDashboardGeneralAndRefreshPagesCcSwitch),
             detail: DashboardSettingsFormattedCopy.ccSwitchConnectionPlainText(input.connectionSummaries),
             accessoryView: openButton
@@ -590,6 +591,7 @@ final class DashboardGeneralPage {
         currentProviderDetailLabel = currentProviderRow.detailLabel
         applyConnectionSummaries()
         let system = SettingsSectionView(
+            searchID: .keyDashboardGeneralDataSources,
             title: tr(.keyDashboardGeneralDataSources),
             contentViews: [currentProviderRow]
         )
@@ -601,6 +603,7 @@ final class DashboardGeneralPage {
             action: #selector(DashboardPreferencePageRelay.launchAtLogin(_:))
         )
         let launchAtLoginRow = SettingsRowView(
+            searchID: .keyDashboardGeneralAndRefreshPagesLaunchAtLogin,
             title: tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin),
             detail: launchAtLoginSubtitle(for: input.launchAtLoginState),
             accessoryView: launchAtLoginSwitch
@@ -618,6 +621,7 @@ final class DashboardGeneralPage {
             action: #selector(DashboardPreferencePageRelay.toggle(_:))
         )
         let silentLaunchRow = SettingsRowView(
+            searchID: .keyDashboardGeneralAndRefreshPagesSilentLaunch,
             title: tr(.keyDashboardGeneralAndRefreshPagesSilentLaunch),
             detail: tr(.keyDashboardGeneralAndRefreshPagesSilentLaunchDescription),
             accessoryView: silentLaunchSwitch
@@ -643,6 +647,7 @@ final class DashboardGeneralPage {
         launchWithChatGPTControls.alignment = .centerY
         launchWithChatGPTControls.spacing = 8
         let launchWithChatGPTRow = SettingsRowView(
+            searchID: .keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT,
             title: tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT),
             detail: launchWithChatGPTSubtitle(for: input.launchWithChatGPTState),
             accessoryView: launchWithChatGPTControls
@@ -655,6 +660,7 @@ final class DashboardGeneralPage {
         )
 
         let startup = SettingsSectionView(
+            searchID: .keyDashboardGeneralAndRefreshPagesStartup,
             title: tr(.keyDashboardGeneralAndRefreshPagesStartup),
             contentViews: [launchAtLoginRow, launchWithChatGPTRow]
         )
@@ -714,15 +720,18 @@ final class DashboardGeneralPage {
         // One "Refresh" heading over two cards: the shared Codex/API selectors, then the
         // Claude rows (calibration and the Mod status).
         let refreshing = SettingsSectionView(
+            searchID: .keyDashboardGeneralAndRefreshPagesRefresh,
             title: tr(.keyDashboardGeneralAndRefreshPagesRefresh),
             contentViews: [
                 SettingsRowView(
+                    searchID: .keyDashboardOfficialQuotaRefreshFrequency,
                     title: tr(.keyDashboardOfficialQuotaRefreshFrequency),
                     detail: tr(.keyDashboardRefreshOfficialScope),
                     titleAccessory: DashboardRefreshPage.agentIconStrip(["CodexIcon", "GrokIdle"]),
                     accessoryView: refreshControls(officialActivePopup)
                 ),
                 SettingsRowView(
+                    searchID: .keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks,
                     title: tr(.keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks),
                     detail: tr(.keyDashboardRefreshAPIScope),
                     titleAccessory: DashboardRefreshPage.agentIconStrip(["symbol:key"], pointSize: 18),
@@ -732,6 +741,7 @@ final class DashboardGeneralPage {
         )
         let calibrationLink = InlineRangeLinkTextField()
         let calibrationRow = SettingsRowView(
+            searchID: .keyClaudeQuotaCalibration,
             title: tr(.keyClaudeQuotaCalibration),
             detail: tr(.keyClaudeQuotaCalibrationDetail),
             detailLabel: calibrationLink,
@@ -749,7 +759,8 @@ final class DashboardGeneralPage {
         tokenSwitch.identifier = .init(AppPreferences.claudeTokenAutoRefreshEnabledKey)
         tokenSwitch.target = input.relay
         tokenSwitch.action = #selector(DashboardPreferencePageRelay.claudeTokenAutoRefresh(_:))
-        let tokenRefreshRow = SettingsRowView(title: tr(.keyClaudeTokenRefreshTitle), detail: "",
+        let tokenRefreshRow = SettingsRowView(searchID: .keyClaudeTokenRefreshTitle,
+                                              title: tr(.keyClaudeTokenRefreshTitle), detail: "",
                                               detailLabel: InlineRangeLinkTextField(),
                                               titleAccessory: DashboardRefreshPage.agentIconStrip(["Claude"]),
                                               accessoryView: tokenSwitch)
@@ -771,11 +782,12 @@ final class DashboardGeneralPage {
             allowedIPs: preferences.claudeEgressGuardAllowedIPs, mod: .detecting, state: .idle))
         let sourceFootnote = InlineRangeLinkTextField()
         let refreshingClaude = SettingsSectionView(
+            searchID: .keyClaudeQuotaSourcesFootnote,
             title: "",
             contentViews: [
                 calibrationRow,
                 tokenRefreshRow,
-                modRows.statusRow
+                modRows.statusRow.searchable(as: .modCardRowTitle)
             ],
             footnoteDetail: "",
             footnoteLabel: sourceFootnote
@@ -783,11 +795,16 @@ final class DashboardGeneralPage {
         claudeSourcesSection = refreshingClaude
         claudeSourcesFootnoteLink = sourceFootnote
         refreshingClaude.setFootnoteDetailExpanded(expandsClaudeSourcesFootnote, animated: false)
+        refreshingClaude.onFootnoteDetailExpansionChanged = { [weak self] in
+            guard let self else { return }
+            self.refreshClaudeSourcesFootnote(calibrationInterval: self.claudeSourcesFootnoteInterval)
+        }
         refreshClaudeSourcesFootnote(calibrationInterval: input.preferences.claudeCalibrationInterval)
         let refreshNow = SettingsSectionView(
             title: "",
             contentViews: [
                 SettingsRowView(
+                    searchID: .keyDashboardGeneralAndRefreshPagesBalanceData,
                     title: tr(.keyDashboardGeneralAndRefreshPagesBalanceData),
                     detail: tr(.keyDashboardGeneralAndRefreshPagesReloadTheCurrentProviderNow),
                     accessoryView: refreshButton
@@ -843,6 +860,7 @@ final class DashboardGeneralPage {
         )
         updateChannelPopup.widthAnchor.constraint(equalToConstant: 112).isActive = true
         let updateChannelRow = SettingsRowView(
+            searchID: .keyDashboardGeneralAndRefreshPagesUpdateChannel,
             title: tr(.keyDashboardGeneralAndRefreshPagesUpdateChannel),
             detail: tr(.keyDashboardGeneralAndRefreshPagesUpdateChannelDescription),
             accessoryView: updateChannelPopup
@@ -855,6 +873,7 @@ final class DashboardGeneralPage {
         updateControls.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         updateControls.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let updateRow = SettingsRowView(
+            searchID: .keyDashboardGeneralAndRefreshPagesCheckForUpdates3,
             title: tr(.keyDashboardGeneralAndRefreshPagesCheckForUpdates3),
             detail: updatePresentation.subtitle,
             titleAccessory: updateBadge,
@@ -870,6 +889,7 @@ final class DashboardGeneralPage {
             )
             automaticDownloadSwitch = downloadSwitch
             appUpdateRows.append(SettingsRowView(
+                searchID: .keyDashboardGeneralAndRefreshPagesAutomaticDownload,
                 title: tr(.keyDashboardGeneralAndRefreshPagesAutomaticDownload),
                 detail: tr(.keyDashboardGeneralAndRefreshPagesAutomaticDownloadDescription),
                 accessoryView: downloadSwitch
@@ -881,6 +901,7 @@ final class DashboardGeneralPage {
                 action: #selector(DashboardPreferencePageRelay.toggle(_:))
             )
             let installRow = SettingsRowView(
+                searchID: .keyDashboardGeneralAndRefreshPagesAutomaticInstall,
                 title: tr(.keyDashboardGeneralAndRefreshPagesAutomaticInstall),
                 detail: tr(.keyDashboardGeneralAndRefreshPagesAutomaticInstallDescription),
                 accessoryView: installSwitch
@@ -922,14 +943,17 @@ final class DashboardGeneralPage {
         self.timeZoneComboBox = timeZoneComboBox
         self.systemTimeZoneCheckbox = systemTimeZoneCheckbox
         let app = SettingsSectionView(
+            searchID: .keyDashboardGeneralAndRefreshPagesApplication,
             title: tr(.keyDashboardGeneralAndRefreshPagesApplication),
             contentViews: [
                 SettingsRowView(
+                    searchID: .keyDashboardGeneralAndRefreshPagesLanguage,
                     title: tr(.keyDashboardGeneralAndRefreshPagesLanguage),
                     detail: tr(.keyDashboardGeneralAndRefreshPagesChangesApplyToTheEntireInterfaceImmediately),
                     accessoryView: languagePopup
                 ),
                 SettingsRowView(
+                    searchID: .keyTimeZoneTitle,
                     title: tr(.keyTimeZoneTitle),
                     detail: tr(.keyTimeZoneDescription),
                     accessoryView: timeZoneControls
@@ -955,8 +979,10 @@ final class DashboardGeneralPage {
     /// paragraph is the always-visible summary; the rest (which quotes the chosen interval)
     /// opens under it from an inline link. The copy is one localized string with "\n\n"
     /// between paragraphs.
-    static func claudeSourcesFootnoteParts(calibrationInterval: TimeInterval) -> (summary: String, detail: String) {
-        let full = tr(.keyClaudeQuotaSourcesFootnote, arguments: [String(Int(calibrationInterval / 60))])
+    static func claudeSourcesFootnoteParts(
+        calibrationInterval: TimeInterval, language: AppLanguage = .selected
+    ) -> (summary: String, detail: String) {
+        let full = tr(.keyClaudeQuotaSourcesFootnote, arguments: [String(Int(calibrationInterval / 60))], language: language)
         var paragraphs = full.components(separatedBy: "\n\n")
         let summary = paragraphs.removeFirst()
         return (summary, paragraphs.joined(separator: "\n"))
@@ -998,7 +1024,6 @@ final class DashboardGeneralPage {
     private func toggleClaudeSourcesFootnote() {
         guard let section = claudeSourcesSection else { return }
         section.setFootnoteDetailExpanded(!section.isFootnoteDetailExpanded, animated: true)
-        refreshClaudeSourcesFootnote(calibrationInterval: claudeSourcesFootnoteInterval)
         onSearchableCopyChanged?()
     }
 

@@ -422,12 +422,14 @@ final class DashboardMenuBarPreviewSection {
         self.runtimeOnlyWarningSettingsButton = runtimeOnlyWarningSettingsButton
         self.runtimeOnlyWarningRow = runtimeOnlyWarningRow
         let iconDisplayModeRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageIconDisplayMode,
             title: tr(.keyDashboardMenuBarPageIconDisplayMode),
             detail: tr(.keyDashboardMenuBarPageIconDisplayModeDescription),
             accessoryView: iconDisplayModeControl
         )
         self.iconDisplayModeRow = iconDisplayModeRow
         let iconDisplayDelayRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageIconDisplayDelay,
             title: tr(.keyDashboardMenuBarPageIconDisplayDelay),
             detail: tr(.keyDashboardMenuBarPageIconDisplayDelayDescription),
             accessoryView: iconDisplayDelayControl
@@ -436,6 +438,7 @@ final class DashboardMenuBarPreviewSection {
         self.iconDisplayDelayRow = iconDisplayDelayRow
         let previewAccessory = MenuBarPreviewAccessoryHost(preview: preview)
         let previewSettingsRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageCurrentLayout,
             title: tr(.keyDashboardMenuBarPageCurrentLayout),
             detail: tr(.keyDashboardMenuBarPageTheMenuBarUpdatesWithProviderDataInRealTime),
             accessoryView: previewAccessory,
@@ -443,6 +446,7 @@ final class DashboardMenuBarPreviewSection {
             verticalPadding: DashboardMenuBarPage.previewRowVerticalPadding
         )
         let previewSection = SettingsSectionView(
+            searchID: .keyDashboardMenuBarPagePreview,
             title: tr(.keyDashboardMenuBarPagePreview),
             contentViews: [
                 previewSettingsRow,

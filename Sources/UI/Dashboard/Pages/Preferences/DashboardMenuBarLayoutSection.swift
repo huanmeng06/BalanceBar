@@ -183,15 +183,18 @@ final class DashboardMenuBarLayoutSection {
             preferences: input.preferences
         )
         let layout = SettingsSectionView(
+            searchID: .keyDashboardMenuBarPageLayout,
             title: tr(.keyDashboardMenuBarPageLayout),
             contentViews: [
                 SettingsRowView(
+                    searchID: .keyDashboardMenuBarPageMenuBarFontSize,
                     title: tr(.keyDashboardMenuBarPageMenuBarFontSize),
                     detail: tr(.keyDashboardMenuBarPageAdjustsTheMenuBarFontSize),
                     accessoryView: fontSizeControls.view,
                     minimumHeight: 66
                 ),
                 SettingsRowView(
+                    searchID: .keyDashboardMenuBarPageMenuBarIconSize,
                     title: tr(.keyDashboardMenuBarPageMenuBarIconSize),
                     detail: tr(.keyDashboardMenuBarPageAdjustsTheMenuBarIconSize),
                     accessoryView: iconSizeControls.view,
@@ -203,26 +206,31 @@ final class DashboardMenuBarLayoutSection {
             title: tr(.keyCommonRestoreDefaults), target: input.relay,
             action: #selector(DashboardPreferencePageRelay.resetOffset(_:))
         )
+        reset.searchable(as: .keyCommonRestoreDefaults)
         reset.bezelStyle = .rounded
         reset.controlSize = .regular
         reset.identifier = NSUserInterfaceItemIdentifier(DashboardMenuBarPage.positionResetIdentifier)
         resetPositionButton = reset
         let position = SettingsSectionView(
+            searchID: .keyDashboardMenuBarPositionAdjustments,
             title: tr(.keyDashboardMenuBarPositionAdjustments),
             contentViews: [
                 SettingsRowView(
+                    searchID: .keyDashboardMenuBarPageIconOffset,
                     title: tr(.keyDashboardMenuBarPageIconOffset),
                     detail: tr(.keyDashboardMenuBarIconVerticalPositionDetail),
                     accessoryView: iconOffsetControls.view,
                     minimumHeight: 66
                 ),
                 SettingsRowView(
+                    searchID: .keyDashboardMenuBarPageAmountOffset,
                     title: tr(.keyDashboardMenuBarPageAmountOffset),
                     detail: tr(.keyDashboardMenuBarAmountVerticalPositionDetail),
                     accessoryView: amountOffsetControls.view,
                     minimumHeight: 66
                 ),
                 SettingsRowView(
+                    searchID: .keyDashboardMenuBarPageMenuBarWidth,
                     title: tr(.keyDashboardMenuBarPageMenuBarWidth),
                     detail: tr(.keyDashboardMenuBarItemSpacingDetail),
                     accessoryView: widthAdjustmentControls.view,

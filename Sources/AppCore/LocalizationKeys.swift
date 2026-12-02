@@ -175,6 +175,26 @@
     case keyDashboardComponentsAbout = "dashboard.components.about"
     case keyDashboardSearchPlaceholder = "dashboard.search.placeholder"
     case keyDashboardSearchNoResults = "dashboard.search.no_results"
+    case keyDashboardSearchResultCount = "dashboard.search.result_count"
+    case notificationPageTitle = "notifications.page.title"
+    case notificationQuotaReminders = "notifications.quota_reminders"
+    case notificationPause = "notifications.pause_notifications"
+    case notificationPermission = "notifications.permission_state"
+    case notificationReminderRules = "notifications.reminder_rules"
+    case notificationFiveHour = "notifications.five_hour_reminder"
+    case notificationSevenDay = "notifications.seven_day_reminder"
+    case notificationBalance = "notifications.balance_reminder"
+    case notificationAgentSettings = "notifications.agent_settings"
+    case notificationGlobalDescription = "notifications.global_description"
+    case notificationPauseDuration = "notifications.pause_duration"
+    case notificationPauseNone = "notifications.pause_none"
+    case notificationPauseOneHour = "notifications.pause_one_hour"
+    case notificationPauseToday = "notifications.pause_today"
+    case notificationPermissionDisabled = "notifications.permission_disabled"
+    case notificationOpenSystemSettings = "notifications.open_system_settings"
+    case notificationGlobalRulesHint = "notifications.global_rules_hint"
+    case notificationDetails = "notifications.details"
+    case notificationSidebarTitle = "dashboard.components.notifications"
     case keyDashboardSearchNoResultsDetail = "dashboard.search.no_results_detail"
     case keyDashboardNavigationBack = "dashboard.navigation.back"
     case keyDashboardNavigationForward = "dashboard.navigation.forward"
@@ -994,4 +1014,17 @@
     case keyDashboardAdvancedPageEgressGuardAvailableNo = "dashboard.advanced.page.egress_guard_available_no"
 
     var rawKey: String { rawValue }
+    var stringsTable: String {
+        switch self {
+        case .notificationSidebarTitle, .notificationPageTitle, .notificationQuotaReminders, .notificationPause,
+             .notificationPermission, .notificationReminderRules, .notificationFiveHour, .notificationSevenDay,
+             .notificationBalance, .notificationAgentSettings, .notificationGlobalDescription,
+             .notificationPauseDuration, .notificationPauseNone, .notificationPauseOneHour,
+             .notificationPauseToday, .notificationPermissionDisabled, .notificationOpenSystemSettings,
+             .notificationGlobalRulesHint, .notificationDetails:
+            return "Notifications"
+        default:
+            return "Localizable"
+        }
+    }
 }

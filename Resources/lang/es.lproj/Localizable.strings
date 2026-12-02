@@ -137,6 +137,7 @@
 "dashboard.search.placeholder" = "Buscar";
 "dashboard.search.no_results" = "Sin resultados";
 "dashboard.search.no_results_detail" = "Ningún ajuste coincide con esta búsqueda.";
+"dashboard.search.result_count" = "Resultados de búsqueda: %1$@";
 "dashboard.navigation.back" = "Atrás";
 "dashboard.navigation.forward" = "Adelante";
 "dashboard.about.page.github_repository" = "Repositorio de GitHub";
