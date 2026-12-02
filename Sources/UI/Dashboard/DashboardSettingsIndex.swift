@@ -305,23 +305,23 @@ struct DashboardSettingsIndex {
         func contains(_ texts: [String], _ word: String) -> Bool {
             texts.contains { Self.matchRange(in: $0, for: word) != nil }
         }
-        return entries.enumerated().compactMap { order, entry -> (Entry, Int, Int)? in
+        return entries.enumerated().compactMap { order, entry -> (entry: Entry, rank: (match: Int, kind: Int, order: Int))? in
             guard entry.isAvailable else { return nil }
             let titles = [entry.title]
             let context = [entry.pageTitle] + [entry.group].compactMap { $0 }
             let direct = titles + entry.keywords + entry.descriptions
             let expanded: [String]
             if case .card(let details) = entry.kind { expanded = details } else { expanded = [] }
-            let score: Int
+            let kindRank: Int
             switch entry.kind {
             case .page:
                 guard words.allSatisfy({ contains(titles, $0) }) else { return nil }
-                score = 3
+                kindRank = 0
             case .group:
                 guard words.allSatisfy({ contains(context, $0) }),
                       words.contains(where: { !contains([entry.pageTitle], $0) }),
                       words.contains(where: { contains(titles, $0) }) else { return nil }
-                score = 3
+                kindRank = 1
             case .setting, .card:
                 let corpus = direct + context + expanded
                 guard words.allSatisfy({ contains(corpus, $0) }) else { return nil }
@@ -333,21 +333,26 @@ struct DashboardSettingsIndex {
                           !context.contains(entry.title),
                           words.contains(where: { contains(titles, $0) }) else { return nil }
                 }
-                let title = DashboardPageSearch.semanticSearchText(entry.title)
-                if title.compare(fullQuery, options: Self.matchOptions, locale: .current) == .orderedSame {
-                    score = 0
-                } else if title.range(of: fullQuery, options: Self.matchOptions.union(.anchored), locale: .current) != nil {
-                    score = 1
-                } else if words.contains(where: { contains(titles, $0) }) {
-                    score = 2
-                } else if words.contains(where: { contains(entry.keywords, $0) && !contains(context, $0) }) {
-                    score = 4
-                } else {
-                    score = 5
-                }
+                kindRank = entry.kind == .setting ? 2 : 3
             }
-            return (entry, score, order)
-        }.sorted { ($0.1, $0.2) < ($1.1, $1.2) }.map(\.0)
+
+            let title = DashboardPageSearch.semanticSearchText(entry.title)
+            let score: Int
+            if title.compare(fullQuery, options: Self.matchOptions, locale: .current) == .orderedSame {
+                score = 0
+            } else if title.range(of: fullQuery, options: Self.matchOptions.union(.anchored), locale: .current) != nil {
+                score = 1
+            } else if words.allSatisfy({ contains([title], $0) }) {
+                score = 2
+            } else if words.contains(where: { contains([title], $0) }) {
+                score = 3
+            } else if words.contains(where: { contains(entry.keywords, $0) && !contains(context, $0) }) {
+                score = 4
+            } else {
+                score = 5
+            }
+            return (entry, (score, kindRank, order))
+        }.sorted { $0.rank < $1.rank }.map(\.entry)
     }
 }
 

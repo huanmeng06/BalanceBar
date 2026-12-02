@@ -1134,6 +1134,55 @@ extension DashboardPageSearchTests {
         XCTAssertTrue(composition.settingsSearchResultsForTesting.contains { $0.id == resetMode.rawValue })
     }
 
+    func testChineseRefreshGroupAndPageNameRankFirst() throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+
+        composition.applySearchQueryForTesting("刷新")
+        let refreshResults = composition.settingsSearchResultsForTesting
+        XCTAssertEqual(refreshResults.first?.id, LocalizationKey.keyDashboardGeneralAndRefreshPagesRefresh.rawValue)
+        XCTAssertTrue(refreshResults.dropFirst().contains {
+            $0.id == LocalizationKey.keyDashboardMenuPageKeepOpenAfterRefresh.rawValue
+        })
+
+        composition.applySearchQueryForTesting("菜单")
+        XCTAssertEqual(composition.settingsSearchResultsForTesting.first?.kind, .page)
+        XCTAssertEqual(composition.settingsSearchResultsForTesting.first?.page, .menu)
+    }
+
+    func testSearchRanksMatchStrengthBeforeResultTypeAndIndexOrder() {
+        let query = "quota reset"
+        func entry(
+            _ id: String, _ title: String, kind: DashboardSettingsIndex.Entry.Kind = .setting,
+            keywords: [String] = [], descriptions: [String] = []
+        ) -> DashboardSettingsIndex.Entry {
+            .init(id: id, page: .general, pageTitle: kind == .page ? title : "General",
+                  group: kind == .group ? title : nil, groupID: nil, title: title,
+                  keywords: keywords, descriptions: descriptions, kind: kind, isAvailable: true)
+        }
+        let index = DashboardSettingsIndex(entries: [
+            entry("description", "Options", descriptions: [query]),
+            entry("expanded", "Details", kind: .card(expandFor: [query])),
+            entry("keywords", "Display", keywords: [query]),
+            entry("partial", "Quota", descriptions: ["Reset"]),
+            entry("contains", "When to reset quota"),
+            entry("prefix", "Quota reset options", kind: .group),
+            entry("exactSecondSetting", "Quota Reset"),
+            entry("exactCard", "Quota Reset", kind: .card(expandFor: [])),
+            entry("exactGroup", "Quota Reset", kind: .group),
+            entry("exactFirstSetting", "Quota Reset"),
+            entry("exactPage", "Quota Reset", kind: .page)
+        ])
+        XCTAssertEqual(index.results(for: query).map(\.id), [
+            "exactPage", "exactGroup", "exactSecondSetting", "exactFirstSetting", "exactCard",
+            "prefix", "contains", "partial", "keywords", "description", "expanded"
+        ])
+    }
+
     @MainActor
     func testSidebarSearchSupportsKeyboardSelectionAndEscape() async throws {
         let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
