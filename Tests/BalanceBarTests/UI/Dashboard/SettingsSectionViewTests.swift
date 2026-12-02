@@ -63,7 +63,9 @@ final class SettingsSectionViewTests: XCTestCase {
 
         func check(_ row: SettingsRowView, top: Bool, bottom: Bool) throws -> CALayer {
             let background = row.layer?.backgroundColor
+            let before = CACurrentMediaTime()
             DashboardSettingsComponents.flashRevealHighlight(on: row)
+            let after = CACurrentMediaTime()
             let parent = try XCTUnwrap(row.layer)
             let highlight = try XCTUnwrap(parent.sublayers?.first)
             XCTAssertEqual(highlight.name, key)
@@ -81,8 +83,15 @@ final class SettingsSectionViewTests: XCTestCase {
             if maxYInset > 0 { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
             XCTAssertEqual(highlight.maskedCorners, corners)
             let animation = try XCTUnwrap(highlight.animation(forKey: key) as? CAKeyframeAnimation)
-            XCTAssertEqual(animation.duration, 1.8, accuracy: 0.001)
-            XCTAssertEqual(animation.keyTimes, [0, 0.12, 0.65, 1])
+            let delay = DashboardSettingsComponents.revealHighlightDelay
+            XCTAssertEqual(delay, 0.35, accuracy: 0.001)
+            XCTAssertGreaterThanOrEqual(animation.beginTime, highlight.convertTime(before + delay, from: nil))
+            XCTAssertLessThanOrEqual(animation.beginTime, highlight.convertTime(after + delay, from: nil))
+            XCTAssertEqual(animation.fillMode, .backwards)
+            XCTAssertEqual(animation.duration, 2.3, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(animation.keyTimes?[1]).doubleValue * animation.duration, 0.5, accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(animation.keyTimes?[2]).doubleValue * animation.duration, 1.7, accuracy: 0.001)
+            XCTAssertEqual(animation.duration + delay, DashboardSettingsComponents.revealHighlightDuration, accuracy: 0.001)
             XCTAssertEqual(animation.timingFunctions?.count, 3)
             return highlight
         }

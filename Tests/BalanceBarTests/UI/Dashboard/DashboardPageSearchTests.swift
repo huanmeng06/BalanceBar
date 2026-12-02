@@ -1264,6 +1264,17 @@ extension DashboardPageSearchTests {
         defer { window.orderOut(nil) }
         let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(row, matching: "refresh"))
         let marker = try XCTUnwrap(revealMarkers(at: row.titleLabel).first)
+        let background = try XCTUnwrap(revealHighlight(on: row))
+        let backgroundAnimation = try XCTUnwrap(background.animation(forKey: DashboardSettingsComponents.revealHighlightAnimationKey))
+        let stroke = try XCTUnwrap(marker.animation(forKey: "strokeEnd") as? CABasicAnimation)
+        let fade = try XCTUnwrap(marker.animation(forKey: "opacity") as? CAKeyframeAnimation)
+        XCTAssertEqual(stroke.fromValue as? Int, 0)
+        XCTAssertEqual(stroke.toValue as? Int, 1)
+        XCTAssertEqual(stroke.duration, 0.5, accuracy: 0.001)
+        XCTAssertEqual(stroke.fillMode, .backwards)
+        XCTAssertEqual(marker.convertTime(stroke.beginTime, to: nil),
+                       background.convertTime(backgroundAnimation.beginTime, to: nil), accuracy: 0.001)
+        XCTAssertEqual(fade.beginTime, stroke.beginTime, accuracy: 0.001)
         XCTAssertEqual(revealMarkers(at: row.titleLabel).count, 1)
         let titleWidth = row.titleLabel.attributedStringValue.size().width
         XCTAssertLessThan(marker.frame.width, titleWidth * 0.6)
@@ -1277,6 +1288,8 @@ extension DashboardPageSearchTests {
         XCTAssertLessThan(try XCTUnwrap(layers.firstIndex(of: marker)), try XCTUnwrap(layers.firstIndex(of: textLayer)))
 
         DashboardSettingsComponents.reveal(row, matching: "six minutes")
+        XCTAssertNil(marker.superlayer)
+        XCTAssertNil(marker.animation(forKey: "strokeEnd"))
         let detailMarkers = revealMarkers(at: row.detailLabel)
         XCTAssertEqual(Set(detailMarkers).count, 2)
         XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
@@ -1327,6 +1340,85 @@ extension DashboardPageSearchTests {
         XCTAssertGreaterThan(markers.count, 1, "Footnote bounds \(note.bounds), markers \(markers.map(\.frame))")
         XCTAssertEqual(Set(markers.map { $0.frame.midY }).count, markers.count)
         XCTAssertNil(revealHighlight(on: card.cardView))
+    }
+
+    @MainActor
+    func testRevealMarkersAlignWithAppKitTextPixels() throws {
+        let chineseDetail = InlineRangeLinkTextField()
+        let chinese = SettingsRowView(
+            title: "自动刷新令牌",
+            detailLabel: chineseDetail
+        )
+        let tokenDescription = tr(.keyClaudeTokenRefreshDetail, language: .simplifiedChinese)
+        chinese.updateDetail(tokenDescription)
+        chineseDetail.setContent(tokenDescription, linkPhrase: nil, onActivate: nil)
+        let english = SettingsRowView(title: "Quota Refresh Frequency", detail: "Update every six minutes")
+        let wrappedMatch = "官方校准更新额度需要等待网络恢复手机客户端也可以使用使用桌面客户端发送消息之后可以立即看到最新额度"
+        let card = SettingsSectionView(title: "Settings", contentViews: [chinese, english], footnote: wrappedMatch)
+        let (_, window) = mountRevealCard(card, width: 370)
+        defer { window.orderOut(nil) }
+
+        for (target, label, query) in [
+            (chinese as NSView, chinese.detailLabel, "登录过期"),
+            (english, english.titleLabel, "Refresh"),
+            (english, english.detailLabel, "minutes"),
+            (card, try XCTUnwrap(card.footnoteLabel), wrappedMatch),
+        ] {
+            let ink = try bitmapInk(in: label, matching: query)
+            let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(target, matching: query))
+            let labelFrame = revealLabelFrame(label)
+            let markers = revealMarkers(at: label)
+            if target === card { XCTAssertGreaterThan(markers.count, 1) }
+            else { XCTAssertEqual(markers.count, 1) }
+            var coveredPixels = 0
+            for marker in markers {
+                let frame = marker.frame.offsetBy(dx: -labelFrame.minX, dy: -labelFrame.minY)
+                let parentFlipped = label.superview?.layer?.isGeometryFlipped == true
+                let top = parentFlipped ? frame.minY : label.bounds.height - frame.maxY
+                let bottom = top + frame.height
+                let pixelsOnLine = ink.filter { $0.y >= top && $0.y < bottom }
+                coveredPixels += pixelsOnLine.count
+                let left = try XCTUnwrap(pixelsOnLine.map(\.x).min(), query)
+                let right = try XCTUnwrap(pixelsOnLine.map(\.x).max(), query) + 0.5
+                XCTAssertEqual(frame.minX + 2, left, accuracy: 1, query)
+                XCTAssertEqual(frame.maxX - 2, right, accuracy: 1, query)
+                XCTAssertEqual(marker.lineCap, .butt)
+            }
+            XCTAssertEqual(coveredPixels, ink.count, query)
+            DashboardSettingsComponents.removeRevealHighlight(from: owner)
+        }
+    }
+
+    private func bitmapInk(in label: NSTextField, matching query: String) throws -> [NSPoint] {
+        func render() throws -> NSBitmapImageRep {
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(ceil(label.bounds.width * 2)),
+                pixelsHigh: Int(ceil(label.bounds.height * 2)), bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            bitmap.size = NSSize(width: CGFloat(bitmap.pixelsWide) / 2, height: CGFloat(bitmap.pixelsHigh) / 2)
+            label.cacheDisplay(in: label.bounds, to: bitmap)
+            return bitmap
+        }
+        let full = try render()
+        let originalCell = try XCTUnwrap(label.cell)
+        let maskedCell = try XCTUnwrap(originalCell.copy() as? NSCell)
+        let text = NSMutableAttributedString(attributedString: originalCell.attributedStringValue)
+        let match = try XCTUnwrap(text.string.range(of: query), "Missing \(query) in \(text.string)")
+        let range = NSRange(match, in: text.string)
+        text.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+        maskedCell.attributedStringValue = text
+        label.cell = maskedCell
+        defer { label.cell = originalCell }
+        let masked = try render()
+        var pixels: [NSPoint] = []
+        for y in 0..<full.pixelsHigh {
+            for x in 0..<full.pixelsWide where full.colorAt(x: x, y: y) != masked.colorAt(x: x, y: y) {
+                pixels.append(NSPoint(x: CGFloat(x) / 2, y: CGFloat(y) / 2))
+            }
+        }
+        XCTAssertFalse(pixels.isEmpty, query)
+        return pixels
     }
 
     private func mountRevealCard(_ card: SettingsSectionView, width: CGFloat) -> (DashboardScrollablePageViewController, NSWindow) {

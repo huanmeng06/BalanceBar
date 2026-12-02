@@ -6276,7 +6276,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         )
         XCTAssertEqual(highlightAnimation.values?.count, 4)
         XCTAssertEqual(
-            highlightAnimation.duration,
+            highlightAnimation.duration + DashboardSettingsComponents.revealHighlightDelay,
             DashboardMenuBarPage.iconDisplayModeRevealHighlightDuration,
             accuracy: 0.001
         )

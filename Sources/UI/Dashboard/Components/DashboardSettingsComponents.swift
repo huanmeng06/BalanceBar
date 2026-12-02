@@ -383,16 +383,17 @@ enum DashboardSettingsComponents {
         } else {
             document.scrollToVisible(viewportRect)
         }
+        let animationStart = CACurrentMediaTime() + revealHighlightDelay
         if onlyFootnotes {
             removeRevealHighlight(from: highlight)
         } else {
-            flashRevealHighlight(on: highlight)
+            flashRevealHighlight(on: highlight, startingAt: animationStart)
         }
-        flashRevealMarkers(matches, ownedBy: highlight)
+        flashRevealMarkers(matches, ownedBy: highlight, startingAt: animationStart)
         return highlight
     }
 
-    static func flashRevealHighlight(on row: NSView) {
+    static func flashRevealHighlight(on row: NSView, startingAt start: CFTimeInterval? = nil) {
         let card = row as? SettingsSectionCardView ?? row.superview as? SettingsSectionCardView
         let visibleRows = card?.arrangedSubviews.filter {
             !$0.isHidden && ($0 as? NSBox)?.boxType != .separator
@@ -436,7 +437,11 @@ enum DashboardSettingsComponents {
         CATransaction.setDisableActions(true)
         layer.insertSublayer(highlight, at: 0)
         if !reduceMotion {
-            let animation = revealAnimation(keyPath: "backgroundColor", values: [base, accent, accent, base])
+            let animationStart = start ?? CACurrentMediaTime() + revealHighlightDelay
+            let animation = revealAnimation(
+                keyPath: "backgroundColor", values: [base, accent, accent, base],
+                on: highlight, startingAt: animationStart
+            )
             highlight.add(animation, forKey: revealHighlightAnimationKey)
         }
         CATransaction.commit()
@@ -447,22 +452,37 @@ enum DashboardSettingsComponents {
 
     static func removeRevealHighlight(from row: NSView?) {
         guard let row else { return }
-        row.layer?.sublayers?.first { $0.name == revealHighlightAnimationKey }?.removeFromSuperlayer()
-        revealMarkers(on: row).forEach { $0.removeFromSuperlayer() }
+        let backgrounds = row.layer?.sublayers?.filter { $0.name == revealHighlightAnimationKey } ?? []
+        for layer in backgrounds + revealMarkers(on: row) {
+            layer.removeAllAnimations()
+            layer.removeFromSuperlayer()
+        }
         objc_setAssociatedObject(row, &revealMarkersKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
     static let revealHighlightAnimationKey = "settingsRowRevealHighlight"
     static let revealMarkerLayerName = "settingsRevealTextMarker"
-    static let revealHighlightDuration: TimeInterval = 1.8
+    static let revealHighlightDelay: TimeInterval = 0.35
+    private static let revealStrokeDuration: TimeInterval = 0.5
+    private static let revealHoldDuration: TimeInterval = 1.2
+    private static let revealFadeDuration: TimeInterval = 0.6
+    private static let revealAnimationDuration = revealStrokeDuration + revealHoldDuration + revealFadeDuration
+    static let revealHighlightDuration = revealHighlightDelay + revealAnimationDuration
     private static var revealMarkersKey: UInt8 = 0
 
-    private static func revealAnimation(keyPath: String, values: [Any]) -> CAKeyframeAnimation {
+    private static func revealAnimation(
+        keyPath: String, values: [Any], on layer: CALayer, startingAt start: CFTimeInterval
+    ) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: keyPath)
         animation.values = values
-        animation.keyTimes = [0, 0.12, 0.65, 1]
+        animation.keyTimes = [
+            0, NSNumber(value: revealStrokeDuration / revealAnimationDuration),
+            NSNumber(value: (revealStrokeDuration + revealHoldDuration) / revealAnimationDuration), 1
+        ]
         animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
-        animation.duration = revealHighlightDuration
+        animation.beginTime = layer.convertTime(start, from: nil)
+        animation.fillMode = .backwards
+        animation.duration = revealAnimationDuration
         return animation
     }
 
@@ -549,29 +569,89 @@ enum DashboardSettingsComponents {
         layout.addTextContainer(container)
         text.addLayoutManager(layout)
         layout.ensureLayout(for: container)
-        let visibleGlyphs = layout.glyphRange(for: container)
+        let glyphs = layout.glyphRange(for: container)
+        var lineBands: [NSRect] = []
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, _, _ in
+            lineBands.append(line.offsetBy(dx: 0, dy: label.isFlipped
+                ? drawingRect.minY : label.bounds.maxY - drawingRect.maxY))
+        }
+        guard let full = renderRevealText(cell, in: label) else { return [] }
         var rects: [NSRect] = []
         for range in ranges {
-            let glyphs = NSIntersectionRange(layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), visibleGlyphs)
-            guard glyphs.length > 0 else { continue }
-            layout.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, lineGlyphs, _ in
-                let segment = NSIntersectionRange(glyphs, lineGlyphs)
-                layout.enumerateEnclosingRects(
-                    forGlyphRange: segment, withinSelectedGlyphRange: segment, in: container
-                ) { rect, _ in
-                    let positioned = NSRect(
-                        x: drawingRect.minX + rect.minX,
-                        y: label.isFlipped ? drawingRect.minY + rect.minY : drawingRect.maxY - rect.maxY,
-                        width: rect.width, height: rect.height
-                    ).intersection(label.bounds)
-                    if !positioned.isEmpty { rects.append(positioned) }
-                }
-            }
+            guard let maskedCell = cell.copy() as? NSCell else { continue }
+            let maskedText = NSMutableAttributedString(attributedString: label.attributedStringValue)
+            maskedText.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+            maskedCell.attributedStringValue = maskedText
+            guard let masked = renderRevealText(maskedCell, in: label) else { continue }
+            rects += revealInkRects(full: full, masked: masked, lineBands: lineBands, in: label)
         }
         return rects
     }
 
-    private static func flashRevealMarkers(_ matches: [RevealTextMatch], ownedBy owner: NSView) {
+    // The native cell measures and paints with its own insets, fallback fonts,
+    // and glyph bearings. TextKit supplies line bands, while the difference
+    // between two native draws supplies the horizontal edges on each line.
+    private static let revealRasterScale: CGFloat = 2
+
+    private static func renderRevealText(_ cell: NSCell, in label: NSTextField) -> NSBitmapImageRep? {
+        let width = Int(ceil(label.bounds.width * revealRasterScale))
+        let height = Int(ceil(label.bounds.height * revealRasterScale))
+        guard width > 0, height > 0,
+              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                  bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                  colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        let context = graphics.cgContext
+        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: revealRasterScale, y: revealRasterScale)
+        if label.isFlipped {
+            context.translateBy(x: 0, y: CGFloat(height) / revealRasterScale)
+            context.scaleBy(x: 1, y: -1)
+        }
+        context.translateBy(x: -label.bounds.minX, y: -label.bounds.minY)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: label.isFlipped)
+        label.effectiveAppearance.performAsCurrentDrawingAppearance {
+            cell.drawInterior(withFrame: label.bounds, in: label)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return bitmap
+    }
+
+    private static func revealInkRects(
+        full: NSBitmapImageRep, masked: NSBitmapImageRep, lineBands: [NSRect], in label: NSTextField
+    ) -> [NSRect] {
+        guard let fullBytes = full.bitmapData, let maskedBytes = masked.bitmapData else { return [] }
+        let height = CGFloat(full.pixelsHigh) / revealRasterScale
+        return lineBands.compactMap { line in
+            let firstRow = max(0, Int(ceil(line.minY * revealRasterScale - 0.5)))
+            let lastRow = min(full.pixelsHigh, Int(ceil(line.maxY * revealRasterScale - 0.5)))
+            guard firstRow < lastRow else { return nil }
+            var left = full.pixelsWide
+            var right = 0
+            for y in firstRow..<lastRow {
+                for x in 0..<full.pixelsWide {
+                    let pixel = x * 4
+                    if (0..<4).contains(where: {
+                        fullBytes[y * full.bytesPerRow + pixel + $0] != maskedBytes[y * masked.bytesPerRow + pixel + $0]
+                    }) {
+                        left = min(left, x)
+                        right = max(right, x + 1)
+                    }
+                }
+            }
+            guard right > left else { return nil }
+            return NSRect(
+                x: label.bounds.minX + CGFloat(left) / revealRasterScale,
+                y: label.bounds.minY + (label.isFlipped ? line.minY : height - line.maxY),
+                width: CGFloat(right - left) / revealRasterScale, height: line.height
+            ).intersection(label.bounds)
+        }.filter { !$0.isEmpty }
+    }
+
+    private static func flashRevealMarkers(
+        _ matches: [RevealTextMatch], ownedBy owner: NSView, startingAt start: CFTimeInterval
+    ) {
         guard !matches.isEmpty else { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         CATransaction.begin()
@@ -590,16 +670,15 @@ enum DashboardSettingsComponents {
             let marker = CAShapeLayer()
             marker.name = revealMarkerLayerName
             marker.frame = rect
-            marker.lineWidth = min(rect.height, rect.width - 1)
-            marker.lineCap = .round
+            marker.lineWidth = rect.height
+            marker.lineCap = .butt
             label.effectiveAppearance.performAsCurrentDrawingAppearance {
                 let dark = label.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 marker.strokeColor = NSColor.controlAccentColor.withAlphaComponent(dark ? 0.45 : 0.35).cgColor
             }
-            let radius = marker.lineWidth / 2
             let path = CGMutablePath()
-            path.move(to: CGPoint(x: radius, y: rect.height / 2))
-            path.addLine(to: CGPoint(x: rect.width - radius, y: rect.height / 2))
+            path.move(to: CGPoint(x: 0, y: rect.height / 2))
+            path.addLine(to: CGPoint(x: rect.width, y: rect.height / 2))
             marker.path = path
             if let textLayer = label.layer, textLayer.superlayer === parentLayer {
                 parentLayer.insertSublayer(marker, below: textLayer)
@@ -610,11 +689,15 @@ enum DashboardSettingsComponents {
                 let stroke = CABasicAnimation(keyPath: "strokeEnd")
                 stroke.fromValue = 0
                 stroke.toValue = 1
-                stroke.duration = 0.25
+                stroke.duration = revealStrokeDuration
+                stroke.beginTime = marker.convertTime(start, from: nil)
+                stroke.fillMode = .backwards
                 stroke.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                 marker.add(stroke, forKey: "strokeEnd")
                 marker.opacity = 0
-                marker.add(revealAnimation(keyPath: "opacity", values: [1, 1, 1, 0]), forKey: "opacity")
+                marker.add(revealAnimation(
+                    keyPath: "opacity", values: [1, 1, 1, 0], on: marker, startingAt: start
+                ), forKey: "opacity")
             }
             return marker
         }
