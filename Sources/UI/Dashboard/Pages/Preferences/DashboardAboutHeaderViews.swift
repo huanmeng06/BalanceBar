@@ -43,7 +43,7 @@ final class DashboardAboutDescription: NSTextField {
     }
 }
 
-final class DashboardAboutCapsule: NSView {
+final class DashboardAboutCapsule: NSView, DashboardRevealBackgroundTarget {
     let button: DashboardAboutActionButton
     private let tint: NSColor?
     private var optionsObserver: NSObjectProtocol?

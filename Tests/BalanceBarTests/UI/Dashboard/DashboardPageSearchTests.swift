@@ -1595,6 +1595,19 @@ extension DashboardPageSearchTests {
         XCTAssertGreaterThan(narrowSnippet.attributedStringValue.size().width, narrowSnippet.bounds.width)
         XCTAssertTrue(narrowSnippet.stringValue.hasPrefix("…"))
         XCTAssertTrue(narrowSnippet.stringValue.contains("查询"))
+        func assertTailTruncation(_ label: NSTextField) {
+            let text = label.attributedStringValue
+            text.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+                XCTAssertEqual((value as? NSParagraphStyle)?.lineBreakMode, .byTruncatingTail)
+            }
+        }
+        let row = try XCTUnwrap(controller.results.firstIndex { $0.id == LocalizationKey.keyClaudeQuotaCalibration.rawValue })
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSTableCellView)
+        for style in [NSView.BackgroundStyle.normal, .emphasized, .normal] {
+            cell.backgroundStyle = style
+            assertTailTruncation(narrowTitle)
+            assertTailTruncation(narrowSnippet)
+        }
 
         window.setContentSize(NSSize(width: 360, height: 380))
         let expanded = try labels(for: .keyClaudeQuotaCalibration)
@@ -1604,6 +1617,66 @@ extension DashboardPageSearchTests {
         XCTAssertLessThan(expandedTitle.attributedStringValue.size().width, expandedTitle.bounds.width)
         XCTAssertLessThan(expandedSnippet.attributedStringValue.size().width, expandedSnippet.bounds.width)
         XCTAssertEqual(expandedSnippet.stringValue, tr(.keyClaudeQuotaCalibrationDetail))
+    }
+
+    @MainActor
+    func testVersionResultPulsesTheCapsuleBackgroundAndRestoresItInBothAppearances() async throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        composition.applySearchQueryForTesting("版本")
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyDashboardAboutPageVersionValue.rawValue
+        })
+        composition.showSection(.about)
+        let target = try XCTUnwrap(composition.currentHostedPageContentForTesting()
+            .settingsSearchTarget(result.id) as? DashboardAboutCapsule)
+        let label = try XCTUnwrap(target.subviews.compactMap { $0 as? NSTextField }.first)
+        let layer = try XCTUnwrap(target.layer)
+        let key = DashboardSettingsComponents.revealHighlightAnimationKey
+        let normalRadius = layer.cornerRadius
+
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            target.appearance = NSAppearance(named: appearance)
+            window.layoutIfNeeded()
+            let background = try XCTUnwrap(layer.backgroundColor)
+            composition.openSettingsSearchResultForTesting(result)
+            await drainMainQueue()
+            XCTAssertEqual(composition.section, .about)
+            XCTAssertEqual(composition.pageScrollOffsetY(), 0, accuracy: 1)
+            XCTAssertNil(revealHighlight(on: target))
+            XCTAssertTrue(revealMarkers(at: label).isEmpty)
+            XCTAssertEqual(layer.cornerRadius, normalRadius)
+            XCTAssertGreaterThan(layer.cornerRadius, 0)
+            XCTAssertEqual(layer.backgroundColor, background)
+            let animation = try XCTUnwrap(layer.animation(forKey: key) as? CAPropertyAnimation)
+            XCTAssertEqual(animation.keyPath, "backgroundColor")
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let values = try XCTUnwrap((animation as? CAKeyframeAnimation)?.values as? [CGColor])
+                XCTAssertEqual(values.first, background)
+                XCTAssertNotEqual(values[1], background)
+                XCTAssertEqual(values.last, background)
+            }
+            try await Task.sleep(for: .seconds(DashboardSettingsComponents.revealHighlightDuration + 0.2))
+            XCTAssertEqual(layer.backgroundColor, background)
+            XCTAssertNil(layer.animation(forKey: key))
+        }
+
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+        XCTAssertNotNil(layer.animation(forKey: key))
+        composition.applySearchQueryForTesting("软件更新")
+        let update = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyDashboardAboutPageSoftwareUpdate.rawValue
+        })
+        composition.openSettingsSearchResultForTesting(update)
+        await drainMainQueue()
+        XCTAssertNil(layer.animation(forKey: key))
+        let updateRow = try XCTUnwrap(composition.currentHostedPageContentForTesting().settingsSearchTarget(update.id))
+        XCTAssertNotNil(revealHighlight(on: updateRow))
     }
 
     func testEnglishTitleKeywordsRankAfterLocalizedTitleMatches() throws {

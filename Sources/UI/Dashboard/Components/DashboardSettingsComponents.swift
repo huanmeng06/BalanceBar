@@ -1,6 +1,9 @@
 import AppKit
 import QuartzCore
 
+/// Small rounded controls can reveal themselves using their own background.
+protocol DashboardRevealBackgroundTarget: AnyObject {}
+
 protocol SettingsRowAccessoryLayout: AnyObject {
     func updateAvailableRowWidth(_ width: CGFloat)
     var allowsTextDrivenDedicatedRow: Bool { get }
@@ -346,9 +349,11 @@ enum DashboardSettingsComponents {
     ) -> NSView? {
         guard kind != .page else { return nil }
         target.window?.layoutIfNeeded()
+        let highlightsOwnBackground = target is DashboardRevealBackgroundTarget
         let section = target as? SettingsSectionView
         let (title, labels) = revealTextFields(in: target, kind: kind)
-        let matches = revealTextMatches(title: title, labels: labels, words: DashboardSettingsIndex.words(query))
+        let matches = highlightsOwnBackground ? []
+            : revealTextMatches(title: title, labels: labels, words: DashboardSettingsIndex.words(query))
         var ancestor = target.superview
         var pageScrollView = target.enclosingScrollView
         while let view = ancestor {
@@ -379,6 +384,10 @@ enum DashboardSettingsComponents {
             document.scrollToVisible(viewportRect)
         }
         let animationStart = CACurrentMediaTime() + revealHighlightDelay
+        if highlightsOwnBackground {
+            flashOwnRevealBackground(on: target, startingAt: animationStart)
+            return target
+        }
         let highlightOwner: NSView
         if kind == .setting {
             highlightOwner = target
@@ -420,15 +429,18 @@ enum DashboardSettingsComponents {
             height: max(0, layer.bounds.height - insetMinY - insetMaxY)
         )
         highlight.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        highlight.cornerRadius = corners.isEmpty ? 0 : SettingsSectionView.cornerRadius - border
-        highlight.maskedCorners = corners
-        if let cardLayer = card?.layer { highlight.cornerCurve = cardLayer.cornerCurve }
+        if layer.cornerRadius > 0 {
+            highlight.cornerRadius = max(layer.cornerRadius, corners.isEmpty ? 0 : SettingsSectionView.cornerRadius - border)
+            highlight.maskedCorners = layer.maskedCorners
+            highlight.cornerCurve = layer.cornerCurve
+        } else {
+            highlight.cornerRadius = corners.isEmpty ? 0 : SettingsSectionView.cornerRadius - border
+            highlight.maskedCorners = corners
+            if let cardLayer = card?.layer { highlight.cornerCurve = cardLayer.cornerCurve }
+        }
 
         let base = NSColor.clear.cgColor
-        var accent = base
-        row.effectiveAppearance.performAsCurrentDrawingAppearance {
-            accent = NSColor.controlAccentColor.withAlphaComponent(0.24).cgColor
-        }
+        let accent = revealBackgroundColor(for: row)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         highlight.backgroundColor = reduceMotion ? accent : base
         CATransaction.begin()
@@ -448,8 +460,47 @@ enum DashboardSettingsComponents {
         }
     }
 
+    private static func flashOwnRevealBackground(on target: NSView, startingAt start: CFTimeInterval) {
+        guard let layer = target.layer else { return }
+        removeRevealHighlight(from: target)
+        let base = layer.backgroundColor ?? NSColor.clear.cgColor
+        let accent = revealBackgroundColor(for: target, over: NSColor(cgColor: base))
+        let animation: CAPropertyAnimation
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let hold = CABasicAnimation(keyPath: "backgroundColor")
+            hold.fromValue = accent
+            hold.toValue = accent
+            hold.duration = revealHighlightDuration
+            hold.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+            animation = hold
+        } else {
+            animation = revealAnimation(
+                keyPath: "backgroundColor", values: [base, accent, accent, base], on: layer, startingAt: start
+            )
+        }
+        // Keep the model color owned by the view so completion and cancellation
+        // both restore the current appearance, including changes during a pulse.
+        layer.add(animation, forKey: revealHighlightAnimationKey)
+        let beginTime = animation.beginTime
+        DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak layer] in
+            guard layer?.animation(forKey: revealHighlightAnimationKey)?.beginTime == beginTime else { return }
+            layer?.removeAnimation(forKey: revealHighlightAnimationKey)
+        }
+    }
+
+    private static func revealBackgroundColor(for target: NSView, over background: NSColor? = nil) -> CGColor {
+        var color = NSColor.clear.cgColor
+        target.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let accent = NSColor.controlAccentColor
+            color = (background?.blended(withFraction: 0.24, of: accent)
+                ?? accent.withAlphaComponent(0.24)).cgColor
+        }
+        return color
+    }
+
     static func removeRevealHighlight(from row: NSView?) {
         guard let row else { return }
+        row.layer?.removeAnimation(forKey: revealHighlightAnimationKey)
         let backgrounds = row.layer?.sublayers?.filter { $0.name == revealHighlightAnimationKey } ?? []
         for layer in backgrounds + revealMarkers(on: row) {
             layer.removeAllAnimations()
@@ -511,10 +562,9 @@ enum DashboardSettingsComponents {
                 title = button
                 labels = [title]
             } else {
-                // About also indexes key/value rows and the version capsule.
+                // About also indexes key/value rows.
                 title = (target as? DashboardAboutKeyValueRow)?.nameLabel
                     ?? (target as? NSTextField)
-                    ?? (target as? DashboardAboutCapsule)?.subviews.compactMap { $0 as? NSTextField }.first
                 labels = [title]
             }
         case .group:

@@ -265,9 +265,13 @@ private final class DashboardSearchMatchLabel: NSTextField {
     }
 
     func updateText() {
-        let value = NSMutableAttributedString(string: text, attributes: [
-            .font: baseFont, .foregroundColor: textColor ?? NSColor.labelColor
-        ])
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.lineBreakMode = .byTruncatingTail
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: baseFont, .foregroundColor: textColor ?? NSColor.labelColor,
+            .paragraphStyle: paragraphStyle
+        ]
+        let value = NSMutableAttributedString(string: text, attributes: attributes)
         for range in matches {
             value.addAttribute(.font, value: emphasisFont, range: range)
         }
@@ -287,9 +291,7 @@ private final class DashboardSearchMatchLabel: NSTextField {
             }
             if start > text.startIndex {
                 let removed = NSRange(text.startIndex..<start, in: text)
-                value.replaceCharacters(in: removed, with: NSAttributedString(string: "…", attributes: [
-                    .font: baseFont, .foregroundColor: textColor ?? NSColor.secondaryLabelColor
-                ]))
+                value.replaceCharacters(in: removed, with: NSAttributedString(string: "…", attributes: attributes))
             }
         }
         if attributedStringValue != value { attributedStringValue = value }

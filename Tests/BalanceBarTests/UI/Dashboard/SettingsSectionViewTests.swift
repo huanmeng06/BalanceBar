@@ -109,6 +109,21 @@ final class SettingsSectionViewTests: XCTestCase {
         XCTAssertNil(replacement.superlayer)
     }
 
+    func testRevealHighlightKeepsTheTargetsRoundedCorners() throws {
+        let target = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 30))
+        target.wantsLayer = true
+        let layer = try XCTUnwrap(target.layer)
+        layer.cornerRadius = 10
+        layer.cornerCurve = .continuous
+
+        DashboardSettingsComponents.flashRevealHighlight(on: target)
+        defer { DashboardSettingsComponents.removeRevealHighlight(from: target) }
+        let highlight = try XCTUnwrap(layer.sublayers?.first { $0.name == DashboardSettingsComponents.revealHighlightAnimationKey })
+        XCTAssertGreaterThanOrEqual(highlight.cornerRadius, layer.cornerRadius)
+        XCTAssertEqual(highlight.cornerCurve, layer.cornerCurve)
+        XCTAssertEqual(highlight.maskedCorners, layer.maskedCorners)
+    }
+
     func testSectionHeightFollowsArrangedRowsAndSeparatorsWithoutParentRemeasurement() throws {
         DashboardSettingsLayoutMetrics.reset()
         let first = SettingsRowView(title: "First", accessoryView: NSSwitch())
