@@ -352,7 +352,8 @@ enum DashboardSettingsComponents {
         target.window?.layoutIfNeeded()
         let highlightsOwnBackground = target is DashboardRevealBackgroundTarget
         let section = target as? SettingsSectionView
-        let (title, labels) = revealTextFields(in: target, kind: kind)
+        let settingRow = kind == .setting ? enclosingRevealRow(for: target) : nil
+        let (title, labels) = revealTextFields(in: settingRow ?? target, kind: kind)
         let words = DashboardSettingsIndex.words(query)
         let matches = highlightsOwnBackground ? []
             : revealTextMatches(title: title, labels: labels, words: words)
@@ -392,7 +393,7 @@ enum DashboardSettingsComponents {
         }
         let highlightOwner: NSView
         if kind == .setting {
-            highlightOwner = target
+            highlightOwner = settingRow ?? target
             flashRevealHighlight(on: highlightOwner, startingAt: animationStart, reduceMotion: reduceMotion)
         } else {
             highlightOwner = section?.cardView as NSView? ?? target
@@ -400,6 +401,17 @@ enum DashboardSettingsComponents {
         }
         flashRevealMarkers(matches, ownedBy: highlightOwner, startingAt: animationStart, reduceMotion: reduceMotion)
         return highlightOwner
+    }
+
+    private static func enclosingRevealRow(for target: NSView) -> NSView? {
+        var view: NSView? = target
+        while let candidate = view, !(candidate is SettingsSectionCardView) {
+            if candidate is SettingsRowView || candidate is MenuDedicatedControlRow {
+                return candidate
+            }
+            view = candidate.superview
+        }
+        return nil
     }
 
     static func flashRevealHighlight(

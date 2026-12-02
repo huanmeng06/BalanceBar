@@ -1881,7 +1881,9 @@ extension DashboardPageSearchTests {
         defer { AppLanguage.selected = previousLanguage }
         let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
         defer { composition.teardownForTesting() }
-        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        window.setContentSize(NSSize(width: 1200, height: 700))
+        window.layoutIfNeeded()
         composition.applySearchQueryForTesting("白名单")
         let results = composition.settingsSearchResultsForTesting
         let group = try XCTUnwrap(results.first { $0.id == LocalizationKey.keyDashboardAdvancedPageEgressGuard.rawValue })
@@ -2506,6 +2508,34 @@ extension DashboardPageSearchTests {
                 }
             }
         }
+    }
+
+    @MainActor
+    func testColorEditingModeResultHighlightsItsEnclosingRowAndTitle() async throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let key = LocalizationKey.keyDashboardMenuPageProgressColorEditingMode
+        composition.applySearchQueryForTesting(tr(key))
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first { $0.id == key.rawValue })
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+
+        XCTAssertEqual(composition.section, .menu)
+        let page = composition.currentHostedPageContentForTesting()
+        let popup = try XCTUnwrap(page.settingsSearchTarget(result.id) as? NSPopUpButton)
+        let row = try XCTUnwrap(page.settingsSearchTarget("menu.progressColorRanges") as? MenuDedicatedControlRow)
+        XCTAssertTrue(popup.isDescendant(of: row))
+        XCTAssertNotNil(revealHighlight(on: row))
+        XCTAssertNil(revealHighlight(on: popup))
+        XCTAssertEqual(row.titleLabel.stringValue, tr(.keyDashboardMenuPageProgressColorRanges))
+        XCTAssertEqual(revealMarkers(at: row.titleLabel).count, 1)
+        XCTAssertTrue(revealMarkers(at: row.detailLabel).isEmpty)
+        let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
+        XCTAssertTrue(clip.bounds.intersects(row.titleLabel.convert(row.titleLabel.bounds, to: clip)))
     }
 
     private func modCardComposition(
