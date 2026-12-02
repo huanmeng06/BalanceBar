@@ -179,9 +179,8 @@ final class DashboardPageSession {
     }
 
     func openSearchResult(_ result: DashboardSettingsIndex.Entry) {
-        pendingResultReveal?.cancel()
-        DashboardSettingsComponents.removeRevealHighlight(from: lastHighlightedSearchTarget)
-        lastHighlightedSearchTarget = nil
+        clearSearchReveal()
+        let query = toolbarController.searchQuery
         let destination = DashboardNavigationDestination.section(result.page)
         if navigationDestination != destination { navigate(to: destination) }
         let content = currentHostedPageContent()
@@ -195,16 +194,23 @@ final class DashboardPageSession {
             } else if let target = content.settingsSearchTarget(result.id)
                 ?? result.groupID.flatMap({ content.settingsSearchTarget($0) }) {
                 if let card = target as? SettingsSectionView,
-                   result.needsExpansion(query: self.toolbarController.searchQuery) {
+                   result.needsExpansion(query: query) {
                     card.setFootnoteDetailExpanded(true, animated: false)
                 }
-                self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(target)
+                self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(target, matching: query)
             } else {
                 self.restoreCurrentPageScrollToTop()
             }
         }
         pendingResultReveal = work
         DispatchQueue.main.async(execute: work)
+    }
+
+    private func clearSearchReveal() {
+        pendingResultReveal?.cancel()
+        pendingResultReveal = nil
+        DashboardSettingsComponents.removeRevealHighlight(from: lastHighlightedSearchTarget)
+        lastHighlightedSearchTarget = nil
     }
 
     func rebuild(on windowController: DashboardWindowController) {
@@ -406,6 +412,7 @@ final class DashboardPageSession {
             }
             return true
         case .route(let route):
+            clearSearchReveal()
             return onShowExtendedNavigationDestination?(route) == true
         }
     }
@@ -450,7 +457,7 @@ final class DashboardPageSession {
         guard !isTornDown else { return }
         isTornDown = true
         cancelPendingSidebarSelection()
-        pendingResultReveal?.cancel()
+        clearSearchReveal()
         sidebarSearchController = nil
         navigationSidebar = nil
         invalidateCachedSectionPages()
@@ -468,7 +475,7 @@ final class DashboardPageSession {
         activateSection: DashboardSection? = nil,
         makePage: () -> NSViewController
     ) {
-        pendingResultReveal?.cancel()
+        clearSearchReveal()
         actions.suspendSectionPage(mountedSection)
         if prepareForPageReplacement {
             DashboardPageInstrumentation.measure(.prepareForPageReplacement) {

@@ -248,9 +248,11 @@ final class DashboardMenuBarPreviewSection {
         previewPrimary.font = MenuBarLayout.primaryFont
         previewPrimary.textColor = .labelColor
         previewPrimary.identifier = NSUserInterfaceItemIdentifier(DashboardMenuBarPage.previewPrimaryIdentifier)
+        previewPrimary.revealSearchablePrefixLength = 0
         previewSecondary.font = MenuBarLayout.secondaryFont
         previewSecondary.textColor = .labelColor
         previewSecondary.identifier = NSUserInterfaceItemIdentifier(DashboardMenuBarPage.previewSecondaryIdentifier)
+        previewSecondary.revealSearchablePrefixLength = 0
         previewText.addSubview(previewPrimary)
         previewText.addSubview(previewSecondary)
         previewText.wantsLayer = true

@@ -81,8 +81,9 @@ final class SettingsSectionViewTests: XCTestCase {
             if maxYInset > 0 { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
             XCTAssertEqual(highlight.maskedCorners, corners)
             let animation = try XCTUnwrap(highlight.animation(forKey: key) as? CAKeyframeAnimation)
-            XCTAssertEqual(animation.duration, 0.72, accuracy: 0.001)
-            XCTAssertEqual(animation.keyTimes, [0, 0.25, 1])
+            XCTAssertEqual(animation.duration, 1.8, accuracy: 0.001)
+            XCTAssertEqual(animation.keyTimes, [0, 0.12, 0.65, 1])
+            XCTAssertEqual(animation.timingFunctions?.count, 3)
             return highlight
         }
 

@@ -1219,12 +1219,21 @@ extension DashboardPageSearchTests {
         let root = composition.currentHostedPageContentForTesting()
         let card = try XCTUnwrap(root.settingsSearchTarget(result.id) as? SettingsSectionView)
         XCTAssertFalse(card.isFootnoteDetailExpanded)
-        XCTAssertNotNil(revealHighlight(on: card.cardView))
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        let summaryLabel = try XCTUnwrap(card.footnoteLabel)
+        XCTAssertEqual(revealMarkers(at: summaryLabel).count, 1)
         composition.applySearchQueryForTesting("登录过期")
         let detail = try XCTUnwrap(composition.settingsSearchResultsForTesting.first { $0.id == result.id })
         composition.openSettingsSearchResultForTesting(detail)
         await drainMainQueue()
         XCTAssertTrue(card.isFootnoteDetailExpanded)
+        let detailLabel = try XCTUnwrap(card.footnoteDetailLabel)
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        XCTAssertTrue(revealMarkers(at: summaryLabel).isEmpty)
+        XCTAssertEqual(revealMarkers(at: detailLabel).count, 1)
+        let detailClip = try XCTUnwrap(detailLabel.enclosingScrollView?.contentView)
+        let footnoteFrame = detailLabel.convert(detailLabel.bounds, to: detailClip)
+        XCTAssertTrue(detailClip.bounds.contains(NSPoint(x: footnoteFrame.midX, y: footnoteFrame.midY)))
 
         let id = LocalizationKey.keyTimeZoneTitle.rawValue
         let timeZone = try XCTUnwrap(composition.settingsSearchEntriesForTesting.first { $0.id == id })
@@ -1234,9 +1243,121 @@ extension DashboardPageSearchTests {
         await drainMainQueue()
         let row = try XCTUnwrap(root.settingsSearchTarget(id))
         XCTAssertNil(revealHighlight(on: card.cardView))
+        XCTAssertTrue(revealMarkers(at: detailLabel).isEmpty)
         XCTAssertNotNil(revealHighlight(on: row))
         let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
         XCTAssertTrue(clip.bounds.intersects(row.convert(row.bounds, to: clip)))
+    }
+
+    @MainActor
+    func testRevealMarkersUseOnlyMatchingWordsAndExcludeControlsAndStatus() throws {
+        let field = NSTextField(string: "Refresh")
+        field.widthAnchor.constraint(equalToConstant: 80).isActive = true
+        let row = SettingsRowView(
+            title: "Quota Refresh Frequency",
+            detail: "Update every six minutes for longer tasks.\nRefresh active at 12:40.",
+            accessoryView: field
+        )
+        row.detailLabel.revealSearchablePrefixLength = ("Update every six minutes for longer tasks." as NSString).length
+        let card = SettingsSectionView(title: "Refresh", contentViews: [row])
+        let (_, window) = mountRevealCard(card, width: 720)
+        defer { window.orderOut(nil) }
+        let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(row, matching: "refresh"))
+        let marker = try XCTUnwrap(revealMarkers(at: row.titleLabel).first)
+        XCTAssertEqual(revealMarkers(at: row.titleLabel).count, 1)
+        let titleWidth = row.titleLabel.attributedStringValue.size().width
+        XCTAssertLessThan(marker.frame.width, titleWidth * 0.6)
+        XCTAssertTrue(revealMarkers(at: row.detailLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: field).isEmpty)
+        XCTAssertNotNil(revealHighlight(on: row))
+        let parentLayer = try XCTUnwrap(row.titleLabel.superview?.layer)
+        let textLayer = try XCTUnwrap(row.titleLabel.layer)
+        XCTAssertEqual(marker.superlayer, parentLayer)
+        let layers = try XCTUnwrap(parentLayer.sublayers)
+        XCTAssertLessThan(try XCTUnwrap(layers.firstIndex(of: marker)), try XCTUnwrap(layers.firstIndex(of: textLayer)))
+
+        DashboardSettingsComponents.reveal(row, matching: "six minutes")
+        let detailMarkers = revealMarkers(at: row.detailLabel)
+        XCTAssertEqual(Set(detailMarkers).count, 2)
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
+        let detailFrame = revealLabelFrame(row.detailLabel)
+        XCTAssertTrue(detailMarkers.allSatisfy { detailFrame.insetBy(dx: -2, dy: -1).contains($0.frame) })
+
+        DashboardSettingsComponents.reveal(row, matching: "dropdown alias")
+        let fullTitle = try XCTUnwrap(revealMarkers(at: row.titleLabel).first)
+        XCTAssertGreaterThan(fullTitle.frame.width, marker.frame.width * 1.5)
+        XCTAssertTrue(revealMarkers(at: row.detailLabel).isEmpty)
+        DashboardSettingsComponents.removeRevealHighlight(from: owner)
+        XCTAssertNil(revealHighlight(on: row))
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
+    }
+
+    @MainActor
+    func testCardMarksAllOccurrencesInCardAndFootnoteWithLocalizedMatching() throws {
+        let row = SettingsRowView(title: "Café ＣＡＦＥ")
+        let card = SettingsSectionView(title: "Refresh", contentViews: [row], footnote: "Read about cafe and quota.")
+        let (_, window) = mountRevealCard(card, width: 500)
+        defer { window.orderOut(nil) }
+        let note = try XCTUnwrap(card.footnoteLabel)
+        let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(card, matching: "cafe"))
+        XCTAssertNotNil(revealHighlight(on: card.cardView))
+        XCTAssertEqual(revealMarkers(at: row.titleLabel).count, 2,
+                       "Title bounds \(row.titleLabel.bounds), markers \(revealMarkers(at: row.titleLabel).map(\.frame))")
+        XCTAssertEqual(revealMarkers(at: note).count, 1)
+        DashboardSettingsComponents.removeRevealHighlight(from: owner)
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: note).isEmpty)
+        DashboardSettingsComponents.reveal(card, matching: "dropdown alias")
+        XCTAssertNotNil(revealHighlight(on: card.cardView))
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: note).isEmpty)
+    }
+
+    @MainActor
+    func testWrappedFootnoteMatchMarksEachLine() throws {
+        let query = "官方校准更新额度需要等待网络恢复手机客户端也可以使用"
+            + "使用桌面客户端发送消息之后可以立即看到最新额度"
+        let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")], footnote: query)
+        let (_, window) = mountRevealCard(card, width: 280)
+        defer { window.orderOut(nil) }
+        DashboardSettingsComponents.reveal(card, matching: query)
+        let note = try XCTUnwrap(card.footnoteLabel)
+        let markers = revealMarkers(at: note)
+        XCTAssertGreaterThan(markers.count, 1, "Footnote bounds \(note.bounds), markers \(markers.map(\.frame))")
+        XCTAssertEqual(Set(markers.map { $0.frame.midY }).count, markers.count)
+        XCTAssertNil(revealHighlight(on: card.cardView))
+    }
+
+    private func mountRevealCard(_ card: SettingsSectionView, width: CGFloat) -> (DashboardScrollablePageViewController, NSWindow) {
+        let content = DashboardSettingsComponents.makeSettingsPageContent([card])
+        let page = DashboardScrollablePageViewController(wrapping: content)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 400),
+            styleMask: .titled, backing: .buffered, defer: false
+        )
+        window.contentViewController = page
+        window.setContentSize(NSSize(width: width, height: 400))
+        window.layoutIfNeeded()
+        page.settleInitialLayout()
+        return (page, window)
+    }
+
+    private func revealMarkers(at label: NSTextField) -> [CAShapeLayer] {
+        let frame = revealLabelFrame(label)
+        return (label.superview?.layer?.sublayers ?? []).compactMap {
+            $0.name == DashboardSettingsComponents.revealMarkerLayerName && frame.intersects($0.frame)
+                ? $0 as? CAShapeLayer : nil
+        }
+    }
+
+    private func revealLabelFrame(_ label: NSTextField) -> NSRect {
+        guard let parent = label.superview else { return .zero }
+        var frame = parent.convert(label.bounds, from: label)
+        if let layer = parent.layer, parent.isFlipped != layer.isGeometryFlipped {
+            frame.origin.y = parent.bounds.minY + parent.bounds.maxY - frame.maxY
+        }
+        return frame
     }
 
     @MainActor

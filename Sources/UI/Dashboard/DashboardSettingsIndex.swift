@@ -29,8 +29,8 @@ struct DashboardSettingsIndex {
             guard case .card(let details) = kind else { return false }
             let summary = [title, pageTitle] + keywords + descriptions
             return DashboardSettingsIndex.words(query).contains { word in
-                !summary.contains { DashboardPageSearch.semanticSearchText($0).localizedStandardContains(word) }
-                    && details.contains { DashboardPageSearch.semanticSearchText($0).localizedStandardContains(word) }
+                !summary.contains { DashboardSettingsIndex.matchRange(in: DashboardPageSearch.semanticSearchText($0), for: word) != nil }
+                    && details.contains { DashboardSettingsIndex.matchRange(in: DashboardPageSearch.semanticSearchText($0), for: word) != nil }
             }
         }
     }
@@ -287,12 +287,23 @@ struct DashboardSettingsIndex {
         DashboardPageSearch.semanticSearchText(query).split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
+    static func matchRange(in text: String, for word: String) -> Range<String.Index>? {
+        let standard = text.localizedStandardRange(of: word)
+        let widthInsensitive = text.range(of: word, options: matchOptions, locale: .current)
+        if let standard, let widthInsensitive {
+            return standard.lowerBound <= widthInsensitive.lowerBound ? standard : widthInsensitive
+        }
+        return standard ?? widthInsensitive
+    }
+
+    private static let matchOptions: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+
     func results(for query: String) -> [Entry] {
         let words = Self.words(query)
         guard !words.isEmpty else { return [] }
         let fullQuery = words.joined(separator: " ")
         func contains(_ texts: [String], _ word: String) -> Bool {
-            texts.contains { $0.localizedStandardContains(word) }
+            texts.contains { Self.matchRange(in: $0, for: word) != nil }
         }
         return entries.enumerated().compactMap { order, entry -> (Entry, Int, Int)? in
             guard entry.isAvailable else { return nil }
@@ -321,9 +332,9 @@ struct DashboardSettingsIndex {
                           words.contains(where: { contains(titles, $0) }) else { return nil }
                 }
                 let title = DashboardPageSearch.semanticSearchText(entry.title)
-                if title.compare(fullQuery, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame {
+                if title.compare(fullQuery, options: Self.matchOptions, locale: .current) == .orderedSame {
                     score = 0
-                } else if title.range(of: fullQuery, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil {
+                } else if title.range(of: fullQuery, options: Self.matchOptions.union(.anchored), locale: .current) != nil {
                     score = 1
                 } else if words.contains(where: { contains(titles, $0) }) {
                     score = 2
@@ -339,6 +350,16 @@ struct DashboardSettingsIndex {
 }
 
 private var searchIDAssociation: UInt8 = 0
+private var revealSearchablePrefixKey: UInt8 = 0
+
+extension NSTextField {
+    /// Mixed labels keep their static description searchable when status changes.
+    /// Zero excludes a label whose entire value is live.
+    var revealSearchablePrefixLength: Int? {
+        get { objc_getAssociatedObject(self, &revealSearchablePrefixKey) as? Int }
+        set { objc_setAssociatedObject(self, &revealSearchablePrefixKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+    }
+}
 
 extension NSView {
     var settingsSearchID: String? {

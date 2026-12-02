@@ -223,6 +223,7 @@ final class DashboardAboutPage {
         controls.detachesHiddenViews = true
         let indicator = DashboardAboutStatusIndicator()
         let status = DashboardAboutKeyValueRow.label("")
+        status.revealSearchablePrefixLength = 0
         status.identifier = .init("about.updateSubtitle")
         let updateValue = NSStackView(views: [indicator, status])
         updateValue.alignment = .centerY

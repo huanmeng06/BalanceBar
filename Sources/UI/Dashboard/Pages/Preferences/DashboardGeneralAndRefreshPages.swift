@@ -589,6 +589,7 @@ final class DashboardGeneralPage {
             accessoryView: openButton
         )
         currentProviderDetailLabel = currentProviderRow.detailLabel
+        currentProviderRow.detailLabel.revealSearchablePrefixLength = 0
         applyConnectionSummaries()
         let system = SettingsSectionView(
             searchID: .keyDashboardGeneralDataSources,
@@ -912,6 +913,7 @@ final class DashboardGeneralPage {
             refreshAutomaticUpdatePreference(input.preferences)
         }
         updateRow.detailLabel.identifier = NSUserInterfaceItemIdentifier("checkForUpdatesSubtitle")
+        updateRow.detailLabel.revealSearchablePrefixLength = 0
         apply(updatePresentation, to: updateButton, subtitle: updateRow.detailLabel)
         self.updateSubtitleLabel = updateRow.detailLabel
         self.updateButton = updateButton
@@ -1222,6 +1224,7 @@ final class DashboardGeneralPage {
             if toggle.state != savedState { toggle.animator().state = savedState }
         }
         let label = row.detailLabel as? InlineRangeLinkTextField
+        label?.revealSearchablePrefixLength = nil
         if let link = presentation.linkPhrase {
             let detail = presentation.detail + "\n" + link
             row.updateDetail(detail)
@@ -1304,6 +1307,7 @@ final class DashboardGeneralPage {
     private static func applyStatusDetail(to row: SettingsRowView, description: String, line: ClaudeLoginLine) {
         row.updateDetail(description + "\n" + RealtimeBoostSettingsRows.dotPrefix + line.text)
         let label = row.detailLabel
+        label.revealSearchablePrefixLength = (description as NSString).length
         let font = label.font ?? .systemFont(ofSize: NSFont.smallSystemFontSize)
         let text = NSMutableAttributedString(string: label.stringValue, attributes: [
             .font: font, .foregroundColor: label.textColor ?? NSColor.secondaryLabelColor])
@@ -1353,6 +1357,7 @@ final class DashboardGeneralPage {
         // The explanation, then on its own line a link to Settings › Advanced.
         let link = tr(.keyClaudeQuotaCalibrationOffLink)
         let detail = "\(tr(.keyClaudeQuotaCalibrationOffDetail))\n\(link)"
+        row.detailLabel.revealSearchablePrefixLength = nil
         row.updateDetail(detail)
         claudeCalibrationLink?.setContent(detail, linkPhrase: link) { [weak self] in
             self?.relay?.openEgressGuardSettings(nil)
@@ -1483,6 +1488,7 @@ final class DashboardGeneralPage {
             launchAtLoginSwitch.state = .off
             launchAtLoginSwitch.isEnabled = true
         }
+        subtitle.revealSearchablePrefixLength = state.notice == .none ? nil : 0
         if let row = SettingsRowView.enclosing(subtitle) {
             row.updateDetail(launchAtLoginSubtitle(for: state))
         } else {
@@ -1506,6 +1512,7 @@ final class DashboardGeneralPage {
             launchWithChatGPTSwitch.isEnabled = true
         }
         openSettingsButton.isHidden = state.notice == .none
+        subtitle.revealSearchablePrefixLength = state.notice == .none ? nil : 0
         if let row = SettingsRowView.enclosing(subtitle) {
             row.updateDetail(launchWithChatGPTSubtitle(for: state))
         } else {

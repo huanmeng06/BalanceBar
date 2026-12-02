@@ -92,7 +92,7 @@ private final class QuotaColorSelectionStack: NSStackView, SettingsRowAccessoryL
 /// title, detail, and trailing action instead of beside them. The header uses
 /// the same 62 pt standard-row content band and centerY relationship as
 /// SettingsRowView; only the custom control extends the row below it.
-private final class MenuDedicatedControlRow: NSView {
+final class MenuDedicatedControlRow: NSView {
     let titleLabel: NSTextField
     let detailLabel: NSTextField
     private let labelsStack = NSStackView()

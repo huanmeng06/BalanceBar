@@ -341,13 +341,16 @@ enum DashboardSettingsComponents {
     }
 
     @discardableResult
-    static func reveal(_ target: NSView) -> NSView? {
+    static func reveal(_ target: NSView, matching query: String = "") -> NSView? {
         target.window?.layoutIfNeeded()
         var highlight = (target as? SettingsSectionView)?.cardView as NSView? ?? target
         while let parent = highlight.superview,
               !(highlight is SettingsSectionCardView), !(parent is SettingsSectionCardView),
               !(parent is NSClipView) {
             highlight = parent
+        }
+        if !(highlight is SettingsSectionCardView), !(highlight.superview is SettingsSectionCardView) {
+            highlight = target
         }
         var ancestor = target.superview
         var pageScrollView = target.enclosingScrollView
@@ -356,17 +359,36 @@ enum DashboardSettingsComponents {
             ancestor = view.superview
         }
         guard let scrollView = pageScrollView, let document = scrollView.documentView else { return nil }
-        let rect = target.convert(target.bounds, to: document)
+        let words = DashboardSettingsIndex.words(query)
+        let matches = revealTextMatches(in: target, words: words)
+        let section = target as? SettingsSectionView
+        let onlyFootnotes = !matches.isEmpty && matches.allSatisfy {
+            $0.label === section?.footnoteLabel || $0.label === section?.footnoteDetailLabel
+        }
+        let rect: NSRect
+        if onlyFootnotes, let footnote = matches.first {
+            rect = footnote.label.convert(footnote.rect, to: document)
+        } else {
+            rect = target.convert(target.bounds, to: document)
+        }
         let viewport = scrollView.contentView.bounds.height
         let margin = max(0, (viewport - rect.height) / 2)
-        document.scrollToVisible(NSRect(
+        let viewportRect = NSRect(
             x: rect.minX, y: document.isFlipped ? rect.minY - margin : rect.maxY + margin - viewport,
             width: rect.width, height: min(viewport, rect.height + 2 * margin)
-        ))
-        if !(highlight is SettingsSectionCardView), !(highlight.superview is SettingsSectionCardView) {
-            highlight = target
+        )
+        if onlyFootnotes {
+            let offset = DashboardScrollGeometry(scrollView: scrollView).visualOffset(for: viewportRect)
+            DashboardPageScrollPosition.restore(visualOffsetY: offset, in: scrollView)
+        } else {
+            document.scrollToVisible(viewportRect)
         }
-        flashRevealHighlight(on: highlight)
+        if onlyFootnotes {
+            removeRevealHighlight(from: highlight)
+        } else {
+            flashRevealHighlight(on: highlight)
+        }
+        flashRevealMarkers(matches, ownedBy: highlight)
         return highlight
     }
 
@@ -404,35 +426,207 @@ enum DashboardSettingsComponents {
         if let cardLayer = card?.layer { highlight.cornerCurve = cardLayer.cornerCurve }
 
         let base = NSColor.clear.cgColor
-        let accent = NSColor.controlAccentColor.withAlphaComponent(0.24).cgColor
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            highlight.backgroundColor = accent
-            layer.insertSublayer(highlight, at: 0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak highlight] in
-                highlight?.removeFromSuperlayer()
-            }
-            return
+        var accent = base
+        row.effectiveAppearance.performAsCurrentDrawingAppearance {
+            accent = NSColor.controlAccentColor.withAlphaComponent(0.24).cgColor
         }
-        let animation = CAKeyframeAnimation(keyPath: "backgroundColor")
-        animation.values = [base, accent, base]
-        animation.keyTimes = [0, 0.25, 1]
-        animation.duration = revealHighlightDuration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        highlight.backgroundColor = base
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        highlight.backgroundColor = reduceMotion ? accent : base
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak highlight] in highlight?.removeFromSuperlayer() }
         layer.insertSublayer(highlight, at: 0)
-        highlight.add(animation, forKey: revealHighlightAnimationKey)
+        if !reduceMotion {
+            let animation = revealAnimation(keyPath: "backgroundColor", values: [base, accent, accent, base])
+            highlight.add(animation, forKey: revealHighlightAnimationKey)
+        }
         CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak highlight] in
+            highlight?.removeFromSuperlayer()
+        }
     }
 
     static func removeRevealHighlight(from row: NSView?) {
-        row?.layer?.sublayers?.first { $0.name == revealHighlightAnimationKey }?.removeFromSuperlayer()
+        guard let row else { return }
+        row.layer?.sublayers?.first { $0.name == revealHighlightAnimationKey }?.removeFromSuperlayer()
+        revealMarkers(on: row).forEach { $0.removeFromSuperlayer() }
+        objc_setAssociatedObject(row, &revealMarkersKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
     static let revealHighlightAnimationKey = "settingsRowRevealHighlight"
-    static let revealHighlightDuration: TimeInterval = 0.72
+    static let revealMarkerLayerName = "settingsRevealTextMarker"
+    static let revealHighlightDuration: TimeInterval = 1.8
+    private static var revealMarkersKey: UInt8 = 0
+
+    private static func revealAnimation(keyPath: String, values: [Any]) -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: keyPath)
+        animation.values = values
+        animation.keyTimes = [0, 0.12, 0.65, 1]
+        animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
+        animation.duration = revealHighlightDuration
+        return animation
+    }
+
+    private static func revealMarkers(on owner: NSView) -> [CAShapeLayer] {
+        objc_getAssociatedObject(owner, &revealMarkersKey) as? [CAShapeLayer] ?? []
+    }
+
+    private struct RevealTextMatch {
+        let label: NSTextField
+        let rect: NSRect
+    }
+
+    private static func revealTextMatches(in target: NSView, words: [String]) -> [RevealTextMatch] {
+        guard !words.isEmpty else { return [] }
+        func labels(in view: NSView) -> [NSTextField] {
+            guard !view.isHiddenOrHasHiddenAncestor else { return [] }
+            // A table can recycle non-editing cells that still show live values.
+            guard !(view is NSTableView) else { return [] }
+            if let label = view as? NSTextField { return label.isEditable ? [] : [label] }
+            return view.subviews.flatMap(labels)
+        }
+        let visibleLabels = labels(in: target)
+        func matches(in label: NSTextField, ranges: [NSRange]) -> [RevealTextMatch] {
+            revealTextRects(in: label, ranges: ranges).map { RevealTextMatch(label: label, rect: $0) }
+        }
+        let found = visibleLabels.flatMap { label in
+            matches(in: label, ranges: revealRanges(in: label, words: words))
+        }
+        guard found.isEmpty,
+              let title = (target as? SettingsRowView)?.titleLabel
+                ?? (target as? DashboardAboutKeyValueRow)?.nameLabel
+                ?? (target as? MenuDedicatedControlRow)?.titleLabel,
+              !title.isHiddenOrHasHiddenAncestor else { return found }
+        return matches(in: title, ranges: [NSRange(location: 0, length: title.attributedStringValue.length)])
+    }
+
+    private static func revealRanges(in label: NSTextField, words: [String]) -> [NSRange] {
+        let source = label.attributedStringValue.string as NSString
+        let length = min(source.length, label.revealSearchablePrefixLength ?? source.length)
+        guard length > 0 else { return [] }
+        var offsets: [Int] = []
+        var units: [UInt16] = []
+        for index in 0..<length {
+            let character = source.character(at: index)
+            guard character != 0x2060 else { continue }
+            offsets.append(index)
+            units.append(character == 0x00A0 ? 0x20 : character)
+        }
+        let normalized = String(decoding: units, as: UTF16.self) as NSString
+        var ranges: [NSRange] = []
+        for word in Set(words) {
+            var start = 0
+            while start < normalized.length {
+                let remaining = normalized.substring(from: start)
+                guard let hit = DashboardSettingsIndex.matchRange(in: remaining, for: word) else { break }
+                let relative = NSRange(hit, in: remaining)
+                guard relative.length > 0 else { break }
+                let first = offsets[start + relative.location]
+                start += NSMaxRange(relative)
+                ranges.append(NSRange(location: first, length: offsets[start - 1] - first + 1))
+            }
+        }
+        var merged: [NSRange] = []
+        for range in ranges.sorted(by: { $0.location < $1.location }) {
+            if let last = merged.last, range.location < NSMaxRange(last) {
+                merged[merged.count - 1] = NSUnionRange(last, range)
+            } else {
+                merged.append(range)
+            }
+        }
+        return merged
+    }
+
+    private static func revealTextRects(in label: NSTextField, ranges: [NSRange]) -> [NSRect] {
+        guard !ranges.isEmpty, let cell = label.cell else { return [] }
+        let drawingRect = cell.titleRect(forBounds: label.bounds)
+        guard !drawingRect.isEmpty else { return [] }
+        let text = NSTextStorage(attributedString: label.attributedStringValue)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: drawingRect.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.lineBreakMode = cell.lineBreakMode
+        container.maximumNumberOfLines = label.maximumNumberOfLines
+        layout.addTextContainer(container)
+        text.addLayoutManager(layout)
+        layout.ensureLayout(for: container)
+        let visibleGlyphs = layout.glyphRange(for: container)
+        var rects: [NSRect] = []
+        for range in ranges {
+            let glyphs = NSIntersectionRange(layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), visibleGlyphs)
+            guard glyphs.length > 0 else { continue }
+            layout.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, lineGlyphs, _ in
+                let segment = NSIntersectionRange(glyphs, lineGlyphs)
+                layout.enumerateEnclosingRects(
+                    forGlyphRange: segment, withinSelectedGlyphRange: segment, in: container
+                ) { rect, _ in
+                    let positioned = NSRect(
+                        x: drawingRect.minX + rect.minX,
+                        y: label.isFlipped ? drawingRect.minY + rect.minY : drawingRect.maxY - rect.maxY,
+                        width: rect.width, height: rect.height
+                    ).intersection(label.bounds)
+                    if !positioned.isEmpty { rects.append(positioned) }
+                }
+            }
+        }
+        return rects
+    }
+
+    private static func flashRevealMarkers(_ matches: [RevealTextMatch], ownedBy owner: NSView) {
+        guard !matches.isEmpty else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let markers = matches.compactMap { match -> CAShapeLayer? in
+            let label = match.label
+            guard let parent = label.superview else { return nil }
+            parent.wantsLayer = true
+            label.wantsLayer = true
+            guard let parentLayer = parent.layer else { return nil }
+            var rect = parent.convert(match.rect, from: label)
+            if parent.isFlipped != parentLayer.isGeometryFlipped {
+                rect.origin.y = parent.bounds.minY + parent.bounds.maxY - rect.maxY
+            }
+            rect = rect.insetBy(dx: -2, dy: 0)
+            let marker = CAShapeLayer()
+            marker.name = revealMarkerLayerName
+            marker.frame = rect
+            marker.lineWidth = min(rect.height, rect.width - 1)
+            marker.lineCap = .round
+            label.effectiveAppearance.performAsCurrentDrawingAppearance {
+                let dark = label.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                marker.strokeColor = NSColor.controlAccentColor.withAlphaComponent(dark ? 0.45 : 0.35).cgColor
+            }
+            let radius = marker.lineWidth / 2
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: radius, y: rect.height / 2))
+            path.addLine(to: CGPoint(x: rect.width - radius, y: rect.height / 2))
+            marker.path = path
+            if let textLayer = label.layer, textLayer.superlayer === parentLayer {
+                parentLayer.insertSublayer(marker, below: textLayer)
+            } else {
+                parentLayer.insertSublayer(marker, at: 0)
+            }
+            if !reduceMotion {
+                let stroke = CABasicAnimation(keyPath: "strokeEnd")
+                stroke.fromValue = 0
+                stroke.toValue = 1
+                stroke.duration = 0.25
+                stroke.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                marker.add(stroke, forKey: "strokeEnd")
+                marker.opacity = 0
+                marker.add(revealAnimation(keyPath: "opacity", values: [1, 1, 1, 0]), forKey: "opacity")
+            }
+            return marker
+        }
+        CATransaction.commit()
+        objc_setAssociatedObject(owner, &revealMarkersKey, markers, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak owner] in
+            markers.forEach { $0.removeFromSuperlayer() }
+            if let owner, revealMarkers(on: owner) == markers {
+                objc_setAssociatedObject(owner, &revealMarkersKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+        }
+    }
 
     /// Compatibility facade for tests that still assemble a complete page view
     /// without a page controller. Production pages wrap

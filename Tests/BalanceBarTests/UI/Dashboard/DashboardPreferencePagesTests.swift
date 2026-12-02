@@ -6274,7 +6274,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 forKey: DashboardMenuBarPage.iconDisplayModeRevealHighlightAnimationKey
             ) as? CAKeyframeAnimation
         )
-        XCTAssertEqual(highlightAnimation.values?.count, 3)
+        XCTAssertEqual(highlightAnimation.values?.count, 4)
         XCTAssertEqual(
             highlightAnimation.duration,
             DashboardMenuBarPage.iconDisplayModeRevealHighlightDuration,

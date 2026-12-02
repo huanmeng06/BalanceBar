@@ -658,6 +658,7 @@ final class DashboardNotificationPages {
                 configuration.coordinator.resume()
             }
             pauseDetailLabel.stringValue = tr(.notificationPauseDuration)
+            pauseDetailLabel.revealSearchablePrefixLength = nil
             selectPauseOption("none")
             return
         }
@@ -665,6 +666,7 @@ final class DashboardNotificationPages {
             "notifications.pause_status",
             arguments: [AppDisplayTime.formatter(timeZone: configuration.displayTimeZone(), dateFormat: "M/d HH:mm").string(from: pauseUntil), remainingText(until: pauseUntil)]
         )
+        pauseDetailLabel.revealSearchablePrefixLength = 0
         if let mode = pauseSelection(for: pauseUntil) {
             selectPauseOption(mode.rawValue)
         } else {
@@ -932,8 +934,9 @@ final class DashboardNotificationPages {
         controls.spacing = 8
         controls.detachesHiddenViews = true
         let detail = agentDetail(agent, enabled: settings.isAgentEnabled(agent), settings: settings)
-        return SettingsRowView(title: agent.title, detail: detail, accessoryView: controls)
-            .searchable(as: "notifications.agent.\(agent.rawValue)")
+        let row = SettingsRowView(title: agent.title, detail: detail, accessoryView: controls)
+        row.detailLabel.revealSearchablePrefixLength = 0
+        return row.searchable(as: "notifications.agent.\(agent.rawValue)")
     }
 
     private func agentDetail(
