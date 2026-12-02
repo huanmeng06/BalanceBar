@@ -1090,6 +1090,8 @@ extension DashboardPageSearchTests {
                             XCTAssertEqual(row.titleLabel.stringValue, entry.title)
                         } else if let row = target as? DashboardAboutKeyValueRow {
                             XCTAssertEqual(row.nameLabel.stringValue, entry.title)
+                        } else if let custom = target as? DashboardSearchTitledView {
+                            XCTAssertEqual(custom.settingsSearchTitleLabel.stringValue, entry.title)
                         } else if entry.kind == .group, let card = target as? SettingsSectionView,
                                   !card.headingLabel.stringValue.isEmpty {
                             XCTAssertEqual(card.headingLabel.stringValue, entry.title)
@@ -1100,8 +1102,230 @@ extension DashboardPageSearchTests {
                         if let row = view as? SettingsRowView, !row.titleLabel.stringValue.isEmpty {
                             XCTAssertNotNil(row.settingsSearchID, "Unindexed \(page) row \(row.titleLabel.stringValue)")
                         }
+                        let heading = (view as? SettingsSectionView)?.headingLabel
+                            ?? (view as? DashboardSearchTitledView)?.settingsSearchTitleLabel
+                        if let heading, !heading.isHiddenOrHasHiddenAncestor, !heading.stringValue.isEmpty {
+                            XCTAssertNotNil(view.settingsSearchID, "Unindexed \(page) block \(heading.stringValue)")
+                        }
                         if let id = view.settingsSearchID { XCTAssertTrue(indexedIDs.contains(id), id) }
                     }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testTimelineTitleAndLegendFindTheCardInThreeLanguages() async throws {
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+        let titleKey = LocalizationKey.keyClaudeTimelineTitle
+        for language in [AppLanguage.english, .simplifiedChinese, .traditionalChineseTaiwan] {
+            AppLanguage.selected = language
+            let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+            defer { composition.teardownForTesting() }
+            _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+            for query in [tr(titleKey), tr(titleKey, language: .english)] {
+                composition.applySearchQueryForTesting(query)
+                let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first { $0.id == titleKey.rawValue })
+                XCTAssertEqual(result.title, tr(titleKey))
+                XCTAssertEqual(result.path, "\(DashboardSection.advanced.title) › \(tr(.keyDashboardAdvancedPageSourceValidity))")
+                XCTAssertEqual(result.kind, .card(expandFor: []))
+            }
+            let query = "OAuth API"
+            composition.applySearchQueryForTesting(query)
+            let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first { $0.id == titleKey.rawValue })
+            let titleMatch = DashboardSettingsIndex.Entry(
+                id: "fixture.oauth", page: .advanced, pageTitle: DashboardSection.advanced.title,
+                group: nil, groupID: nil, title: query, keywords: [], descriptions: [], kind: .setting, isAvailable: true
+            )
+            let ranked = DashboardSettingsIndex(entries: [result, titleMatch]).results(for: query)
+            XCTAssertEqual(ranked.map(\.id), [titleMatch.id, result.id])
+            composition.openSettingsSearchResultForTesting(result)
+            await drainMainQueue()
+            XCTAssertEqual(composition.section, .advanced)
+            let target = try XCTUnwrap(composition.currentHostedPageContentForTesting()
+                .settingsSearchTarget(result.id) as? ClaudeSourceTimelineView)
+            XCTAssertFalse(revealMarkers(at: target.titleLabel).isEmpty)
+            XCTAssertNil(revealHighlight(on: target))
+            let clip = try XCTUnwrap(target.enclosingScrollView?.contentView)
+            XCTAssertTrue(clip.bounds.intersects(target.titleLabel.convert(target.titleLabel.bounds, to: clip)))
+        }
+    }
+
+    func testLegacyCatalogCopyStillFindsItsSettingsPage() throws {
+        let excludedKeys: Set<LocalizationKey> = [
+            // Replaced controls, options, or headings from the legacy dashboard.
+            .keyDashboardGeneralAndRefreshPages025Sec,
+            .keyDashboardGeneralAndRefreshPages05Sec,
+            .keyDashboardGeneralAndRefreshPages1Sec,
+            .keyDashboardGeneralAndRefreshPagesCcSwitchFallbackPolling,
+            .keyDashboardGeneralAndRefreshPagesCodexTaskStatusDetection,
+            .keyDashboardGeneralAndRefreshPagesEvery1Sec,
+            .keyDashboardGeneralAndRefreshPagesEvery1Sec2,
+            .keyDashboardGeneralAndRefreshPagesEvery2Sec,
+            .keyDashboardGeneralAndRefreshPagesFileMonitoringIsAlwaysActivePollingPreventsMissedSystemEvents,
+            .keyDashboardGeneralAndRefreshPagesProviderChangesAreStillTriggeredImmediatelyByCcSwitchDatabaseEventsThisIntervalIsOnlyTheFallbackCheckFrequency,
+            .keyDashboardGeneralAndRefreshPagesRefreshSettings,
+            .keyDashboardGeneralAndRefreshPagesRequestsTheCurrentProviderSBalanceWhileAnAgentIsRunning,
+            .keyDashboardMenuBarPageDisplayItems,
+            .keyDashboardMenuBarPageFontSizePosition,
+            .keyDashboardMenuBarPageSpacingAndWidth,
+            .keyDashboardMenuPageShowTheBalancebarMainWindow,
+            // Copy confined to a modal, transient validation message, or log detail.
+            .keyDashboardGeneralAndRefreshPagesIgnoreThisVersion,
+            .keyDashboardGeneralAndRefreshPagesReleaseNotesLater,
+            .keyDashboardGeneralAndRefreshPagesReleaseNotesUnavailable,
+            .keyDashboardGeneralAndRefreshPagesReleaseNotesViewGithub,
+            .keyDashboardMenuBarPageAnimationModeRestartCancel,
+            .keyDashboardMenuBarPageAnimationModeRestartConfirmation,
+            .keyDashboardAdvancedPageEgressGuardInvalidIp,
+            .keyDashboardLogsPageSelectEntry,
+            .keyDashboardAboutPageCreditsCCSwitch,
+            .keyDashboardAboutPageCreditsDependencies,
+            .keyDashboardAboutPageCreditsGitHub,
+            .keyDashboardAboutPageCreditsThanks,
+            .keyDashboardAboutPageDone,
+            // Runtime status, failure, progress, or status-only action.
+            .keyClaudeTokenRefreshModDetecting,
+            .keyClaudeTokenRefreshModUnknown,
+            .keyClaudeTokenRefreshReasonCheckFailed,
+            .keyClaudeTokenRefreshReasonClaudeNotFound,
+            .keyClaudeTokenRefreshReasonLoginInvalid,
+            .keyClaudeTokenRefreshReasonMismatch,
+            .keyClaudeTokenRefreshReasonNoTargets,
+            .keyClaudeTokenRefreshReasonRouteUnsupported,
+            .keyClaudeTokenRefreshReasonTimedOut,
+            .keyClaudeTokenRefreshReasonUnsupportedRegion,
+            .keyClaudeTokenRefreshStatusArmed,
+            .keyClaudeTokenRefreshStatusFailed,
+            .keyClaudeTokenRefreshStatusInactive,
+            .keyClaudeTokenRefreshStatusOff,
+            .keyClaudeTokenRefreshStatusOn,
+            .keyClaudeTokenRefreshStatusPaused,
+            .keyClaudeTokenRefreshStatusRunning,
+            .keyDashboardGeneralAndRefreshPagesAutomaticUpdateDownloadFailed,
+            .keyDashboardGeneralAndRefreshPagesAutomaticUpdateDownloading,
+            .keyDashboardGeneralAndRefreshPagesAutomaticUpdateInstallFailed,
+            .keyDashboardGeneralAndRefreshPagesAutomaticUpdateManual,
+            .keyDashboardGeneralAndRefreshPagesAutomaticUpdateVerificationFailed,
+            .keyDashboardGeneralAndRefreshPagesChecking,
+            .keyDashboardGeneralAndRefreshPagesCheckingForUpdates,
+            .keyDashboardGeneralAndRefreshPagesConnectionModeLocalSignIn,
+            .keyDashboardGeneralAndRefreshPagesConnectionModeMore,
+            .keyDashboardGeneralAndRefreshPagesConnectionModeUnknown,
+            .keyDashboardGeneralAndRefreshPagesDownloadVerificationFailedTheCurrentVersionWasNotChanged,
+            .keyDashboardGeneralAndRefreshPagesDownloadingTheNewVersion,
+            .keyDashboardGeneralAndRefreshPagesInstallationFailedTheCurrentVersionWasNotChanged,
+            .keyDashboardGeneralAndRefreshPagesInstalledRestarting,
+            .keyDashboardGeneralAndRefreshPagesInstallingTheNewVersion,
+            .keyDashboardGeneralAndRefreshPagesLaunchAtLoginOperationFailed,
+            .keyDashboardGeneralAndRefreshPagesLaunchAtLoginUnavailable,
+            .keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed,
+            .keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTUnavailable,
+            .keyDashboardGeneralAndRefreshPagesNoVerifiableInstallerIsAvailableTryAgain,
+            .keyDashboardGeneralAndRefreshPagesRestarting,
+            .keyDashboardGeneralAndRefreshPagesRetry,
+            .keyDashboardGeneralAndRefreshPagesTheCurrentVersionCouldNotBeReadTryAgain,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailedTryAgain,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureReasonInvalidReleaseVersion,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureReasonInvalidResponse,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureReasonNetwork,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureReasonRateLimited,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureSuggestionHttp,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureSuggestionHttpTooManyRequests,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureSuggestionInvalidReleaseVersion,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureSuggestionInvalidResponse,
+            .keyDashboardGeneralAndRefreshPagesUpdateCheckFailureSuggestionNetwork,
+            .keyDashboardGeneralAndRefreshPagesYouAreUpToDate,
+            .modCardClaudeMissingTitle,
+            .modCardDisabledTitle,
+            .modCardInboxTitle,
+            .modCardInstallFailedTitle,
+            .modCardNotInstalledTitle,
+            .modCardOtherScopeTitle,
+            .modCardRejectedTitle,
+            .modCardSilentTitle,
+            .modCardUninstallFailedTitle,
+            .modCardUnknownTitle,
+            .modCardVersionTooOldTitle,
+            .modCardWaitingTitle,
+            .modSettingsStatusEnabledShort,
+            .modSettingsStatusNotInstalled,
+            .modSettingsStatusSilent,
+            .modSettingsStatusWaiting,
+            .modSyncStatusClaudeMissing,
+            .modSyncStatusDetecting,
+            .modSyncStatusDisabled,
+            .modSyncStatusInboxNotReady,
+            .modSyncStatusOtherScope,
+            .modSyncStatusRejectedAccount,
+            .modSyncStatusRejectedCycle,
+            .keyTimeZoneLookupFailed,
+            .keyTimeZoneLookupLoading,
+            .keyDashboardMenuBarPageAnimationModeFallback,
+            .keyDashboardMenuBarPageMenuBarSpaceIsFullSoBalancebarIsTemporarilyHiddenHideOrRemoveSomeMenuBarIconsAndTryAgain,
+            .keyDashboardMenuBarPageOpenSettings,
+            .keyDashboardMenuBarPageRuntimeOnlyWarning,
+            .keyDashboardAdvancedPageEgressGuardAvailableNo,
+            .keyDashboardAdvancedPageEgressGuardAvailableYes,
+            .keyDashboardAdvancedPageEgressGuardCountryLoading,
+            .keyDashboardAdvancedPageEgressGuardDetectFailed,
+            .keyDashboardAdvancedPageEgressGuardDetecting,
+            .keyDashboardLogsPageExportFailed,
+            .keyDashboardLogsPageNoLogsYet,
+            .keyDashboardLogsPageNoMatches,
+            .keyDashboardLogsPageReadWarning,
+            .keyDashboardLogsPageSearching,
+            .keyDashboardAboutPageCopied,
+        ]
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+        for language in [AppLanguage.english, .simplifiedChinese, .traditionalChineseTaiwan] {
+            AppLanguage.selected = language
+            let interval: TimeInterval = 300
+            let context = DashboardSettingsIndex.Context(
+                language: language, statusLinks: [], calibrationInterval: interval,
+                oauthValidityChoices: AppPreferences.claudeOAuthValidityOptions.filter { $0 >= interval },
+                lunaEnabled: true, lunaMode: .whenQuotaExhausted, autoUpdatesAvailable: true,
+                notificationsAvailable: true, notificationPermissionDenied: true, timeZone: .system
+            )
+            let index = DashboardSettingsIndex.make(context: context, version: .init(shortVersion: "1.0", isDevBuild: false))
+            for page in DashboardSection.allCases {
+                let keys = Set(DashboardSettingsSearchCatalog.keys(for: page)
+                    + DashboardSettingsSearchCatalog.localizedSettingsKeys(for: page)).subtracting(excludedKeys)
+                for key in keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+                    let copy = DashboardPageSearch.semanticSearchText(tr(key))
+                    // Unexpanded format templates never represented visible old copy.
+                    guard !copy.isEmpty, !copy.hasPrefix("⟦") else { continue }
+                    let match = index.results(for: copy).first { $0.page == page }
+                    XCTAssertNotNil(match,
+                                  "Missing legacy copy \(language) \(page) \(key): \(copy)")
+                }
+            }
+            let footnote = DashboardGeneralPage.claudeSourcesFootnoteParts(calibrationInterval: interval, language: language)
+            let advancedWarning = DashboardAdvancedPage.validityWarning(calibrationInterval: interval, language: language)
+            let dynamicCopy: [(LocalizationKey, [String])] = [
+                (.keyDashboardGeneralAndRefreshPagesLanguage, DashboardSettingsSearchCatalog.languageSearchTitles()
+                    + DashboardSettingsFormattedCopy.languageMenuTitles()),
+                (.keyTimeZoneTitle, Set(TimeZoneCityCatalog.all.map { TimeZoneCityCatalog.continentTitle(for: $0) }).sorted()),
+                (.keyClaudeQuotaSourcesFootnote, [
+                    DashboardGeneralPage.claudeSourcesFootnoteSummaryLine(footnote.summary, expanded: false).text,
+                    DashboardGeneralPage.claudeSourcesFootnoteSummaryLine(footnote.summary, expanded: true).text,
+                    footnote.detail
+                ]),
+                (.keyDashboardAdvancedPageSourceValidityMod, [advancedWarning]),
+                (.keyDashboardAdvancedPageSourceValidityOauth, [DashboardAdvancedPage.officialValidityDetail]),
+                (.keyDashboardOfficialQuotaRefreshFrequency, AppPreferences.officialUsageRefreshIntervals.map {
+                    tr(.keyDashboardOfficialEverySeconds, arguments: [String(Int($0))])
+                }),
+                (.keyClaudeQuotaCalibration, AppPreferences.claudeCalibrationIntervals.map {
+                    tr(.keyClaudeRefreshEveryMinutes, arguments: [String(Int($0 / 60))])
+                })
+            ]
+            for (key, values) in dynamicCopy {
+                for value in values {
+                    XCTAssertTrue(index.results(for: value).contains { $0.id == key.rawValue },
+                                  "Missing formatted legacy copy \(language) \(key): \(value)")
                 }
             }
         }

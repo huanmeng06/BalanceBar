@@ -991,8 +991,10 @@ final class DashboardGeneralPage {
     }
 
     /// The summary with its trailing show/hide link; CJK full stops already carry their own gap.
-    static func claudeSourcesFootnoteSummaryLine(_ summary: String, expanded: Bool) -> (text: String, link: String) {
-        let link = tr(expanded ? .keyClaudeQuotaSourcesFootnoteHide : .keyClaudeQuotaSourcesFootnoteShow)
+    static func claudeSourcesFootnoteSummaryLine(
+        _ summary: String, expanded: Bool, language: AppLanguage = .selected
+    ) -> (text: String, link: String) {
+        let link = tr(expanded ? .keyClaudeQuotaSourcesFootnoteHide : .keyClaudeQuotaSourcesFootnoteShow, language: language)
         let separator = summary.last.map { "。！？".contains($0) } == true ? "" : " "
         return (summary + separator + link, link)
     }

@@ -521,8 +521,9 @@ enum DashboardSettingsComponents {
             title = section?.searchGroupTitleLabel ?? section?.headingLabel
             labels = [title]
         case .card:
-            title = section?.headingLabel
-            labels = [section?.footnoteLabel, section?.footnoteDetailLabel, target as? NSTextField]
+            title = section?.headingLabel ?? (target as? DashboardSearchTitledView)?.settingsSearchTitleLabel
+            labels = [section?.footnoteLabel, section?.footnoteDetailLabel, target as? NSTextField,
+                      (target as? DashboardSearchTitledView)?.settingsSearchTitleLabel]
         case .page:
             return (nil, [])
         }

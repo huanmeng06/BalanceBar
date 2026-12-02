@@ -101,37 +101,56 @@ struct DashboardSettingsIndex {
         row(.keyDashboardGeneralAndRefreshPagesCcSwitch,
             keywords: [.keyDashboardGeneralAndRefreshPagesConnectionModeDirect,
                        .keyDashboardGeneralAndRefreshPagesConnectionModeAggregation,
-                       .keyDashboardGeneralAndRefreshPagesConnectionModeProxy])
+                       .keyDashboardGeneralAndRefreshPagesConnectionModeProxy,
+                       .keyDashboardGeneralAndRefreshPagesOpenCcSwitch,
+                       .keyDashboardGeneralAndRefreshPagesDownloadCcSwitch,
+                       .keyDashboardGeneralAndRefreshPagesConnectionModeRequiresCcSwitch])
         heading(.keyDashboardGeneralAndRefreshPagesRefresh)
         row(.keyDashboardOfficialQuotaRefreshFrequency, .keyDashboardRefreshOfficialScope,
             extraKeywords: durations(.keyDashboardOfficialEverySeconds, AppPreferences.officialUsageRefreshIntervals))
         row(.keyDashboardGeneralAndRefreshPagesBalanceUpdatesDuringTasks, .keyDashboardRefreshAPIScope,
             extraKeywords: durations(.keyDashboardOfficialEverySeconds, AppPreferences.refreshIntervalOptions))
         row(.keyClaudeQuotaCalibration, .keyClaudeQuotaCalibrationDetail,
+            keywords: [.keyClaudeSourceTagAllClients, .keyClaudeQuotaCalibrationOffDetail,
+                       .keyClaudeQuotaCalibrationOffLink],
             extraKeywords: durations(.keyClaudeRefreshEveryMinutes, AppPreferences.claudeCalibrationIntervals, unit: 60))
-        row(.keyClaudeTokenRefreshTitle, .keyClaudeTokenRefreshDetail)
-        row(.modCardRowTitle, .modCardRowDescription)
+        row(.keyClaudeTokenRefreshTitle, .keyClaudeTokenRefreshDetail,
+            keywords: [.keyClaudeTokenRefreshOffDetail, .keyClaudeTokenRefreshModRequired])
+        row(.modCardRowTitle, .modCardRowDescription, keywords: [
+            .keyClaudeSourceTagDesktop, .keyClaudeModSyncManage, .modSettingsTitle, .modSettingsManage,
+            .modSettingsViewNote, .modSettingsViewError, .modCardLearnMore
+        ], extraKeywords: ["BalanceBar Mod"])
         let claudeFootnote = DashboardGeneralPage.claudeSourcesFootnoteParts(
             calibrationInterval: context.calibrationInterval, language: context.language
         )
         add(LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue, localized(.keyDashboardGeneralAndRefreshPagesRefresh), titleKey: .keyDashboardGeneralAndRefreshPagesRefresh,
-            keywords: [.keyClaudeQuotaSourcesFootnoteShow, .keyClaudeQuotaSourcesFootnoteHide].map(localized),
-            descriptions: [claudeFootnote.summary], kind: .card(expandFor: [claudeFootnote.detail]))
+            descriptions: [false, true].map {
+                DashboardGeneralPage.claudeSourcesFootnoteSummaryLine(claudeFootnote.summary, expanded: $0, language: context.language).text
+            }, kind: .card(expandFor: [claudeFootnote.detail]))
         row(.keyDashboardGeneralAndRefreshPagesBalanceData, .keyDashboardGeneralAndRefreshPagesReloadTheCurrentProviderNow,
             keywords: [.keyDashboardGeneralAndRefreshPagesRefreshNow])
         heading(.keyDashboardGeneralAndRefreshPagesStartup)
-        row(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin)
-        row(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT)
+        row(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin, .keyDashboardGeneralAndRefreshPagesLaunchAtLoginDescription,
+            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval])
+        row(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT, .keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTDescription,
+            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
+                       .keyDashboardGeneralAndRefreshPagesLaunchAtLoginOpenSettings])
         row(.keyDashboardGeneralAndRefreshPagesSilentLaunch, .keyDashboardGeneralAndRefreshPagesSilentLaunchDescription)
         heading(.keyDashboardGeneralAndRefreshPagesApplication)
         row(.keyDashboardGeneralAndRefreshPagesLanguage,
             .keyDashboardGeneralAndRefreshPagesChangesApplyToTheEntireInterfaceImmediately,
-            extraKeywords: DashboardSettingsFormattedCopy.languageMenuTitles())
-        row(.keyTimeZoneTitle, .keyTimeZoneDescription, keywords: [.keyTimeZoneSystem],
+            extraKeywords: DashboardSettingsFormattedCopy.languageMenuTitles()
+                + AppLanguage.allCases.filter { $0 != .system }.map {
+                    tr(.keyDashboardGeneralAndRefreshPagesLanguage, language: $0)
+                })
+        row(.keyTimeZoneTitle, .keyTimeZoneDescription,
+            keywords: [.keyTimeZoneSystem, .keyTimeZoneOffsets, .keyTimeZoneRegions, .keyTimeZoneSearch],
             extraKeywords: TimeZoneCityCatalog.all.flatMap { [$0.title, $0.identifier] }
+                + Set(TimeZoneCityCatalog.all.map { TimeZoneCityCatalog.continentTitle(for: $0) }).sorted()
                 + [TimeZoneCityCatalog.displayTitle(for: context.timeZone)])
-        row(.keyDashboardGeneralAndRefreshPagesCheckForUpdates3,
-            keywords: [.keyDashboardGeneralAndRefreshPagesViewReleaseNotes])
+        row(.keyDashboardGeneralAndRefreshPagesCheckForUpdates3, .keyDashboardGeneralAndRefreshPagesClickToCheckGithubReleases,
+            keywords: [.keyDashboardGeneralAndRefreshPagesViewReleaseNotes, .keyDashboardGeneralAndRefreshPagesReleaseNotes,
+                       .keyDashboardGeneralAndRefreshPagesDownloadAndInstall, .keyDashboardGeneralAndRefreshPagesInstallNow])
         row(.keyDashboardGeneralAndRefreshPagesUpdateChannel, .keyDashboardGeneralAndRefreshPagesUpdateChannelDescription,
             extraKeywords: UpdateChannel.allCases.map { $0.localizedTitle(using: context.language) })
         row(.keyDashboardGeneralAndRefreshPagesAutomaticDownload, .keyDashboardGeneralAndRefreshPagesAutomaticDownloadDescription,
@@ -163,13 +182,15 @@ struct DashboardSettingsIndex {
         heading(.keyDashboardMenuBarPagePreview)
         row(.keyDashboardMenuBarPageCurrentLayout, .keyDashboardMenuBarPageTheMenuBarUpdatesWithProviderDataInRealTime)
         row(.keyDashboardMenuBarPageIconDisplayMode, .keyDashboardMenuBarPageIconDisplayModeDescription,
-            keywords: [.keyDashboardMenuBarPageIconDisplayModeAlwaysVisible, .keyDashboardMenuBarPageIconDisplayModeOnlyWhileRunning])
+            keywords: [.keyDashboardMenuBarPageIconDisplayModeAlwaysVisible, .keyDashboardMenuBarPageIconDisplayModeOnlyWhileRunning,
+                       .keyDashboardMenuBarPageSetNow])
         row(.keyDashboardMenuBarPageIconDisplayDelay, .keyDashboardMenuBarPageIconDisplayDelayDescription,
             keywords: [.keyDashboardMenuBarPageIconDisplayDelayZeroSeconds, .keyDashboardMenuBarPageIconDisplayDelayTenSeconds,
                        .keyDashboardMenuBarPageIconDisplayDelayThirtySeconds, .keyDashboardMenuBarPageIconDisplayDelayOneMinute,
                        .keyDashboardMenuBarPageIconDisplayDelayTwoMinutes, .keyDashboardMenuBarPageIconDisplayDelayThreeMinutes])
         heading(.keyDashboardMenuBarPageQuotaAndReset)
-        row(.keyDashboardMenuBarPageBalanceAmount, .keyDashboardMenuBarPageShowsAPercentageOrApiBalance)
+        row(.keyDashboardMenuBarPageBalanceAmount, .keyDashboardMenuBarPageShowsAPercentageOrApiBalance,
+            keywords: [.keyDashboardMenuBarRequiredDisplay])
         row(.keyDashboardMenuBarPageQuotaValueMode, .keyDashboardMenuBarPageQuotaValueModeDescription,
             keywords: [.keyDashboardMenuBarPageQuotaValueRemaining, .keyDashboardMenuBarPageQuotaValueUsed])
         row(.keyDashboardMenuBarPageQuotaDisplayPriority, .keyDashboardMenuBarPageQuotaDisplayPriorityDescription,
@@ -195,7 +216,8 @@ struct DashboardSettingsIndex {
             keywords: [.keyDashboardMenuBarPageAnimationModeEfficient, .keyDashboardMenuBarPageAnimationModeSynchronized].map(localized),
             descriptions: [.keyDashboardMenuBarPageAnimationModeDescriptionEfficient,
                            .keyDashboardMenuBarPageAnimationModeDescriptionSynchronized].map(localized))
-        row(.keyDashboardMenuBarPageAnimationFrameRate, .keyDashboardMenuBarPageAnimationFrameRateDescription)
+        row(.keyDashboardMenuBarPageAnimationFrameRate, .keyDashboardMenuBarPageAnimationFrameRateDescription,
+            keywords: [.keyDashboardMenuBarPageAnimationFrameRateUnit])
         heading(.keyDashboardMenuBarPageBehavior)
         row(.keyDashboardMenuBarPageRightClick, .keyDashboardMenuBarPageRightClickDescription,
             keywords: [.keyDashboardMenuBarPageRightClickMatchLeftClick, .keyDashboardMenuBarPageRightClickOpenMainMenu,
@@ -203,12 +225,18 @@ struct DashboardSettingsIndex {
         row(.keyDashboardMenuBarPageReverseMouseButtons, .keyDashboardMenuBarPageReverseMouseButtonsDescription)
         heading(.keyDashboardMenuBarPageLayout)
         let sizes: [LocalizationKey] = [.keyDashboardMenuBarPageLarge, .keyDashboardMenuBarPageMedium, .keyDashboardMenuBarPageSmall]
-        row(.keyDashboardMenuBarPageMenuBarFontSize, .keyDashboardMenuBarPageAdjustsTheMenuBarFontSize, keywords: sizes)
-        row(.keyDashboardMenuBarPageMenuBarIconSize, .keyDashboardMenuBarPageAdjustsTheMenuBarIconSize, keywords: sizes)
+        row(.keyDashboardMenuBarPageMenuBarFontSize, .keyDashboardMenuBarPageAdjustsTheMenuBarFontSize,
+            keywords: sizes + [.keyDashboardMenuBarPageLarge1310PtMedium1179PtSmall1048Pt])
+        row(.keyDashboardMenuBarPageMenuBarIconSize, .keyDashboardMenuBarPageAdjustsTheMenuBarIconSize,
+            keywords: sizes + [.keyDashboardMenuBarPageLarge20PtMedium18PtSmall16Pt])
         heading(.keyDashboardMenuBarPositionAdjustments)
-        row(.keyDashboardMenuBarPageIconOffset, .keyDashboardMenuBarIconVerticalPositionDetail)
-        row(.keyDashboardMenuBarPageAmountOffset, .keyDashboardMenuBarAmountVerticalPositionDetail)
-        row(.keyDashboardMenuBarPageMenuBarWidth, .keyDashboardMenuBarItemSpacingDetail)
+        row(.keyDashboardMenuBarPageIconOffset, .keyDashboardMenuBarIconVerticalPositionDetail,
+            keywords: [.keyDashboardMenuBarPageAdjustsVerticalPositionFrom100PtDownTo100PtUpDefault0Pt])
+        row(.keyDashboardMenuBarPageAmountOffset, .keyDashboardMenuBarAmountVerticalPositionDetail,
+            keywords: [.keyDashboardMenuBarPageAdjustsVerticalPositionFrom100PtDownTo100PtUpDefault0Pt2])
+        row(.keyDashboardMenuBarPageMenuBarWidth, .keyDashboardMenuBarItemSpacingDetail,
+            keywords: [.keyDashboardMenuBarPageAdjustsMenuBarWidthFrom100PtNarrowTo100PtWideDefault0Pt,
+                       .keyDashboardMenuBarPageNarrow, .keyDashboardMenuBarPageWide])
         row(.keyCommonRestoreDefaults)
 
         start(.menu)
@@ -234,7 +262,8 @@ struct DashboardSettingsIndex {
         row(.keyDashboardMenuPageDisplayedColors, .keyDashboardMenuPageDisplayedColorsDescription,
             keywords: [.keyDashboardMenuPageColorRed, .keyDashboardMenuPageColorOrange,
                        .keyDashboardMenuPageColorYellow, .keyDashboardMenuPageColorGreen])
-        row(.keyDashboardMenuPageLowBalanceDisplayThreshold, .keyDashboardMenuPageAfterARechargeKeepTheProgressBarRedWhileTheBalanceRemainsBelowThisAmount)
+        row(.keyDashboardMenuPageLowBalanceDisplayThreshold, .keyDashboardMenuPageAfterARechargeKeepTheProgressBarRedWhileTheBalanceRemainsBelowThisAmount,
+            keywords: [.keyDashboardMenuPageEnterAnAmountOfAtLeast001WithUpToTwoDecimalPlaces])
         heading(.keyCodexBankedResetTitle)
         row(.keyDashboardMenuPageShowBankedReset, .keyDashboardMenuPageShowBankedResetDescription)
         row(.keyDashboardMenuPageBankedResetDisplayMode, .keyDashboardMenuPageBankedResetDisplayModeDescription,
@@ -252,6 +281,7 @@ struct DashboardSettingsIndex {
         row(.keyDashboardMenuPageOpenChatgpt, .keyDashboardMenuPageShowChatgpt)
         row(.keyDashboardMenuPageOpenCcSwitch, .keyDashboardMenuPageShowTheCcSwitchMainWindow)
         row(.keyDashboardMenuPageViewStatus, .keyDashboardMenuPageShowCustomizableServiceStatusLinks,
+            keywords: [.keyDashboardMenuPageShowStatusLinksInTheMenuBar, .keyDashboardMenuPageShowStatusLinksInTheMenuBar2],
             extraKeywords: context.statusLinks.flatMap { [$0.title, $0.url] })
         heading(.keyDashboardMenuPageStatusLinks)
         row(.keyStatusLinksEditorRestoreDefaults)
@@ -259,25 +289,46 @@ struct DashboardSettingsIndex {
         start(.advanced)
         heading(.keyDashboardAdvancedPageEgressGuard)
         row(.keyDashboardAdvancedPageEgressGuardEnabled, .keyDashboardAdvancedPageEgressGuardEnabledDetail)
+        add(LocalizationKey.keyDashboardAdvancedPageEgressGuardAllowed.rawValue,
+            localized(.keyDashboardAdvancedPageEgressGuardAllowed), titleKey: .keyDashboardAdvancedPageEgressGuardAllowed,
+            keywords: [.keyDashboardAdvancedPageEgressGuardAddTitle, .keyDashboardAdvancedPageEgressGuardAddPlaceholder,
+                       .keyDashboardAdvancedPageEgressGuardColumnAvailable, .keyDashboardAdvancedPageEgressGuardColumnIp,
+                       .keyDashboardAdvancedPageEgressGuardRemove].map(localized),
+            descriptions: [localized(.keyDashboardAdvancedPageEgressGuardAllowedEmpty)], kind: .card(expandFor: []))
         row(.keyDashboardAdvancedPageEgressGuardDetect)
         add(LocalizationKey.keyDashboardAdvancedPageEgressGuardFootnote.rawValue, localized(.keyDashboardAdvancedPageEgressGuard), titleKey: .keyDashboardAdvancedPageEgressGuard,
             descriptions: [localized(.keyDashboardAdvancedPageEgressGuardFootnote)], kind: .card(expandFor: []))
         heading(.keyDashboardAdvancedPageSourceValidity)
         row(.keyDashboardAdvancedPageSourceValidityOauth,
+            .keyDashboardAdvancedOfficialValidityDependency,
+            keywords: [.keyClaudeQuotaCalibrationOffLink],
             extraKeywords: durations(.keyDashboardAdvancedPageValidityMinutes, context.oauthValidityChoices, unit: 60))
-        row(.keyDashboardAdvancedPageSourceValidityMod,
-            extraKeywords: durations(.keyDashboardAdvancedPageValidityMinutes, AppPreferences.claudeLocalValidityOptions, unit: 60))
+        add(LocalizationKey.keyDashboardAdvancedPageSourceValidityMod.rawValue,
+            localized(.keyDashboardAdvancedPageSourceValidityMod), titleKey: .keyDashboardAdvancedPageSourceValidityMod,
+            keywords: durations(.keyDashboardAdvancedPageValidityMinutes, AppPreferences.claudeLocalValidityOptions, unit: 60),
+            descriptions: [DashboardAdvancedPage.validityWarning(calibrationInterval: context.calibrationInterval, language: context.language)])
+        add(LocalizationKey.keyClaudeTimelineTitle.rawValue, localized(.keyClaudeTimelineTitle), titleKey: .keyClaudeTimelineTitle,
+            keywords: [.sourceMod, .sourceOAuthAPI].map { StatusSlotText.appLocalize(text: $0, language: context.language) },
+            kind: .card(expandFor: []))
         heading(.keyDashboardAdvancedPageDiagnostics)
         row(.keyDashboardAdvancedPageDebugLog, .keyDashboardAdvancedPageRecordsRuntimeStatusAndErrors,
-            keywords: [.keyDashboardAdvancedPageShowInFinder, .keyDashboardLogsPageExport])
+            keywords: [.keyDashboardAdvancedPageShowInFinder, .keyDashboardLogsPageExport, .keyDashboardLogsPageSearch,
+                       .keyDashboardLogsPageFilterAll, .keyDashboardLogsPageFilterAccessibility,
+                       .keyDashboardLogsPageFilterInfo, .keyDashboardLogsPageFilterWarning, .keyDashboardLogsPageFilterError,
+                       .keyDashboardLogsPageClearFilters, .keyDashboardLogsPageCopyLine, .keyDashboardLogsPageCopyMessage,
+                       .keyDashboardLogsPageFilterCategory, .keyDashboardLogsPageLocalTime, .keyDashboardLogsPageSession,
+                       .keyDashboardLogsPageLevelInfo, .keyDashboardLogsPageLevelWarning, .keyDashboardLogsPageLevelDebug])
 
         start(.about)
-        add(LocalizationKey.keyDashboardAboutPageVersionValue.rawValue, version.title, titleKey: .keyDashboardAboutPageVersionValue, titleArguments: [version.value], keywords: [version.number])
+        add(LocalizationKey.keyDashboardAboutPageVersionValue.rawValue, version.title, titleKey: .keyDashboardAboutPageVersionValue,
+            titleArguments: [version.value], keywords: [version.number, "BalanceBar", "Dev", "Beta"]
+                + [.keyDashboardAboutPageCopyVersionHelp, .keyDashboardAboutPageCopyVersion, .keyDashboardAboutPageFormal].map(localized),
+            descriptions: [localized(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer)])
         heading(.keyDashboardAboutPageVersionAndUpdate)
         row(.keyDashboardAboutPageSoftwareUpdate, keywords: [.keyDashboardGeneralAndRefreshPagesViewReleaseNotes])
         row(.keyDashboardAboutPageBuild, extraKeywords: [
             version.buildDescription, version.buildDestination?.absoluteString ?? "", localized(.keyDashboardAboutPageLocalBuild)
-        ])
+        ] + [.keyDashboardAboutPageDevBuild, .keyDashboardAboutPageReleaseBuild, .keyDashboardAboutPageGithubActionsBuildHelp].map(localized))
         row(.keyDashboardAboutPageSystem)
         heading(.keyDashboardAboutPageLinks)
         add("about.link.github", localized(.keyDashboardAboutPageGithubRepository), titleKey: .keyDashboardAboutPageGithubRepository,
@@ -292,7 +343,7 @@ struct DashboardSettingsIndex {
         add("about.link.ccSwitch", "CC Switch", keywords: [DashboardAboutPage.ccSwitchRepositoryURL.absoluteString],
             descriptions: [localized(.keyDashboardAboutPageCCSwitchDetail)])
         group = nil
-        row(.keyDashboardAboutPageLicense, extraKeywords: ["MIT"])
+        row(.keyDashboardAboutPageLicense, extraKeywords: ["MIT", "MIT License"])
         row(.keyDashboardAboutPageAcknowledgments)
         return Self(entries: entries)
     }
@@ -403,6 +454,10 @@ struct DashboardSettingsIndex {
             return (entry, (score, kindRank, order))
         }.sorted { $0.rank < $1.rank }.map(\.entry)
     }
+}
+
+protocol DashboardSearchTitledView: AnyObject {
+    var settingsSearchTitleLabel: NSTextField { get }
 }
 
 private var searchIDAssociation: UInt8 = 0
