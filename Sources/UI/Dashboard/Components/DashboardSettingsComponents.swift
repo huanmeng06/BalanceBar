@@ -345,7 +345,8 @@ enum DashboardSettingsComponents {
 
     @discardableResult
     static func reveal(
-        _ target: NSView, matching query: String = "", kind: DashboardSettingsIndex.Entry.Kind = .setting
+        _ target: NSView, matching query: String = "", kind: DashboardSettingsIndex.Entry.Kind = .setting,
+        reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     ) -> NSView? {
         guard kind != .page else { return nil }
         target.window?.layoutIfNeeded()
@@ -386,22 +387,25 @@ enum DashboardSettingsComponents {
         }
         let animationStart = CACurrentMediaTime() + revealHighlightDelay
         if highlightsOwnBackground {
-            flashOwnRevealBackground(on: target, startingAt: animationStart)
+            flashOwnRevealBackground(on: target, startingAt: animationStart, reduceMotion: reduceMotion)
             return target
         }
         let highlightOwner: NSView
         if kind == .setting {
             highlightOwner = target
-            flashRevealHighlight(on: highlightOwner, startingAt: animationStart)
+            flashRevealHighlight(on: highlightOwner, startingAt: animationStart, reduceMotion: reduceMotion)
         } else {
             highlightOwner = section?.cardView as NSView? ?? target
             removeRevealHighlight(from: highlightOwner)
         }
-        flashRevealMarkers(matches, ownedBy: highlightOwner, words: words, startingAt: animationStart)
+        flashRevealMarkers(matches, ownedBy: highlightOwner, startingAt: animationStart, reduceMotion: reduceMotion)
         return highlightOwner
     }
 
-    static func flashRevealHighlight(on row: NSView, startingAt start: CFTimeInterval? = nil) {
+    static func flashRevealHighlight(
+        on row: NSView, startingAt start: CFTimeInterval? = nil,
+        reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ) {
         let card = row as? SettingsSectionCardView ?? row.superview as? SettingsSectionCardView
         let visibleRows = card?.arrangedSubviews.filter {
             !$0.isHidden && ($0 as? NSBox)?.boxType != .separator
@@ -442,7 +446,6 @@ enum DashboardSettingsComponents {
 
         let base = NSColor.clear.cgColor
         let accent = revealBackgroundColor(for: row)
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         highlight.backgroundColor = reduceMotion ? accent : base
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -461,13 +464,13 @@ enum DashboardSettingsComponents {
         }
     }
 
-    private static func flashOwnRevealBackground(on target: NSView, startingAt start: CFTimeInterval) {
+    private static func flashOwnRevealBackground(on target: NSView, startingAt start: CFTimeInterval, reduceMotion: Bool) {
         guard let layer = target.layer else { return }
         removeRevealHighlight(from: target)
         let base = layer.backgroundColor ?? NSColor.clear.cgColor
         let accent = revealBackgroundColor(for: target, over: NSColor(cgColor: base))
         let animation: CAPropertyAnimation
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if reduceMotion {
             let hold = CABasicAnimation(keyPath: "backgroundColor")
             hold.fromValue = accent
             hold.toValue = accent
@@ -502,13 +505,16 @@ enum DashboardSettingsComponents {
     static func removeRevealHighlight(from row: NSView?) {
         guard let row else { return }
         row.layer?.removeAnimation(forKey: revealHighlightAnimationKey)
-        let backgrounds = row.layer?.sublayers?.filter { $0.name == revealHighlightAnimationKey } ?? []
-        for layer in backgrounds {
+        for layer in revealBackgroundLayers(on: row) {
             layer.removeAllAnimations()
             layer.removeFromSuperlayer()
         }
         revealMarkers(on: row).forEach { $0.removeFromSuperview() }
         objc_setAssociatedObject(row, &revealMarkersKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func revealBackgroundLayers(on owner: NSView) -> [CALayer] {
+        owner.layer?.sublayers?.filter { $0.name == revealHighlightAnimationKey } ?? []
     }
 
     static let revealHighlightAnimationKey = "settingsRowRevealHighlight"
@@ -519,6 +525,8 @@ enum DashboardSettingsComponents {
     private static let revealFadeDuration: TimeInterval = 0.6
     private static let revealAnimationDuration = revealStrokeDuration + revealHoldDuration + revealFadeDuration
     static let revealHighlightDuration = revealHighlightDelay + revealAnimationDuration
+    static let revealResizeFadeDuration: TimeInterval = 0.15
+    private(set) static var revealBitmapDrawCountForTesting = 0
     private static var revealMarkersKey: UInt8 = 0
 
     private static func revealAnimation(
@@ -544,7 +552,6 @@ enum DashboardSettingsComponents {
     private struct RevealTextMatch {
         let label: NSControl
         let rects: [NSRect]
-        let usesWholeTitle: Bool
     }
 
     private static func revealTextFields(
@@ -592,13 +599,15 @@ enum DashboardSettingsComponents {
         title: NSControl?, labels: [NSControl], words: [String]
     ) -> [RevealTextMatch] {
         guard !words.isEmpty else { return [] }
-        func match(in label: NSControl, usesWholeTitle: Bool = false) -> RevealTextMatch? {
-            let rects = revealTextRects(in: label, words: words, usesWholeTitle: usesWholeTitle)
+        func match(in label: NSControl, ranges: [NSRange]) -> RevealTextMatch? {
+            let rects = revealTextRects(in: label, ranges: ranges)
             guard !rects.isEmpty else { return nil }
-            return RevealTextMatch(label: label, rects: rects, usesWholeTitle: usesWholeTitle)
+            return RevealTextMatch(label: label, rects: rects)
         }
-        let found = labels.compactMap { match(in: $0) }
-        guard found.isEmpty, let title, let fallback = match(in: title, usesWholeTitle: true) else { return found }
+        let found = labels.compactMap { match(in: $0, ranges: revealRanges(in: $0, words: words)) }
+        guard found.isEmpty, let title,
+              let fallback = match(in: title, ranges: [NSRange(location: 0, length: revealText(in: title).length)])
+        else { return found }
         return [fallback]
     }
 
@@ -633,11 +642,6 @@ enum DashboardSettingsComponents {
         return rects
     }
 
-    private static func revealTextRects(in label: NSControl, words: [String], usesWholeTitle: Bool) -> [NSRect] {
-        let ranges = usesWholeTitle ? [NSRange(location: 0, length: revealText(in: label).length)]
-            : revealRanges(in: label, words: words)
-        return revealTextRects(in: label, ranges: ranges)
-    }
 
     // The native cell measures and paints with its own insets, fallback fonts,
     // and glyph bearings. Use the native draw for both axes so a glyph that
@@ -663,6 +667,7 @@ enum DashboardSettingsComponents {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: label.isFlipped)
         label.effectiveAppearance.performAsCurrentDrawingAppearance {
+            revealBitmapDrawCountForTesting += 1
             cell.drawInterior(withFrame: label.bounds, in: label)
         }
         NSGraphicsContext.restoreGraphicsState()
@@ -735,17 +740,16 @@ enum DashboardSettingsComponents {
     }
 
     private static func flashRevealMarkers(
-        _ matches: [RevealTextMatch], ownedBy owner: NSView, words: [String], startingAt start: CFTimeInterval
+        _ matches: [RevealTextMatch], ownedBy owner: NSView, startingAt start: CFTimeInterval, reduceMotion: Bool
     ) {
         guard !matches.isEmpty else { return }
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let markers = matches.compactMap { match -> RevealMarkerView? in
             guard let parent = match.label.superview else { return nil }
-            let marker = RevealMarkerView(
-                label: match.label, words: words, usesWholeTitle: match.usesWholeTitle,
-                startingAt: start, reduceMotion: reduceMotion
-            )
-            marker.install(in: parent, initialRects: match.rects)
+            let marker = RevealMarkerView(label: match.label, startingAt: start, reduceMotion: reduceMotion)
+            marker.install(in: parent, rects: match.rects)
+            marker.onResize = { [weak owner] in
+                if let owner { finishResizedReveal(on: owner, reduceMotion: reduceMotion) }
+            }
             return marker
         }
         objc_setAssociatedObject(owner, &revealMarkersKey, markers, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -757,24 +761,48 @@ enum DashboardSettingsComponents {
         }
     }
 
+    private static func finishResizedReveal(on owner: NSView, reduceMotion: Bool) {
+        let markers = revealMarkers(on: owner)
+        guard !markers.isEmpty else { return }
+        if reduceMotion {
+            removeRevealHighlight(from: owner)
+            return
+        }
+        for marker in markers { marker.onResize = nil }
+        let layers = markers.compactMap(\.layer) + revealBackgroundLayers(on: owner)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for layer in layers {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
+            fade.toValue = 0
+            fade.duration = revealResizeFadeDuration
+            layer.opacity = 0
+            layer.add(fade, forKey: "settingsRevealResizeFade")
+        }
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + revealResizeFadeDuration) { [weak owner] in
+            guard let owner, revealMarkers(on: owner) == markers else { return }
+            removeRevealHighlight(from: owner)
+        }
+    }
+
     final class RevealMarkerView: NSView {
         private(set) weak var label: NSControl?
-        private let words: [String]
-        private let usesWholeTitle: Bool
+        var onResize: (() -> Void)?
         private let start: CFTimeInterval
         private let reduceMotion: Bool
-        private var measuredSize: NSSize?
+        private let initialSize: NSSize
         private var bands: [CAShapeLayer] = []
 
         override var isFlipped: Bool { label?.isFlipped ?? false }
         override var alignmentRectInsets: NSEdgeInsets { label?.alignmentRectInsets ?? .init() }
 
-        init(label: NSControl, words: [String], usesWholeTitle: Bool, startingAt start: CFTimeInterval, reduceMotion: Bool) {
+        init(label: NSControl, startingAt start: CFTimeInterval, reduceMotion: Bool) {
             self.label = label
-            self.words = words
-            self.usesWholeTitle = usesWholeTitle
             self.start = start
             self.reduceMotion = reduceMotion
+            initialSize = label.bounds.size
             super.init(frame: label.frame)
             translatesAutoresizingMaskIntoConstraints = false
             wantsLayer = true
@@ -785,7 +813,7 @@ enum DashboardSettingsComponents {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
-        func install(in parent: NSView, initialRects: [NSRect]? = nil) {
+        func install(in parent: NSView, rects: [NSRect]) {
             guard let label else { return }
             parent.wantsLayer = true
             label.wantsLayer = true
@@ -796,10 +824,7 @@ enum DashboardSettingsComponents {
                 topAnchor.constraint(equalTo: label.topAnchor),
                 bottomAnchor.constraint(equalTo: label.bottomAnchor),
             ])
-            if let initialRects {
-                measuredSize = label.bounds.size
-                updateBands(initialRects, in: label)
-            }
+            installBands(rects, in: label)
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -812,14 +837,15 @@ enum DashboardSettingsComponents {
 
         override func layout() {
             super.layout()
-            guard let label, label.bounds.size != measuredSize else { return }
-            measuredSize = label.bounds.size
-            updateBands(revealTextRects(in: label, words: words, usesWholeTitle: usesWholeTitle), in: label)
+            guard let label, label.bounds.size != initialSize else { return }
+            onResize?()
         }
 
         override func viewDidMoveToSuperview() {
             super.viewDidMoveToSuperview()
-            if superview == nil { removeBands() }
+            guard superview == nil else { return }
+            onResize = nil
+            removeBands()
         }
 
         private func removeBands() {
@@ -830,17 +856,13 @@ enum DashboardSettingsComponents {
             bands.removeAll()
         }
 
-        private func updateBands(_ rects: [NSRect], in label: NSControl) {
+        private func installBands(_ rects: [NSRect], in label: NSControl) {
             guard let layer else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
-            let rebuild = rects.count != bands.count
-            if rebuild {
-                removeBands()
-                bands = rects.map { _ in makeBand(in: layer, for: label) }
-            }
-            for (band, original) in zip(bands, rects) {
+            for original in rects {
+                let band = makeBand(in: layer, for: label)
                 var rect = original.offsetBy(dx: -label.bounds.minX, dy: -label.bounds.minY)
                 if isFlipped != layer.isGeometryFlipped { rect.origin.y = label.bounds.height - rect.maxY }
                 rect = rect.insetBy(dx: -2, dy: 0)
@@ -850,6 +872,7 @@ enum DashboardSettingsComponents {
                 path.move(to: CGPoint(x: 0, y: rect.height / 2))
                 path.addLine(to: CGPoint(x: rect.width, y: rect.height / 2))
                 band.path = path
+                bands.append(band)
             }
         }
 

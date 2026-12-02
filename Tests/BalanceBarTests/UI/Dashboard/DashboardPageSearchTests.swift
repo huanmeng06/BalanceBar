@@ -2026,7 +2026,7 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
-    func testClaudeFootnoteMarkersFollowWrappingWithoutRestarting() throws {
+    func testClaudeFootnoteMarksEachUpdateWithoutStrayBandsAtDifferentWidths() throws {
         let copy = DashboardGeneralPage.claudeSourcesFootnoteParts(calibrationInterval: 300, language: .simplifiedChinese)
         let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")],
                                        footnote: copy.summary, footnoteDetail: copy.detail)
@@ -2035,16 +2035,7 @@ extension DashboardPageSearchTests {
         defer { window.orderOut(nil) }
         let summary = try XCTUnwrap(card.footnoteLabel)
         let detail = try XCTUnwrap(card.footnoteDetailLabel)
-        let owner = DashboardSettingsComponents.reveal(card, matching: "更新", kind: .card(expandFor: []))
-        let view = try XCTUnwrap(revealMarkerView(at: detail))
-        let initialBands = revealMarkers(at: detail)
-        let initialStart = initialBands.first?.animation(forKey: "opacity")?.beginTime
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            XCTAssertNotNil(initialStart)
-        }
-        var bandCounts: [Int] = []
-        var previousBands: [CAShapeLayer] = []
-        for (step, width) in [CGFloat(520), 453, 760, 520].enumerated() {
+        for width: CGFloat in [520, 453, 760] {
             window.setContentSize(NSSize(width: width, height: 400))
             window.layoutIfNeeded()
             page.settleInitialLayout()
@@ -2052,50 +2043,87 @@ extension DashboardPageSearchTests {
             let detailInk = try (0..<2).flatMap { occurrence in
                 inkLines(try bitmapInk(in: detail, matching: "更新", occurrence: occurrence))
             }
-            window.layoutIfNeeded()
-            view.layoutSubtreeIfNeeded()
-            XCTAssertTrue(revealMarkerView(at: detail) === view)
-            XCTAssertEqual(view.frame, detail.frame)
-            let bands = revealMarkers(at: detail)
-            bandCounts.append(bands.count)
-            if step == 3 { XCTAssertEqual(bands, previousBands) }
-            for band in bands {
-                XCTAssertEqual(band.animation(forKey: "opacity")?.beginTime, initialStart)
-            }
+            let owner = DashboardSettingsComponents.reveal(card, matching: "更新", kind: .card(expandFor: []))
             assertRevealBands(at: summary, matchInk: inkLines(summaryInk))
             assertRevealBands(at: detail, matchInk: detailInk)
-            previousBands = bands
+            DashboardSettingsComponents.removeRevealHighlight(from: owner)
         }
-        XCTAssertEqual(bandCounts, [2, 3, 2, 2])
-        DashboardSettingsComponents.removeRevealHighlight(from: owner)
-        XCTAssertNil(view.superview)
     }
 
     @MainActor
-    func testRevealMarkerFollowsStaticLabelWhenMotionIsReduced() throws {
-        let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")],
-                                       footnote: "更新后请等待处理完成再更新")
+    func testResizeEndsAllRevealHighlightsWithoutRedrawingBitmaps() async throws {
+        let row = SettingsRowView(title: "Refresh settings", detail: "Refresh the quota values displayed in the menu bar.")
+        let card = SettingsSectionView(title: "Settings", contentViews: [row])
+        let (page, window) = mountRevealCard(card, width: 520)
+        defer { window.orderOut(nil) }
+
+        for reduceMotion in [false, true] {
+            window.setContentSize(NSSize(width: 520, height: 400))
+            window.layoutIfNeeded()
+            page.settleInitialLayout()
+            let beforeReveal = DashboardSettingsComponents.revealBitmapDrawCountForTesting
+            DashboardSettingsComponents.reveal(row, matching: "Refresh", reduceMotion: reduceMotion)
+            let drawCount = DashboardSettingsComponents.revealBitmapDrawCountForTesting
+            XCTAssertGreaterThan(drawCount, beforeReveal)
+            let title = try XCTUnwrap(revealMarkerView(at: row.titleLabel))
+            let detail = try XCTUnwrap(revealMarkerView(at: row.detailLabel))
+            let background = try XCTUnwrap(revealHighlight(on: row))
+            let layers = [try XCTUnwrap(title.layer), try XCTUnwrap(detail.layer), background]
+            let width = row.detailLabel.bounds.width
+            window.setContentSize(NSSize(width: 370, height: 400))
+            window.layoutIfNeeded()
+            page.settleInitialLayout()
+            for marker in [title, detail] { marker.layoutSubtreeIfNeeded() }
+            XCTAssertNotEqual(row.detailLabel.bounds.width, width)
+            let fades = layers.map { $0.animation(forKey: "settingsRevealResizeFade") }
+            if reduceMotion {
+                XCTAssertTrue(fades.allSatisfy { $0 == nil })
+            } else {
+                XCTAssertEqual(fades.compactMap { $0?.duration }, Array(repeating: 0.15, count: layers.count))
+                try await Task.sleep(for: .seconds(0.25))
+            }
+            XCTAssertNil(title.superview)
+            XCTAssertNil(detail.superview)
+            XCTAssertNil(background.superlayer)
+            XCTAssertEqual(DashboardSettingsComponents.revealBitmapDrawCountForTesting, drawCount)
+        }
+    }
+
+    @MainActor
+    func testRevealMarkerSurvivesRepeatedLayoutAndLabelTranslation() throws {
+        let label = NSTextField(labelWithString: "Refresh")
+        let container = NSView()
+        container.addSubview(label)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let leading = label.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10)
+        NSLayoutConstraint.activate([
+            leading,
+            label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            container.heightAnchor.constraint(equalToConstant: 44)
+        ])
+        let card = SettingsSectionView(title: "Settings", contentViews: [container])
         let (_, window) = mountRevealCard(card, width: 520)
         defer { window.orderOut(nil) }
-        let label = try XCTUnwrap(card.footnoteLabel)
-        let parent = try XCTUnwrap(label.superview)
-        let view = DashboardSettingsComponents.RevealMarkerView(
-            label: label, words: ["更新"], usesWholeTitle: false, startingAt: CACurrentMediaTime(), reduceMotion: true
-        )
-        view.install(in: parent)
-        for width: CGFloat in [520, 260] {
-            window.setContentSize(NSSize(width: width, height: 400))
-            window.layoutIfNeeded()
+        let owner = DashboardSettingsComponents.reveal(label, matching: "Refresh", reduceMotion: true)
+        defer { DashboardSettingsComponents.removeRevealHighlight(from: owner) }
+        let view = try XCTUnwrap(revealMarkerView(at: label))
+        let size = label.bounds.size
+        let origin = label.frame.origin
+        let drawCount = DashboardSettingsComponents.revealBitmapDrawCountForTesting
+        for _ in 0..<2 {
+            view.needsLayout = true
             view.layoutSubtreeIfNeeded()
-            let ink = try (0..<2).map { try bitmapInk(in: label, matching: "更新", occurrence: $0) }
-            XCTAssertEqual(view.frame, label.frame)
-            assertRevealBands(at: label, matchInk: ink)
-            for band in revealMarkers(at: label) {
-                XCTAssertEqual(band.opacity, 1)
-                XCTAssertEqual(band.strokeEnd, 1)
-                XCTAssertTrue(band.animationKeys()?.isEmpty ?? true)
-            }
+            XCTAssertNotNil(view.superview)
         }
+        leading.constant += 20
+        window.layoutIfNeeded()
+        view.needsLayout = true
+        view.layoutSubtreeIfNeeded()
+        XCTAssertNotEqual(label.frame.origin, origin)
+        XCTAssertEqual(label.bounds.size, size)
+        XCTAssertEqual(view.frame, label.frame)
+        XCTAssertNotNil(view.superview)
+        XCTAssertEqual(DashboardSettingsComponents.revealBitmapDrawCountForTesting, drawCount)
     }
 
     @MainActor
@@ -2107,7 +2135,7 @@ extension DashboardPageSearchTests {
         DashboardSettingsComponents.reveal(row, matching: "Refresh")
         let view = try XCTUnwrap(revealMarkerView(at: row.titleLabel))
         try await Task.sleep(for: .seconds(0.8))
-        window.setContentSize(NSSize(width: 370, height: 400))
+        window.setContentSize(NSSize(width: 520, height: 470))
         window.layoutIfNeeded()
         view.layoutSubtreeIfNeeded()
         XCTAssertNotNil(view.superview)
