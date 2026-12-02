@@ -1815,6 +1815,66 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testSearchResultFinishesAnInFlightFootnoteExpansionBeforeHighlighting() async throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        composition.applySearchQueryForTesting("登录过期")
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue
+        })
+        let card = try XCTUnwrap(composition.currentHostedPageContentForTesting()
+            .settingsSearchTarget(result.id) as? SettingsSectionView)
+        let detail = try XCTUnwrap(card.footnoteDetailLabel)
+        XCTAssertFalse(card.isFootnoteDetailExpanded)
+
+        card.setFootnoteDetailExpanded(true, animated: true)
+        XCTAssertTrue(card.isFootnoteDetailExpanded)
+        XCTAssertTrue(card.isFootnoteDetailAnimatingForTesting)
+        XCTAssertLessThan(detail.alphaValue, 1)
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+
+        XCTAssertTrue(card.isFootnoteDetailExpanded)
+        XCTAssertFalse(card.isFootnoteDetailAnimatingForTesting)
+        XCTAssertEqual(detail.alphaValue, 1)
+        XCTAssertTrue(detail.contentFilters.isEmpty)
+        XCTAssertEqual(revealMarkers(at: detail).count, 1)
+        XCTAssertNil(revealHighlight(on: card.cardView))
+    }
+
+    @MainActor
+    func testStatusLinksGroupRevealsAndMarksTheViewStatusTitle() async throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
+        composition.applySearchQueryForTesting("状态链接")
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyDashboardMenuPageStatusLinks.rawValue
+        })
+        XCTAssertEqual(result.kind, .group)
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+
+        XCTAssertEqual(composition.section, .menu)
+        let content = composition.currentHostedPageContentForTesting()
+        let row = try XCTUnwrap(content.settingsSearchTarget(LocalizationKey.keyDashboardMenuPageViewStatus.rawValue) as? SettingsRowView)
+        let card = try XCTUnwrap(SettingsSectionView.enclosing(row))
+        XCTAssertEqual(row.titleLabel.stringValue, "查看状态")
+        XCTAssertEqual(revealMarkers(at: row.titleLabel).count, 1)
+        XCTAssertNil(revealHighlight(on: row))
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
+        XCTAssertTrue(clip.bounds.intersects(row.titleLabel.convert(row.titleLabel.bounds, to: clip)))
+    }
+
+    @MainActor
     func testAllowlistGroupAndSettingHighlightOnlyTheirOwnLabels() async throws {
         let previousLanguage = AppLanguage.selected
         AppLanguage.selected = .simplifiedChinese

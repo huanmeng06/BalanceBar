@@ -849,8 +849,12 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
             title: tr(.keyDashboardMenuPageOpenProject),
             contentViews: quickLinkRows
         )
-        let statusLinks = SettingsSectionView(title: "", contentViews: [statusRow, editorHost])
-        editorHost.searchable(as: .keyDashboardMenuPageStatusLinks)
+        let statusLinks = SettingsSectionView(
+            searchID: .keyDashboardMenuPageStatusLinks,
+            title: "",
+            contentViews: [statusRow, editorHost]
+        )
+        statusLinks.searchGroupTitleLabel = statusRow.titleLabel
         var sections: [[NSView]] = [[progressBar, progressColors], [bankedReset], [resetProbability], [items], [quickLinks, statusLinks]]
         if let balanceDisplay {
             sections.insert([balanceDisplay], at: 0)

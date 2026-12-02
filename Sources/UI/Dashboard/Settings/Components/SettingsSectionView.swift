@@ -127,8 +127,11 @@ final class SettingsSectionView: NSView {
     /// origin. Reduce Motion, or no window, switches at once.
     func setFootnoteDetailExpanded(_ expanded: Bool, animated: Bool) {
         guard let label = footnoteDetailLabel, let clip = footnoteDetailClip,
-              let heightConstraint = footnoteDetailClipHeight,
-              expanded != isFootnoteDetailExpanded else { return }
+              let heightConstraint = footnoteDetailClipHeight else { return }
+        guard expanded != isFootnoteDetailExpanded else {
+            if !animated, footnoteDetailSpring != nil { finishFootnoteDetailTransition() }
+            return
+        }
         isFootnoteDetailExpanded = expanded
         onFootnoteDetailExpansionChanged?()
         let animate = animated && window != nil
