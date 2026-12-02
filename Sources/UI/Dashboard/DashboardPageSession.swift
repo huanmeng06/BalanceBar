@@ -128,13 +128,14 @@ final class DashboardPageSession {
         let navigationSidebar = sourceList.makeSidebar()
         self.navigationSidebar = navigationSidebar
         let results = sidebarSearchController ?? DashboardSidebarSearchController(
-            layoutPolicy: sidebarScrollLayoutPolicy, capabilities: platformCapabilities
+            layoutPolicy: sidebarScrollLayoutPolicy, capabilities: platformCapabilities,
+            searchHeader: toolbarController.sidebarSearchView
         )
         sidebarSearchController = results
         results.onOpen = { [weak self] result in self?.openSearchResult(result) }
         toolbarController.onFocusSearchResults = { [weak results] in results?.focusFirst() == true }
         toolbarController.onOpenFirstSearchResult = { [weak results] in results?.openFirst() == true }
-        let sidebar = isShowingSearchResults ? results.scrollView : navigationSidebar
+        let sidebar = isShowingSearchResults ? results.view : navigationSidebar
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         accessoryHost.platformCapabilities = platformCapabilities
         let splitController: DashboardSplitViewController
@@ -161,20 +162,20 @@ final class DashboardPageSession {
         windowController.attachShell(splitController, toolbar: toolbarController, accessoryHost: accessoryHost)
     }
 
-    func showSidebarSearchResults(_ entries: [DashboardSettingsIndex.Entry]?) {
+    func showSidebarSearchResults(_ entries: [DashboardSettingsIndex.Entry]?, query: String) {
         guard let navigationSidebar, let sidebarSearchController, let sidebarSplit else { return }
         let showing = entries != nil
         if isShowingSearchResults != showing {
             isShowingSearchResults = showing
             cancelPendingSidebarSelection()
-            let replacement = showing ? sidebarSearchController.scrollView : navigationSidebar
+            let replacement = showing ? sidebarSearchController.view : navigationSidebar
             sidebarSplit.replaceSidebar(with: replacement)
             if !showing {
                 sourceListController?.applySelection(selectedProviderID == nil ? section : nil)
             }
             DashboardKeyViewLoop.invalidate(window)
         }
-        if let entries { sidebarSearchController.update(entries) }
+        if let entries { sidebarSearchController.update(entries, query: query) }
         else { sidebarSearchController.clear() }
     }
 

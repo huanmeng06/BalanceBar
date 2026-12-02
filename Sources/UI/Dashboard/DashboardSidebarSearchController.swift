@@ -11,16 +11,18 @@ final class DashboardSearchResultsTableView: NSTableView {
 }
 
 final class DashboardSidebarSearchController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    let scrollView = NSScrollView()
+    let view = NSView()
+    private let scrollView = NSScrollView()
     let table = DashboardSearchResultsTableView()
-    private let emptyLabel = NSTextField(labelWithString: "")
+    private let emptyView: DashboardSidebarSearchEmptyView
     private let showsDarkIcons: Bool
     private(set) var results: [DashboardSettingsIndex.Entry] = []
     var onOpen: ((DashboardSettingsIndex.Entry) -> Void)?
     private var isUpdating = false
 
-    init(layoutPolicy: DashboardSidebarScrollLayoutPolicy, capabilities: DashboardPlatformCapabilities) {
+    init(layoutPolicy: DashboardSidebarScrollLayoutPolicy, capabilities: DashboardPlatformCapabilities, searchHeader: NSView) {
         showsDarkIcons = capabilities.usesNativeWindowSurface
+        emptyView = DashboardSidebarSearchEmptyView(searchHeader: searchHeader)
         super.init()
         let column = NSTableColumn(identifier: .init("settingsSearch"))
         column.resizingMask = .autoresizingMask
@@ -41,21 +43,21 @@ final class DashboardSidebarSearchController: NSObject, NSTableViewDataSource, N
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         layoutPolicy.apply(to: scrollView)
-        emptyLabel.textColor = .secondaryLabelColor
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        table.addSubview(emptyLabel)
-        NSLayoutConstraint.activate([
-            emptyLabel.leadingAnchor.constraint(equalTo: table.leadingAnchor, constant: 12),
-            emptyLabel.topAnchor.constraint(equalTo: table.topAnchor, constant: 10),
-        ])
+        for child in [scrollView, emptyView] {
+            child.frame = view.bounds
+            child.autoresizingMask = [.width, .height]
+            view.addSubview(child)
+        }
     }
 
-    func update(_ results: [DashboardSettingsIndex.Entry]) {
-        let emptyText = tr(.keyDashboardSearchNoResults)
+    func update(_ results: [DashboardSettingsIndex.Entry], query: String) {
+        let previousTitle = emptyView.fullTitle
+        emptyView.update(query: results.isEmpty ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil)
+        let emptyTitle = emptyView.fullTitle
         let accessibilityText = tr(.keyDashboardSearchResultCount, arguments: [String(results.count)])
-        let announcesChange = accessibilityText != table.accessibilityLabel() || self.results != results
-        emptyLabel.stringValue = emptyText
-        emptyLabel.isHidden = !results.isEmpty
+        let announcesChange = emptyTitle.map { $0 != previousTitle }
+            ?? (accessibilityText != table.accessibilityLabel() || self.results != results)
+        table.setAccessibilityElement(emptyTitle == nil)
         table.setAccessibilityLabel(accessibilityText)
         if self.results != results {
             let selectedID = result(at: table.selectedRow)?.id
@@ -73,8 +75,8 @@ final class DashboardSidebarSearchController: NSObject, NSTableViewDataSource, N
         }
         if announcesChange, scrollView.window != nil {
             NSAccessibility.post(
-                element: table, notification: .announcementRequested,
-                userInfo: [.announcement: results.isEmpty ? emptyText : accessibilityText,
+                element: emptyTitle == nil ? table : emptyView, notification: .announcementRequested,
+                userInfo: [.announcement: emptyTitle ?? accessibilityText,
                            .priority: NSAccessibilityPriorityLevel.medium.rawValue]
             )
         }
@@ -90,6 +92,7 @@ final class DashboardSidebarSearchController: NSObject, NSTableViewDataSource, N
     }
 
     func clear() {
+        emptyView.update(query: nil)
         guard !results.isEmpty else { return }
         isUpdating = true
         results = []
@@ -158,5 +161,102 @@ final class DashboardSidebarSearchController: NSObject, NSTableViewDataSource, N
 
     private func result(at row: Int) -> DashboardSettingsIndex.Entry? {
         results.indices.contains(row) ? results[row] : nil
+    }
+}
+
+private final class DashboardSidebarSearchEmptyView: NSView {
+    static let identifier = NSUserInterfaceItemIdentifier("dashboard.search.empty")
+    private weak var searchHeader: NSView?
+    private let icon = NSImageView()
+    private let title = NSTextField(wrappingLabelWithString: "")
+    private let detail = NSTextField(wrappingLabelWithString: "")
+    private var query: String?
+    private(set) var fullTitle: String?
+
+    override var isFlipped: Bool { true }
+
+    init(searchHeader: NSView) {
+        self.searchHeader = searchHeader
+        super.init(frame: .zero)
+        identifier = Self.identifier
+        isHidden = true
+        icon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 40, weight: .regular))
+        icon.imageScaling = .scaleProportionallyDown
+        icon.contentTintColor = .tertiaryLabelColor
+        icon.setAccessibilityElement(false)
+        title.font = .systemFont(ofSize: 15, weight: .bold)
+        title.textColor = .labelColor
+        title.lineBreakMode = .byCharWrapping
+        title.maximumNumberOfLines = 2
+        detail.font = .systemFont(ofSize: 13)
+        detail.textColor = .secondaryLabelColor
+        for label in [title, detail] {
+            label.alignment = .center
+            label.isSelectable = false
+        }
+        for child in [icon, title, detail] { addSubview(child) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(query: String?) {
+        self.query = query
+        fullTitle = query.map { tr(.keyDashboardSearchNoResultsFor, arguments: [$0]) }
+        isHidden = query == nil
+        title.setAccessibilityLabel(fullTitle)
+        detail.stringValue = fullTitle == nil ? "" : tr(.keyDashboardSearchTryAgain)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let query, let fullTitle, bounds.width > 36 else { return }
+        let width = bounds.width - 32
+        let measure = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
+        // Leave room for the cell's text margins when measuring the wrapped title.
+        let textWidth = width - 4
+        let font = title.font ?? .boldSystemFont(ofSize: 15)
+        let twoLineHeight = ceil(NSLayoutManager().defaultLineHeight(for: font) * 2)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byCharWrapping
+        func fits(_ text: String) -> Bool {
+            let rect = (text as NSString).boundingRect(
+                with: NSSize(width: textWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font, .paragraphStyle: style]
+            )
+            return ceil(rect.height) <= twoLineHeight
+        }
+        var visibleTitle = fullTitle
+        if !fits(fullTitle) {
+            let characters = Array(query)
+            func shortenedTitle(keeping count: Int) -> String {
+                let shortenedQuery = String(characters.prefix(count)) + "…" + String(characters.suffix(count))
+                return tr(.keyDashboardSearchNoResultsFor, arguments: [shortenedQuery])
+            }
+            var lower = 0
+            var upper = characters.count / 2
+            while lower < upper {
+                let count = (lower + upper + 1) / 2
+                if fits(shortenedTitle(keeping: count)) { lower = count } else { upper = count - 1 }
+            }
+            visibleTitle = shortenedTitle(keeping: lower)
+        }
+        title.stringValue = visibleTitle
+        let titleHeight = ceil(title.cell?.cellSize(forBounds: measure).height ?? 0)
+        let detailHeight = ceil(detail.cell?.cellSize(forBounds: measure).height ?? 0)
+        let iconSize: CGFloat = 44
+        let height = iconSize + 12 + titleHeight + 4 + detailHeight
+        var top = safeAreaInsets.top
+        if let searchHeader, searchHeader.window === window, window != nil {
+            top = max(top, convert(searchHeader.bounds, from: searchHeader).maxY)
+        }
+        let availableHeight = max(0, bounds.height - top - safeAreaInsets.bottom)
+        let y = top + max(0, min(availableHeight * 0.45 - height / 2, availableHeight - height))
+        icon.frame = NSRect(x: (bounds.width - iconSize) / 2, y: y, width: iconSize, height: iconSize)
+        title.frame = NSRect(x: 16, y: icon.frame.maxY + 12, width: width, height: titleHeight)
+        detail.frame = NSRect(x: 16, y: title.frame.maxY + 4, width: width, height: detailHeight)
     }
 }

@@ -137,6 +137,8 @@
 "dashboard.search.placeholder" = "Поиск";
 "dashboard.search.no_results" = "Нет результатов";
 "dashboard.search.no_results_detail" = "Нет настроек, соответствующих этому запросу.";
+"dashboard.search.no_results_for" = "По запросу «%1$@» ничего не найдено";
+"dashboard.search.try_again" = "Проверьте написание или попробуйте другой запрос.";
 "dashboard.search.result_count" = "Результаты поиска: %1$@";
 "dashboard.navigation.back" = "Назад";
 "dashboard.navigation.forward" = "Вперёд";

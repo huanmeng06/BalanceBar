@@ -883,7 +883,8 @@ final class DashboardCompositionController {
 
     private func updateSidebarSearch(_ query: String) {
         pageSession.showSidebarSearchResults(
-            DashboardSettingsIndex.words(query).isEmpty ? nil : settingsIndex.results(for: query)
+            DashboardSettingsIndex.words(query).isEmpty ? nil : settingsIndex.results(for: query),
+            query: query
         )
     }
 

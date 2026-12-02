@@ -137,6 +137,8 @@
 "dashboard.search.placeholder" = "Search";
 "dashboard.search.no_results" = "No Results";
 "dashboard.search.no_results_detail" = "No settings match this search.";
+"dashboard.search.no_results_for" = "No Results for “%1$@”";
+"dashboard.search.try_again" = "Check the spelling or try a new search.";
 "dashboard.search.result_count" = "Search results: %1$@";
 "dashboard.navigation.back" = "Back";
 "dashboard.navigation.forward" = "Forward";

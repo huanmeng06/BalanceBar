@@ -175,6 +175,8 @@
     case keyDashboardComponentsAbout = "dashboard.components.about"
     case keyDashboardSearchPlaceholder = "dashboard.search.placeholder"
     case keyDashboardSearchNoResults = "dashboard.search.no_results"
+    case keyDashboardSearchNoResultsFor = "dashboard.search.no_results_for"
+    case keyDashboardSearchTryAgain = "dashboard.search.try_again"
     case keyDashboardSearchResultCount = "dashboard.search.result_count"
     case notificationPageTitle = "notifications.page.title"
     case notificationQuotaReminders = "notifications.quota_reminders"

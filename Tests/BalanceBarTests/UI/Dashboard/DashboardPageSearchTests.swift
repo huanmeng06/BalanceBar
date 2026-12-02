@@ -1184,6 +1184,69 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testSidebarEmptyStateFitsNarrowViewportAndPreservesCurrentPage() throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .english
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .about))
+        let owner = try XCTUnwrap(window.toolbar?.delegate as? DashboardToolbarController)
+        window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: false)
+        let split = try XCTUnwrap(window.contentViewController as? DashboardSplitViewController)
+        split.splitView.setPosition(DashboardSplitViewController.minimumSidebarThickness, ofDividerAt: 0)
+        let rightPage = composition.currentHostedPageContentForTesting()
+
+        composition.applySearchQueryForTesting("ssss")
+        window.layoutIfNeeded()
+        let table = try XCTUnwrap(composition.settingsSearchTableForTesting)
+        let viewport = try XCTUnwrap(table.enclosingScrollView?.superview)
+        let empty = try XCTUnwrap(viewport.subviews.first { $0.identifier?.rawValue == "dashboard.search.empty" })
+        let labels = empty.subviews.compactMap { $0 as? NSTextField }
+        let title = try XCTUnwrap(labels.first)
+        let detail = try XCTUnwrap(labels.last)
+        let icon = try XCTUnwrap(empty.subviews.compactMap { $0 as? NSImageView }.first)
+        XCTAssertFalse(empty.isHidden)
+        XCTAssertEqual(table.numberOfRows, 0)
+        XCTAssertEqual(title.stringValue, "No Results for “ssss”")
+        XCTAssertEqual(title.accessibilityLabel(), title.stringValue)
+        XCTAssertEqual(detail.stringValue, "Check the spelling or try a new search.")
+        XCTAssertNotNil(icon.image)
+        XCTAssertEqual(icon.frame.midX, empty.bounds.midX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(icon.frame.minY, empty.convert(owner.sidebarSearchView.bounds, from: owner.sidebarSearchView).maxY)
+        XCTAssertTrue(composition.currentHostedPageContentForTesting() === rightPage)
+        XCTAssertEqual(composition.section, .about)
+        let searchEnd = max(empty.safeAreaInsets.top, empty.convert(owner.sidebarSearchView.bounds, from: owner.sidebarSearchView).maxY)
+        let availableHeight = empty.bounds.height - searchEnd - empty.safeAreaInsets.bottom
+        XCTAssertEqual(icon.frame.union(detail.frame).midY, searchEnd + availableHeight * 0.45, accuracy: 1)
+
+        let longQuery = "unmatched" + String(repeating: "ABCDEFG", count: 60) + "ending"
+        composition.applySearchQueryForTesting(longQuery)
+        window.layoutIfNeeded()
+        XCTAssertTrue(title.stringValue.contains("unmatched"))
+        XCTAssertTrue(title.stringValue.contains("…"))
+        XCTAssertTrue(title.stringValue.hasSuffix("ending”"))
+        XCTAssertTrue(title.accessibilityLabel()?.contains(longQuery) == true)
+        XCTAssertEqual(title.maximumNumberOfLines, 2)
+        XCTAssertGreaterThanOrEqual(title.frame.minX, 16)
+        XCTAssertLessThanOrEqual(title.frame.maxX, empty.bounds.maxX - 16)
+        XCTAssertTrue(empty.bounds.contains(detail.frame))
+
+        composition.applySearchQueryForTesting("Language")
+        XCTAssertTrue(empty.isHidden)
+        XCTAssertGreaterThan(table.numberOfRows, 0)
+        XCTAssertEqual(table.accessibilityLabel(),
+                       tr(.keyDashboardSearchResultCount, arguments: [String(table.numberOfRows)]))
+        composition.applySearchQueryForTesting("yyyy")
+        XCTAssertFalse(empty.isHidden)
+        XCTAssertEqual(title.accessibilityLabel(), "No Results for “yyyy”")
+        composition.applySearchQueryForTesting("")
+        XCTAssertTrue(empty.isHidden)
+        XCTAssertNil(empty.window)
+        XCTAssertTrue(composition.currentHostedPageContentForTesting() === rightPage)
+    }
+
+    @MainActor
     func testSidebarSearchSupportsKeyboardSelectionAndEscape() async throws {
         let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
         defer { composition.teardownForTesting() }

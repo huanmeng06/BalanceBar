@@ -1410,9 +1410,10 @@ final class LocalizationTests: XCTestCase {
     }
 
     func testAllTypedKeysExistInEveryBundledLanguage() throws {
-        let expectedKeys = Set(LocalizationKey.allCases.map(\.rawKey))
-        XCTAssertEqual(expectedKeys.count, LocalizationKey.allCases.count)
-        XCTAssertEqual(expectedKeys.count, 988)
+        let localizableKeys = LocalizationKey.allCases.filter { $0.stringsTable == "Localizable" }
+        let expectedKeys = Set(localizableKeys.map(\.rawKey))
+        XCTAssertEqual(expectedKeys.count, localizableKeys.count)
+        XCTAssertEqual(expectedKeys.count, 991)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))
@@ -1649,7 +1650,7 @@ final class LocalizationTests: XCTestCase {
                     )
                 }
             )
-            for key in LocalizationKey.allCases {
+            for key in LocalizationKey.allCases where key.stringsTable == "Localizable" {
                 let value = try XCTUnwrap(values[key.rawKey], "missing raw value for \(language.rawValue) key \(key.rawKey)")
                 for fragment in forbiddenFragments {
                     XCTAssertFalse(
@@ -2130,6 +2131,7 @@ final class LocalizationTests: XCTestCase {
             .russian, .italian
         ]
         let parameterizedCases: [(LocalizationKey, [String])] = [
+            (.keyDashboardSearchNoResultsFor, ["ssss"]),
             (.keySnapshotValueValue, ["OpenAI", "87%"]),
             (.keySnapshotLastRefreshedValue, ["19:30"]),
             (.keySnapshotValueRemainingValueValue, ["OpenAI", "87", "7-Day Quota"]),
@@ -2213,7 +2215,7 @@ final class LocalizationTests: XCTestCase {
 
         for (directory, language) in resourceDirectories {
             let values = try loadRawValues(directory: directory)
-            for key in LocalizationKey.allCases {
+            for key in LocalizationKey.allCases where key.stringsTable == "Localizable" {
                 let english = try XCTUnwrap(englishValues[key.rawKey])
                 let localized = try XCTUnwrap(values[key.rawKey])
                 XCTAssertEqual(
