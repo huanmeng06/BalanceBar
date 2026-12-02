@@ -7,6 +7,10 @@ final class BackgroundTestHostObserver: NSObject, XCTestObservation {
         AutomatedTestHost.becomeBackgroundHost()
     }
 
+    func testBundleDidFinish(_ testBundle: Bundle) {
+        AutomatedTestHost.clearIsolatedUserDefaults()
+    }
+
     private var languageAtStart: AppLanguage?
 
     func testCaseWillStart(_ testCase: XCTestCase) {

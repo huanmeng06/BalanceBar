@@ -2691,6 +2691,7 @@ final class ClaudeQuotaPipelineTests: XCTestCase {
         let first = makePipeline()
         first.requestFetch(reason: .initial)
         _ = try XCTUnwrap(waitForState(first) { !$0.windows.isEmpty })
+        first.flush()
         first.sourceTimeline.flushPendingSave()
 
         clock.advance(by: 120)
