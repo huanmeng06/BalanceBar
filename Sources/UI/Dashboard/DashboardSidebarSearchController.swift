@@ -151,7 +151,6 @@ final class DashboardSidebarSearchController: NSObject, NSTableViewDataSource, N
             scale: tableView.window?.backingScaleFactor ?? 1, usesDarkIcons: showsDarkIcons
         ))
         icon.setAccessibilityElement(false)
-        icon.widthAnchor.constraint(equalToConstant: DashboardSidebarIconRenderer.imageSize).isActive = true
         let copy = resultCopy[row]
         let title = DashboardSearchMatchLabel(text: result.title, matches: copy.titleMatches, fontSize: 13, weight: .medium)
         let path = NSTextField(labelWithString: result.path)
@@ -170,17 +169,19 @@ final class DashboardSidebarSearchController: NSObject, NSTableViewDataSource, N
         labels.orientation = .vertical
         labels.alignment = .leading
         labels.spacing = 2
-        let stack = NSStackView(views: [icon, labels])
-        stack.alignment = .centerY
-        stack.spacing = 6
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 5, bottom: 0, right: 5)
         let cell = DashboardSearchResultCell(textRows: textRows)
-        cell.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(icon)
+        cell.addSubview(labels)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        labels.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
-            stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 5),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: DashboardSidebarIconRenderer.imageSize),
+            icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
+            labels.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
+            labels.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -5),
+            labels.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         for label in textRows {
             label.widthAnchor.constraint(equalTo: labels.widthAnchor).isActive = true
@@ -270,7 +271,8 @@ private final class DashboardSearchMatchLabel: NSTextField {
         for range in matches {
             value.addAttribute(.font, value: emphasisFont, range: range)
         }
-        if isSnippet, let match = matches.first, let range = Range(match, in: text) {
+        if isSnippet, value.size().width > bounds.width - 4,
+           let match = matches.first, let range = Range(match, in: text) {
             // Keep a little context without letting it push the first match
             // behind the label's trailing ellipsis at narrow sidebar widths.
             let leadWidth = max(0, bounds.width - 8 - ceil(value.attributedSubstring(from: match).size().width))

@@ -1302,6 +1302,86 @@ extension DashboardPageSearchTests {
                        ["自动刷新令牌", "通用 › 刷新"])
     }
 
+    @MainActor
+    func testSidebarResultLabelsFillTheColumnAndResizeWithTheSidebar() throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let index = DashboardSettingsIndex(entries: composition.settingsSearchEntriesForTesting)
+        let controller = DashboardSidebarSearchController(
+            layoutPolicy: .titlebarClearance, capabilities: .legacyCompatibility, searchHeader: NSView()
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 260, height: 380),
+            styleMask: .titled, backing: .buffered, defer: false
+        )
+        defer { window.orderOut(nil) }
+        window.contentView = controller.view
+        let table = controller.table
+        var columnInsets: CGFloat?
+
+        func labels(for key: LocalizationKey) throws -> [NSTextField] {
+            let row = try XCTUnwrap(controller.results.firstIndex { $0.id == key.rawValue })
+            table.scrollRowToVisible(row)
+            window.layoutIfNeeded()
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true))
+            cell.layoutSubtreeIfNeeded()
+            let labels = allSearchDescendants(in: cell).compactMap { $0 as? NSTextField }
+            let expectedWidth = cell.bounds.width - 10 - DashboardSidebarIconRenderer.imageSize - 6
+            let insets = table.bounds.width - table.tableColumns[0].width
+            XCTAssertLessThan(insets, 40)
+            if let columnInsets {
+                XCTAssertEqual(insets, columnInsets, accuracy: 1)
+            } else {
+                columnInsets = insets
+            }
+            for label in labels {
+                XCTAssertEqual(label.alignmentRect(forFrame: label.frame).width, expectedWidth, accuracy: 1)
+                XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
+            }
+            return labels
+        }
+
+        controller.update(index.results(for: "刷新"), query: "刷新")
+        let refresh = try labels(for: .keyDashboardMenuPageKeepOpenAfterRefresh)
+        XCTAssertEqual(refresh.count, 2)
+        let refreshTitle = try XCTUnwrap(refresh.first)
+        XCTAssertEqual(refreshTitle.stringValue, "刷新后保持菜单打开")
+        XCTAssertLessThan(refreshTitle.attributedStringValue.size().width, refreshTitle.bounds.width)
+
+        controller.update(index.results(for: "查询"), query: "查询")
+        let wide = try labels(for: .keyClaudeQuotaCalibration)
+        XCTAssertEqual(wide.count, 3)
+        let wideTitle = try XCTUnwrap(wide.first)
+        let wideSnippet = try XCTUnwrap(wide.last)
+        let wideWidth = wideTitle.bounds.width
+        XCTAssertEqual(wideTitle.stringValue, "Claude 官方额度校准")
+        XCTAssertLessThan(wideTitle.attributedStringValue.size().width, wideWidth)
+        XCTAssertTrue(wideSnippet.stringValue.contains("查询作为兜底"))
+
+        window.setContentSize(NSSize(width: 135, height: 380))
+        let narrow = try labels(for: .keyClaudeQuotaCalibration)
+        let narrowTitle = try XCTUnwrap(narrow.first)
+        let narrowSnippet = try XCTUnwrap(narrow.last)
+        XCTAssertLessThan(narrowTitle.bounds.width, wideWidth)
+        XCTAssertGreaterThan(narrowTitle.attributedStringValue.size().width, narrowTitle.bounds.width)
+        XCTAssertGreaterThan(narrowSnippet.attributedStringValue.size().width, narrowSnippet.bounds.width)
+        XCTAssertTrue(narrowSnippet.stringValue.hasPrefix("…"))
+        XCTAssertTrue(narrowSnippet.stringValue.contains("查询"))
+
+        window.setContentSize(NSSize(width: 360, height: 380))
+        let expanded = try labels(for: .keyClaudeQuotaCalibration)
+        let expandedTitle = try XCTUnwrap(expanded.first)
+        let expandedSnippet = try XCTUnwrap(expanded.last)
+        XCTAssertGreaterThan(expandedTitle.bounds.width, wideWidth)
+        XCTAssertLessThan(expandedTitle.attributedStringValue.size().width, expandedTitle.bounds.width)
+        XCTAssertLessThan(expandedSnippet.attributedStringValue.size().width, expandedSnippet.bounds.width)
+        XCTAssertEqual(expandedSnippet.stringValue, tr(.keyClaudeQuotaCalibrationDetail))
+    }
+
     func testEnglishTitleKeywordsRankAfterLocalizedTitleMatches() throws {
         let previousLanguage = AppLanguage.selected
         AppLanguage.selected = .simplifiedChinese
