@@ -360,8 +360,9 @@ final class DashboardSearchWindow: NSWindow {
            let searchController {
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "f":
-                if !searchController.hostsSearchResponder(firstResponder),
-                   firstResponder is NSTextView || firstResponder is NSTextField {
+                if let firstResponder,
+                   let field = DashboardKeyViewLoop.associatedTextField(for: firstResponder) as? NSSearchField,
+                   field !== searchController.searchField {
                     return super.performKeyEquivalent(with: event)
                 }
                 searchController.beginSearch(nil)

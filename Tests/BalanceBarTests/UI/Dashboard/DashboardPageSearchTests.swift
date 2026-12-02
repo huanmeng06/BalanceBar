@@ -2090,6 +2090,105 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testCollapsingHighlightedClaudeFootnoteClearsEveryMarker() async throws {
+        let oldLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = oldLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        composition.applySearchQueryForTesting("更新")
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue
+        })
+        let card = try XCTUnwrap(composition.currentHostedPageContentForTesting().settingsSearchTarget(result.id) as? SettingsSectionView)
+        let summary = try XCTUnwrap(card.footnoteLabel)
+        let detail = try XCTUnwrap(card.footnoteDetailLabel)
+        for animated in [false, true] {
+            card.setFootnoteDetailExpanded(true, animated: false)
+            composition.openSettingsSearchResultForTesting(result)
+            await drainMainQueue()
+            let summaryMarker = try XCTUnwrap(revealMarkerView(at: summary))
+            let detailMarker = try XCTUnwrap(revealMarkerView(at: detail))
+            XCTAssertTrue(summaryMarker.isValidatingForTesting)
+            XCTAssertEqual(detail.alphaValue, 1)
+            XCTAssertTrue(detail.contentFilters.isEmpty)
+            let draws = DashboardSettingsComponents.revealBitmapDrawCountForTesting
+
+            card.setFootnoteDetailExpanded(false, animated: animated)
+            window.layoutIfNeeded()
+            if animated {
+                // Emulate the first fading frame even if the display link is idle.
+                detail.alphaValue = 0.5
+                try await Task.sleep(for: .milliseconds(65))
+            } else {
+                detailMarker.needsLayout = true
+                detailMarker.layoutSubtreeIfNeeded()
+            }
+            XCTAssertNil(summaryMarker.superview)
+            XCTAssertNil(detailMarker.superview)
+            XCTAssertFalse(summaryMarker.isValidatingForTesting)
+            card.setFootnoteDetailExpanded(true, animated: false)
+            window.layoutIfNeeded()
+            XCTAssertTrue(revealMarkers(at: summary).isEmpty)
+            XCTAssertTrue(revealMarkers(at: detail).isEmpty)
+            XCTAssertEqual(DashboardSettingsComponents.revealBitmapDrawCountForTesting, draws)
+        }
+    }
+
+    @MainActor
+    func testChangingHighlightedAttributedTextFadesTheGroupAtTheSameLabelSize() async throws {
+        let row = SettingsRowView(title: "Refresh", detail: "Refresh the balance")
+        let card = SettingsSectionView(title: "Settings", contentViews: [row])
+        let (_, window) = mountRevealCard(card, width: 520)
+        defer { window.orderOut(nil) }
+        let owner = DashboardSettingsComponents.reveal(row, matching: "Refresh", reduceMotion: false)
+        defer { DashboardSettingsComponents.removeRevealHighlight(from: owner) }
+        let title = try XCTUnwrap(revealMarkerView(at: row.titleLabel))
+        let detail = try XCTUnwrap(revealMarkerView(at: row.detailLabel))
+        let background = try XCTUnwrap(revealHighlight(on: row))
+        let size = row.detailLabel.bounds.size
+        let draws = DashboardSettingsComponents.revealBitmapDrawCountForTesting
+        let text = NSMutableAttributedString(attributedString: row.detailLabel.attributedStringValue)
+        text.addAttribute(.foregroundColor, value: NSColor.systemRed, range: NSRange(location: 0, length: text.length))
+        row.detailLabel.attributedStringValue = text
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertEqual(row.detailLabel.bounds.size, size)
+        for layer in [try XCTUnwrap(title.layer), try XCTUnwrap(detail.layer), background] {
+            XCTAssertEqual(layer.animation(forKey: "settingsRevealResizeFade")?.duration, 0.15)
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(title.superview)
+        XCTAssertNil(detail.superview)
+        XCTAssertNil(background.superlayer)
+        XCTAssertFalse(title.isValidatingForTesting)
+        XCTAssertEqual(DashboardSettingsComponents.revealBitmapDrawCountForTesting, draws)
+    }
+
+    @MainActor
+    func testDetachingHighlightedLabelClearsTheGroupAndStopsValidation() async throws {
+        let row = SettingsRowView(title: "Refresh", detail: "Refresh the balance")
+        let card = SettingsSectionView(title: "Settings", contentViews: [row])
+        let (_, window) = mountRevealCard(card, width: 520)
+        defer { window.orderOut(nil) }
+        let owner = DashboardSettingsComponents.reveal(row, matching: "Refresh", reduceMotion: false)
+        defer { DashboardSettingsComponents.removeRevealHighlight(from: owner) }
+        let title = try XCTUnwrap(revealMarkerView(at: row.titleLabel))
+        let detail = try XCTUnwrap(revealMarkerView(at: row.detailLabel))
+        let background = try XCTUnwrap(revealHighlight(on: row))
+        let draws = DashboardSettingsComponents.revealBitmapDrawCountForTesting
+        XCTAssertTrue(title.isValidatingForTesting)
+        row.detailLabel.removeFromSuperview()
+        try await Task.sleep(for: .milliseconds(65))
+        XCTAssertNil(title.superview)
+        XCTAssertNil(detail.superview)
+        XCTAssertNil(background.superlayer)
+        XCTAssertFalse(title.isValidatingForTesting)
+        XCTAssertEqual(DashboardSettingsComponents.revealBitmapDrawCountForTesting, draws)
+    }
+
+    @MainActor
     func testRevealMarkerSurvivesRepeatedLayoutAndLabelTranslation() throws {
         let label = NSTextField(labelWithString: "Refresh")
         let container = NSView()

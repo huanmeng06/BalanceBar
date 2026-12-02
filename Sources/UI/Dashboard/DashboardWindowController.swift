@@ -437,7 +437,7 @@ enum DashboardKeyViewLoop {
         return false
     }
 
-    private static func associatedTextField(for responder: NSResponder) -> NSTextField? {
+    static func associatedTextField(for responder: NSResponder) -> NSTextField? {
         if let field = responder as? NSTextField {
             return field
         }

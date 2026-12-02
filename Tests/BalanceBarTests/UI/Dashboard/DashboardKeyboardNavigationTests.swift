@@ -212,6 +212,30 @@ final class DashboardKeyboardNavigationTests: XCTestCase {
         XCTAssertFalse(controller.hostsSearchResponder(window.firstResponder))
     }
 
+    func testCommandFFromAnEditingThresholdFieldFocusesSidebarSearch() throws {
+        let app = AppDelegate(repository: CCSwitchRepository(
+            databaseURL: URL(fileURLWithPath: "/nonexistent/dashboard-threshold-search-shortcut.db")
+        ))
+        let composition = app.dashboardCompositionForTesting
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .menu))
+        let controller = try XCTUnwrap(window.toolbar?.delegate as? DashboardToolbarController)
+        let field = try XCTUnwrap(descendant(in: composition.currentHostedPageContentForTesting(), as: NSTextField.self) {
+            $0.identifier?.rawValue == AppPreferences.balanceDisplayThresholdKey && $0.isEditable
+        })
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor())
+        XCTAssertTrue(window.firstResponder === editor)
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "f",
+            charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3
+        ))
+        XCTAssertTrue(window.performKeyEquivalent(with: event))
+        XCTAssertTrue(controller.hostsSearchResponder(window.firstResponder))
+        XCTAssertNil(field.currentEditor())
+    }
+
     func testSidebarGroupRowsAreNotSelectableAndArrowsSkipThem() throws {
         var pageShows = 0
         let controller = DashboardShellTestHarness(

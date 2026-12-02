@@ -747,12 +747,14 @@ enum DashboardSettingsComponents {
             guard let parent = match.label.superview else { return nil }
             let marker = RevealMarkerView(label: match.label, startingAt: start, reduceMotion: reduceMotion)
             marker.install(in: parent, rects: match.rects)
-            marker.onResize = { [weak owner] in
-                if let owner { finishResizedReveal(on: owner, reduceMotion: reduceMotion) }
+            marker.onValidate = { [weak owner] in
+                if let owner { validateReveal(on: owner, reduceMotion: reduceMotion) }
             }
             return marker
         }
+        guard let first = markers.first else { return }
         objc_setAssociatedObject(owner, &revealMarkersKey, markers, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        first.startValidation()
         DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak owner] in
             markers.forEach { $0.removeFromSuperview() }
             if let owner, revealMarkers(on: owner) == markers {
@@ -761,14 +763,17 @@ enum DashboardSettingsComponents {
         }
     }
 
-    private static func finishResizedReveal(on owner: NSView, reduceMotion: Bool) {
+    private static func validateReveal(on owner: NSView, reduceMotion: Bool) {
         let markers = revealMarkers(on: owner)
-        guard !markers.isEmpty else { return }
-        if reduceMotion {
+        guard let first = markers.first else { return }
+        let changes = markers.compactMap(\.labelChange)
+        guard !changes.isEmpty else { return }
+        if reduceMotion || changes.contains(.invalidGeometry) {
             removeRevealHighlight(from: owner)
             return
         }
-        for marker in markers { marker.onResize = nil }
+        guard !first.isFading else { return }
+        first.isFading = true
         let layers = markers.compactMap(\.layer) + revealBackgroundLayers(on: owner)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -788,12 +793,24 @@ enum DashboardSettingsComponents {
     }
 
     final class RevealMarkerView: NSView {
+        enum LabelChange {
+            case sizeOrText
+            case invalidGeometry
+        }
+
         private(set) weak var label: NSControl?
-        var onResize: (() -> Void)?
+        var onValidate: (() -> Void)?
+        var isFading = false
         private let start: CFTimeInterval
         private let reduceMotion: Bool
         private let initialSize: NSSize
+        private let initialText: NSAttributedString
+        private weak var initialWindow: NSWindow?
+        private weak var initialParent: NSView?
         private var bands: [CAShapeLayer] = []
+        private var validationTimer: Timer?
+
+        var isValidatingForTesting: Bool { validationTimer?.isValid == true }
 
         override var isFlipped: Bool { label?.isFlipped ?? false }
         override var alignmentRectInsets: NSEdgeInsets { label?.alignmentRectInsets ?? .init() }
@@ -803,6 +820,9 @@ enum DashboardSettingsComponents {
             self.start = start
             self.reduceMotion = reduceMotion
             initialSize = label.bounds.size
+            initialText = NSAttributedString(attributedString: revealText(in: label))
+            initialWindow = label.window
+            initialParent = label.superview
             super.init(frame: label.frame)
             translatesAutoresizingMaskIntoConstraints = false
             wantsLayer = true
@@ -837,14 +857,38 @@ enum DashboardSettingsComponents {
 
         override func layout() {
             super.layout()
-            guard let label, label.bounds.size != initialSize else { return }
-            onResize?()
+            onValidate?()
+        }
+
+        var labelChange: LabelChange? {
+            guard let label, let initialWindow, let initialParent,
+                  label.window === initialWindow, label.superview === initialParent,
+                  superview === initialParent,
+                  !label.isHiddenOrHasHiddenAncestor, label.alphaValue >= 1,
+                  label.contentFilters.isEmpty, label.frame == frame
+            else { return .invalidGeometry }
+            return label.bounds.size != initialSize || !initialText.isEqual(to: revealText(in: label))
+                ? .sizeOrText : nil
+        }
+
+        func startValidation() {
+            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.onValidate?()
+            }
+            validationTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
         }
 
         override func viewDidMoveToSuperview() {
             super.viewDidMoveToSuperview()
             guard superview == nil else { return }
-            onResize = nil
+            validationTimer?.invalidate()
+            validationTimer = nil
+            onValidate = nil
             removeBands()
         }
 
