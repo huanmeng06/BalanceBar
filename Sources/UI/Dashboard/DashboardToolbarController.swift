@@ -360,7 +360,14 @@ final class DashboardSearchWindow: NSWindow {
            let searchController {
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "f":
+                if !searchController.hostsSearchResponder(firstResponder),
+                   firstResponder is NSTextView || firstResponder is NSTextField {
+                    return super.performKeyEquivalent(with: event)
+                }
                 searchController.beginSearch(nil)
+                if let editor = searchController.searchField.currentEditor() as? NSTextView, !editor.hasMarkedText() {
+                    editor.selectAll(nil)
+                }
                 return true
             case "r":
                 searchController.manualRefresh(nil)

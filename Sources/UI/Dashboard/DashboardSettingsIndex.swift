@@ -25,6 +25,11 @@ struct DashboardSettingsIndex {
             return "\(pageTitle) › \(group)"
         }
 
+        var expandedDescriptions: [String] {
+            if case .card(let details) = kind { return details }
+            return []
+        }
+
         func needsExpansion(query: String) -> Bool {
             guard case .card(let details) = kind else { return false }
             let summary = [title, pageTitle] + keywords + descriptions
@@ -56,8 +61,14 @@ struct DashboardSettingsIndex {
         var page = DashboardSection.general
         var group: LocalizationKey?
         func localized(_ key: LocalizationKey) -> String { tr(key, language: context.language) }
-        func add(_ id: String, _ title: String, keywords: [String] = [],
+        func add(_ id: String, _ title: String, titleKey: LocalizationKey? = nil,
+                 titleArguments: [String] = [], keywords: [String] = [],
                  descriptions: [String] = [], kind: Entry.Kind = .setting, available: Bool = true) {
+            var keywords = keywords
+            if context.language != .english, let titleKey {
+                let english = tr(titleKey, arguments: titleArguments, language: .english)
+                if english != title { keywords.append(english) }
+            }
             entries.append(Entry(
                 id: id, page: page, pageTitle: localized(page.titleKey),
                 group: group.map(localized), groupID: group?.rawValue,
@@ -69,16 +80,16 @@ struct DashboardSettingsIndex {
         func start(_ section: DashboardSection) {
             page = section
             group = nil
-            add("page.\(section.rawValue)", localized(section.titleKey), kind: .page)
+            add("page.\(section.rawValue)", localized(section.titleKey), titleKey: section.titleKey, kind: .page)
         }
         func heading(_ key: LocalizationKey, available: Bool = true) {
             group = key
-            add(key.rawValue, localized(key), kind: .group, available: available)
+            add(key.rawValue, localized(key), titleKey: key, kind: .group, available: available)
         }
         func row(_ key: LocalizationKey, _ detail: LocalizationKey? = nil,
                  keywords: [LocalizationKey] = [], extraKeywords: [String] = [],
                  available: Bool = true) {
-            add(key.rawValue, localized(key), keywords: keywords.map(localized) + extraKeywords,
+            add(key.rawValue, localized(key), titleKey: key, keywords: keywords.map(localized) + extraKeywords,
                 descriptions: detail.map { [localized($0)] } ?? [], available: available)
         }
         func durations(_ key: LocalizationKey, _ seconds: [TimeInterval], unit: Double = 1) -> [String] {
@@ -103,7 +114,7 @@ struct DashboardSettingsIndex {
         let claudeFootnote = DashboardGeneralPage.claudeSourcesFootnoteParts(
             calibrationInterval: context.calibrationInterval, language: context.language
         )
-        add(LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue, localized(.keyDashboardGeneralAndRefreshPagesRefresh),
+        add(LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue, localized(.keyDashboardGeneralAndRefreshPagesRefresh), titleKey: .keyDashboardGeneralAndRefreshPagesRefresh,
             keywords: [.keyClaudeQuotaSourcesFootnoteShow, .keyClaudeQuotaSourcesFootnoteHide].map(localized),
             descriptions: [claudeFootnote.summary], kind: .card(expandFor: [claudeFootnote.detail]))
         row(.keyDashboardGeneralAndRefreshPagesBalanceData, .keyDashboardGeneralAndRefreshPagesReloadTheCurrentProviderNow,
@@ -140,7 +151,7 @@ struct DashboardSettingsIndex {
             row(.notificationFiveHour)
             row(.notificationSevenDay)
             row(.notificationBalance)
-            add(LocalizationKey.notificationGlobalRulesHint.rawValue, localized(.notificationReminderRules),
+            add(LocalizationKey.notificationGlobalRulesHint.rawValue, localized(.notificationReminderRules), titleKey: .notificationReminderRules,
                 descriptions: [localized(.notificationGlobalRulesHint)], kind: .card(expandFor: []))
             heading(.notificationAgentSettings)
             for agent in BalanceNotificationAgent.dashboardCases {
@@ -169,16 +180,18 @@ struct DashboardSettingsIndex {
                        .keyDashboardMenuBarPageQuotaResetDisplayBoth])
         add(LocalizationKey.keyDashboardMenuBarPageAutoSwitchLunaReserve.rawValue,
             DashboardSettingsFormattedCopy.autoSwitchLunaReserveTitle(),
+            titleKey: .keyDashboardMenuBarPageAutoSwitchLunaReserve, titleArguments: [tr(.keyLunaReserveTitle, language: .english)],
             descriptions: [DashboardSettingsFormattedCopy.autoSwitchLunaReserveDescription()], available: context.lunaEnabled)
         add(LocalizationKey.keyDashboardMenuBarPageLunaReserveResetTime.rawValue,
             DashboardSettingsFormattedCopy.lunaReserveResetTimeTitle(),
+            titleKey: .keyDashboardMenuBarPageLunaReserveResetTime, titleArguments: [tr(.keyLunaReserveTitle, language: .english)],
             keywords: LunaReserveResetTimeMode.allCases.map(DashboardSettingsFormattedCopy.lunaReserveResetTimeModeTitle),
             descriptions: [DashboardSettingsFormattedCopy.lunaReserveResetTimeDescription()], available: context.lunaEnabled)
         heading(.keyDashboardMenuBarPageIconAndTaskStatus)
         row(.keyDashboardMenuBarPageAgentIcon, .keyDashboardMenuBarPageShowsTheCurrentTaskStatus)
         row(.keyDashboardMenuBarPagePlayTheIconAnimationWhileATaskIsRunning,
             .keyDashboardMenuBarPagePlayTheIconAnimationWhileATaskIsRunningDescription)
-        add(LocalizationKey.keyDashboardMenuBarPageAnimation.rawValue, localized(.keyDashboardMenuBarPageAnimation),
+        add(LocalizationKey.keyDashboardMenuBarPageAnimation.rawValue, localized(.keyDashboardMenuBarPageAnimation), titleKey: .keyDashboardMenuBarPageAnimation,
             keywords: [.keyDashboardMenuBarPageAnimationModeEfficient, .keyDashboardMenuBarPageAnimationModeSynchronized].map(localized),
             descriptions: [.keyDashboardMenuBarPageAnimationModeDescriptionEfficient,
                            .keyDashboardMenuBarPageAnimationModeDescriptionSynchronized].map(localized))
@@ -202,21 +215,22 @@ struct DashboardSettingsIndex {
         heading(.keyDashboardMenuPageBalanceDisplay, available: context.lunaEnabled)
         add(LocalizationKey.keyDashboardMenuPageLunaReserveDisplayMode.rawValue,
             DashboardSettingsFormattedCopy.menuLunaReserveDisplayModeTitle(),
+            titleKey: .keyDashboardMenuPageLunaReserveDisplayMode, titleArguments: [tr(.keyLunaReserveTitle, language: .english)],
             keywords: LunaReserveDisplayMode.allCases.map(DashboardSettingsFormattedCopy.lunaReserveDisplayModeTitle),
             descriptions: [DashboardSettingsFormattedCopy.menuLunaReserveDisplayModeDescription()], available: context.lunaEnabled)
-        add(LocalizationKey.keyDashboardMenuPageHideExhaustedQuota.rawValue, localized(.keyDashboardMenuPageHideExhaustedQuota),
+        add(LocalizationKey.keyDashboardMenuPageHideExhaustedQuota.rawValue, localized(.keyDashboardMenuPageHideExhaustedQuota), titleKey: .keyDashboardMenuPageHideExhaustedQuota,
             descriptions: [DashboardSettingsFormattedCopy.hideExhaustedQuotaDescription()],
             available: context.lunaEnabled && context.lunaMode != .disabled)
         heading(.keyDashboardMenuPageProgressBar)
         row(.keyDashboardMenuPageShowQuotaProgressBar, .keyDashboardMenuPageShowQuotaProgressBarDescription)
         row(.keyDashboardMenuPageShowQuotaPaceIndicator, .keyDashboardMenuPageShowQuotaPaceIndicatorDescription)
         heading(.keyDashboardMenuPageProgressColorRanges)
-        add("menu.progressColorRanges", localized(.keyDashboardMenuPageProgressColorRanges),
+        add("menu.progressColorRanges", localized(.keyDashboardMenuPageProgressColorRanges), titleKey: .keyDashboardMenuPageProgressColorRanges,
             descriptions: [.keyDashboardMenuPageProgressColorRangesDescription,
                            .keyDashboardMenuPageProgressColorRangesUsedDescription].map(localized))
         row(.keyDashboardMenuPageProgressColorEditingMode,
             keywords: [.keyDashboardMenuBarPageQuotaValueRemaining, .keyDashboardMenuBarPageQuotaValueUsed])
-        add("menu.progressColorRestoreDefaults", localized(.keyCommonRestoreDefaults))
+        add("menu.progressColorRestoreDefaults", localized(.keyCommonRestoreDefaults), titleKey: .keyCommonRestoreDefaults)
         row(.keyDashboardMenuPageDisplayedColors, .keyDashboardMenuPageDisplayedColorsDescription,
             keywords: [.keyDashboardMenuPageColorRed, .keyDashboardMenuPageColorOrange,
                        .keyDashboardMenuPageColorYellow, .keyDashboardMenuPageColorGreen])
@@ -246,7 +260,7 @@ struct DashboardSettingsIndex {
         heading(.keyDashboardAdvancedPageEgressGuard)
         row(.keyDashboardAdvancedPageEgressGuardEnabled, .keyDashboardAdvancedPageEgressGuardEnabledDetail)
         row(.keyDashboardAdvancedPageEgressGuardDetect)
-        add(LocalizationKey.keyDashboardAdvancedPageEgressGuardFootnote.rawValue, localized(.keyDashboardAdvancedPageEgressGuard),
+        add(LocalizationKey.keyDashboardAdvancedPageEgressGuardFootnote.rawValue, localized(.keyDashboardAdvancedPageEgressGuard), titleKey: .keyDashboardAdvancedPageEgressGuard,
             descriptions: [localized(.keyDashboardAdvancedPageEgressGuardFootnote)], kind: .card(expandFor: []))
         heading(.keyDashboardAdvancedPageSourceValidity)
         row(.keyDashboardAdvancedPageSourceValidityOauth,
@@ -258,7 +272,7 @@ struct DashboardSettingsIndex {
             keywords: [.keyDashboardAdvancedPageShowInFinder, .keyDashboardLogsPageExport])
 
         start(.about)
-        add(LocalizationKey.keyDashboardAboutPageVersionValue.rawValue, version.title, keywords: [version.number])
+        add(LocalizationKey.keyDashboardAboutPageVersionValue.rawValue, version.title, titleKey: .keyDashboardAboutPageVersionValue, titleArguments: [version.value], keywords: [version.number])
         heading(.keyDashboardAboutPageVersionAndUpdate)
         row(.keyDashboardAboutPageSoftwareUpdate, keywords: [.keyDashboardGeneralAndRefreshPagesViewReleaseNotes])
         row(.keyDashboardAboutPageBuild, extraKeywords: [
@@ -266,13 +280,13 @@ struct DashboardSettingsIndex {
         ])
         row(.keyDashboardAboutPageSystem)
         heading(.keyDashboardAboutPageLinks)
-        add("about.link.github", localized(.keyDashboardAboutPageGithubRepository),
+        add("about.link.github", localized(.keyDashboardAboutPageGithubRepository), titleKey: .keyDashboardAboutPageGithubRepository,
             keywords: [DashboardAboutPage.githubRepositoryURL.absoluteString],
             descriptions: [localized(.keyDashboardAboutPageGithubDetail)])
-        add("about.link.releases", localized(.keyDashboardAboutPageReleaseNotes),
+        add("about.link.releases", localized(.keyDashboardAboutPageReleaseNotes), titleKey: .keyDashboardAboutPageReleaseNotes,
             keywords: [version.releaseNotesURL.absoluteString],
             descriptions: [localized(.keyDashboardAboutPageAllReleaseNotes)])
-        add("about.link.feedback", localized(.keyDashboardAboutPageFeedback),
+        add("about.link.feedback", localized(.keyDashboardAboutPageFeedback), titleKey: .keyDashboardAboutPageFeedback,
             keywords: [DashboardAboutPage.githubRepositoryURL.appendingPathComponent("issues/new/choose").absoluteString],
             descriptions: [localized(.keyDashboardAboutPageFeedbackDetail)])
         add("about.link.ccSwitch", "CC Switch", keywords: [DashboardAboutPage.ccSwitchRepositoryURL.absoluteString],
@@ -296,6 +310,43 @@ struct DashboardSettingsIndex {
         return standard ?? widthInsensitive
     }
 
+    static func matchRanges(in text: String, words: [String], prefixLength: Int? = nil) -> [NSRange] {
+        let source = text as NSString
+        let length = min(source.length, prefixLength ?? source.length)
+        guard length > 0 else { return [] }
+        var offsets: [Int] = []
+        var units: [UInt16] = []
+        for index in 0..<length {
+            let character = source.character(at: index)
+            guard character != 0x2060 else { continue }
+            offsets.append(index)
+            units.append(character == 0x00A0 ? 0x20 : character)
+        }
+        let normalized = String(decoding: units, as: UTF16.self) as NSString
+        var ranges: [NSRange] = []
+        for word in Set(words) {
+            var start = 0
+            while start < normalized.length {
+                let remaining = normalized.substring(from: start)
+                guard let hit = matchRange(in: remaining, for: word) else { break }
+                let relative = NSRange(hit, in: remaining)
+                guard relative.length > 0 else { break }
+                let first = offsets[start + relative.location]
+                start += NSMaxRange(relative)
+                ranges.append(NSRange(location: first, length: offsets[start - 1] - first + 1))
+            }
+        }
+        var merged: [NSRange] = []
+        for range in ranges.sorted(by: { $0.location < $1.location }) {
+            if let last = merged.last, range.location < NSMaxRange(last) {
+                merged[merged.count - 1] = NSUnionRange(last, range)
+            } else {
+                merged.append(range)
+            }
+        }
+        return merged
+    }
+
     private static let matchOptions: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
 
     func results(for query: String) -> [Entry] {
@@ -310,20 +361,18 @@ struct DashboardSettingsIndex {
             let titles = [entry.title]
             let context = [entry.pageTitle] + [entry.group].compactMap { $0 }
             let direct = titles + entry.keywords + entry.descriptions
-            let expanded: [String]
-            if case .card(let details) = entry.kind { expanded = details } else { expanded = [] }
             let kindRank: Int
             switch entry.kind {
             case .page:
-                guard words.allSatisfy({ contains(titles, $0) }) else { return nil }
+                guard words.allSatisfy({ contains(titles + entry.keywords, $0) }) else { return nil }
                 kindRank = 0
             case .group:
-                guard words.allSatisfy({ contains(context, $0) }),
+                guard words.allSatisfy({ contains(context + entry.keywords, $0) }),
                       words.contains(where: { !contains([entry.pageTitle], $0) }),
-                      words.contains(where: { contains(titles, $0) }) else { return nil }
+                      words.contains(where: { contains(titles + entry.keywords, $0) }) else { return nil }
                 kindRank = 1
             case .setting, .card:
-                let corpus = direct + context + expanded
+                let corpus = direct + context + entry.expandedDescriptions
                 guard words.allSatisfy({ contains(corpus, $0) }) else { return nil }
                 if words.allSatisfy({ contains(context, $0) }) {
                     // Keep the heading result while allowing distinct setting titles

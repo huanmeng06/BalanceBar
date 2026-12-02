@@ -1247,6 +1247,82 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testSidebarResultEmphasizesMatchesAndShowsOnlyRelevantDescriptionSnippets() throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let table = try XCTUnwrap(composition.settingsSearchTableForTesting)
+        func resultRow(_ key: LocalizationKey) throws -> Int {
+            try XCTUnwrap(composition.settingsSearchResultsForTesting.firstIndex { $0.id == key.rawValue })
+        }
+        func cell(at row: Int) throws -> NSTableCellView {
+            table.scrollRowToVisible(row)
+            window.layoutIfNeeded()
+            return try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
+        }
+        func font(in label: NSTextField, at index: Int) -> NSFont? {
+            label.attributedStringValue.attribute(.font, at: index, effectiveRange: nil) as? NSFont
+        }
+
+        composition.applySearchQueryForTesting("自动 令牌")
+        let tokenRow = try resultRow(.keyClaudeTokenRefreshTitle)
+        let titleCell = try cell(at: tokenRow)
+        let labels = allSearchDescendants(in: titleCell).compactMap { $0 as? NSTextField }
+        XCTAssertEqual(labels.count, 2)
+        let title = try XCTUnwrap(labels.first)
+        XCTAssertEqual(title.stringValue, "自动刷新令牌")
+        XCTAssertEqual(font(in: title, at: 0), NSFont.systemFont(ofSize: 13, weight: .semibold))
+        XCTAssertEqual(font(in: title, at: 2), NSFont.systemFont(ofSize: 13, weight: .medium))
+        XCTAssertEqual(font(in: title, at: 4), NSFont.systemFont(ofSize: 13, weight: .semibold))
+        titleCell.backgroundStyle = .emphasized
+        XCTAssertEqual(title.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
+                       .alternateSelectedControlTextColor)
+        XCTAssertEqual(font(in: title, at: 0), NSFont.systemFont(ofSize: 13, weight: .semibold))
+        let standardHeight = table.rect(ofRow: tokenRow).height
+
+        composition.applySearchQueryForTesting("登录过期")
+        let footnoteRow = try resultRow(.keyClaudeQuotaSourcesFootnote)
+        let snippetCell = try cell(at: footnoteRow)
+        let snippetLabels = allSearchDescendants(in: snippetCell).compactMap { $0 as? NSTextField }
+        XCTAssertEqual(snippetLabels.count, 3)
+        let snippet = try XCTUnwrap(snippetLabels.last)
+        let match = (snippet.stringValue as NSString).range(of: "登录过期")
+        XCTAssertNotEqual(match.location, NSNotFound)
+        if match.location != NSNotFound {
+            XCTAssertEqual(font(in: snippet, at: match.location), NSFont.systemFont(ofSize: 11, weight: .semibold))
+        }
+        XCTAssertGreaterThan(table.rect(ofRow: footnoteRow).height, standardHeight)
+
+        composition.applySearchQueryForTesting("token")
+        let keywordCell = try cell(at: resultRow(.keyClaudeTokenRefreshTitle))
+        XCTAssertEqual(allSearchDescendants(in: keywordCell).compactMap { $0 as? NSTextField }.map(\.stringValue),
+                       ["自动刷新令牌", "通用 › 刷新"])
+    }
+
+    func testEnglishTitleKeywordsRankAfterLocalizedTitleMatches() throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let index = DashboardSettingsIndex(entries: composition.settingsSearchEntriesForTesting)
+        let refreshResults = index.results(for: "refresh")
+        XCTAssertTrue(refreshResults.contains { $0.id == LocalizationKey.keyDashboardGeneralAndRefreshPagesRefresh.rawValue })
+        let token = try XCTUnwrap(refreshResults.first { $0.id == LocalizationKey.keyClaudeTokenRefreshTitle.rawValue })
+        XCTAssertEqual(token.title, "自动刷新令牌")
+        let visibleTitle = DashboardSettingsIndex.Entry(
+            id: "visible", page: .general, pageTitle: "通用", group: nil, groupID: nil,
+            title: "刷新 refresh", keywords: [], descriptions: [], kind: .setting, isAvailable: true
+        )
+        let mixed = DashboardSettingsIndex(entries: index.entries + [visibleTitle]).results(for: "refresh")
+        XCTAssertEqual(mixed.first?.id, visibleTitle.id)
+    }
+
+    @MainActor
     func testSidebarSearchSupportsKeyboardSelectionAndEscape() async throws {
         let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
         defer { composition.teardownForTesting() }

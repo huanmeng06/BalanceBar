@@ -174,6 +174,10 @@ final class DashboardKeyboardNavigationTests: XCTestCase {
         )
         XCTAssertNotNil(field.currentEditor())
         controller.setQuery("Language")
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        XCTAssertTrue(window.performKeyEquivalent(with: event))
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 8))
         XCTAssertTrue(controller.isSearchActive)
         window.cancelOperation(nil)
         await drainMainQueue()
@@ -181,6 +185,31 @@ final class DashboardKeyboardNavigationTests: XCTestCase {
         XCTAssertFalse(controller.isSearchActive)
         XCTAssertFalse(controller.hostsSearchResponder(window.firstResponder))
         XCTAssertEqual(field.stringValue, "")
+    }
+
+    func testCommandFLeavesFocusInTheLogSearchField() throws {
+        let app = AppDelegate(repository: CCSwitchRepository(
+            databaseURL: URL(fileURLWithPath: "/nonexistent/dashboard-log-search-shortcut.db")
+        ))
+        let composition = app.dashboardCompositionForTesting
+        defer { composition.teardownForTesting() }
+        let window = try XCTUnwrap(composition.makeWindowForTesting(showing: .advanced))
+        let controller = try XCTUnwrap(window.toolbar?.delegate as? DashboardToolbarController)
+        let logSearch = try XCTUnwrap(descendant(in: composition.currentHostedPageContentForTesting(), as: NSSearchField.self) {
+            $0.placeholderString == tr(.keyDashboardLogsPageSearch)
+        })
+        // The fixture has no log entries. Exercise the field's editable state.
+        logSearch.isEnabled = true
+        XCTAssertTrue(window.makeFirstResponder(logSearch))
+        let editor = try XCTUnwrap(logSearch.currentEditor())
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "f",
+            charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3
+        ))
+        _ = window.performKeyEquivalent(with: event)
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertFalse(controller.hostsSearchResponder(window.firstResponder))
     }
 
     func testSidebarGroupRowsAreNotSelectableAndArrowsSkipThem() throws {

@@ -553,40 +553,10 @@ enum DashboardSettingsComponents {
     }
 
     private static func revealRanges(in label: NSControl, words: [String]) -> [NSRange] {
-        let source = revealText(in: label).string as NSString
-        let length = min(source.length, (label as? NSTextField)?.revealSearchablePrefixLength ?? source.length)
-        guard length > 0 else { return [] }
-        var offsets: [Int] = []
-        var units: [UInt16] = []
-        for index in 0..<length {
-            let character = source.character(at: index)
-            guard character != 0x2060 else { continue }
-            offsets.append(index)
-            units.append(character == 0x00A0 ? 0x20 : character)
-        }
-        let normalized = String(decoding: units, as: UTF16.self) as NSString
-        var ranges: [NSRange] = []
-        for word in Set(words) {
-            var start = 0
-            while start < normalized.length {
-                let remaining = normalized.substring(from: start)
-                guard let hit = DashboardSettingsIndex.matchRange(in: remaining, for: word) else { break }
-                let relative = NSRange(hit, in: remaining)
-                guard relative.length > 0 else { break }
-                let first = offsets[start + relative.location]
-                start += NSMaxRange(relative)
-                ranges.append(NSRange(location: first, length: offsets[start - 1] - first + 1))
-            }
-        }
-        var merged: [NSRange] = []
-        for range in ranges.sorted(by: { $0.location < $1.location }) {
-            if let last = merged.last, range.location < NSMaxRange(last) {
-                merged[merged.count - 1] = NSUnionRange(last, range)
-            } else {
-                merged.append(range)
-            }
-        }
-        return merged
+        DashboardSettingsIndex.matchRanges(
+            in: revealText(in: label).string, words: words,
+            prefixLength: (label as? NSTextField)?.revealSearchablePrefixLength
+        )
     }
 
     private static func revealTextRects(in label: NSControl, ranges: [NSRange]) -> [NSRect] {
