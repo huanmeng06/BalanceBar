@@ -2022,7 +2022,77 @@ extension DashboardPageSearchTests {
         }
     }
 
-    private func bitmapInk(in label: NSTextField, matching query: String) throws -> [NSPoint] {
+    @MainActor
+    func testClaudeFootnoteMarksEachUpdateWithoutStrayBandsAtDifferentWidths() throws {
+        let copy = DashboardGeneralPage.claudeSourcesFootnoteParts(calibrationInterval: 300, language: .simplifiedChinese)
+        let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")],
+                                       footnote: copy.summary, footnoteDetail: copy.detail)
+        card.setFootnoteDetailExpanded(true, animated: false)
+        let (page, window) = mountRevealCard(card, width: 520)
+        defer { window.orderOut(nil) }
+        let summary = try XCTUnwrap(card.footnoteLabel)
+        let detail = try XCTUnwrap(card.footnoteDetailLabel)
+        for width: CGFloat in [453, 520, 760] {
+            window.setContentSize(NSSize(width: width, height: 400))
+            window.layoutIfNeeded()
+            page.settleInitialLayout()
+            let summaryInk = try bitmapInk(in: summary, matching: "更新")
+            let detailInk = try (0..<2).flatMap { occurrence in
+                inkLines(try bitmapInk(in: detail, matching: "更新", occurrence: occurrence))
+            }
+            let owner = DashboardSettingsComponents.reveal(card, matching: "更新", kind: .card(expandFor: []))
+            assertRevealBands(at: summary, matchInk: inkLines(summaryInk))
+            assertRevealBands(at: detail, matchInk: detailInk)
+            DashboardSettingsComponents.removeRevealHighlight(from: owner)
+        }
+    }
+
+    @MainActor
+    func testRevealBandsKeepSeparateMatchesAtTheStartAndEndOfOneLine() throws {
+        let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")],
+                                       footnote: "更新后请等待处理完成再更新")
+        let (_, window) = mountRevealCard(card, width: 520)
+        defer { window.orderOut(nil) }
+        let label = try XCTUnwrap(card.footnoteLabel)
+        let ink = try (0..<2).map { try bitmapInk(in: label, matching: "更新", occurrence: $0) }
+        let owner = DashboardSettingsComponents.reveal(card, matching: "更新", kind: .card(expandFor: []))
+        assertRevealBands(at: label, matchInk: ink)
+        DashboardSettingsComponents.removeRevealHighlight(from: owner)
+    }
+
+    private func inkLines(_ ink: [NSPoint]) -> [[NSPoint]] {
+        let rows = Set(ink.map(\.y)).sorted()
+        // Compare the glyphs for one occurrence independently. A wrap leaves
+        // multiple empty rows between the two pieces of this Chinese word.
+        let breaks = zip(rows, rows.dropFirst()).compactMap { before, after in
+            after - before > 2 ? after : nil
+        }
+        let edges = [-CGFloat.infinity] + breaks + [CGFloat.infinity]
+        return zip(edges, edges.dropFirst()).map { lower, upper in
+            ink.filter { $0.y >= lower && $0.y < upper }
+        }
+    }
+
+    private func assertRevealBands(at label: NSTextField, matchInk: [[NSPoint]], file: StaticString = #filePath, line: UInt = #line) {
+        let frame = revealLabelFrame(label)
+        let flipped = label.superview?.layer?.isGeometryFlipped == true
+        let bands = revealMarkers(at: label).map { marker in
+            let rect = marker.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            let y = flipped ? rect.minY : label.bounds.height - rect.maxY
+            return NSRect(x: rect.minX + 2, y: y, width: rect.width - 4, height: rect.height)
+        }
+        XCTAssertEqual(bands.count, matchInk.count, "Width \(frame.width), bands \(bands)", file: file, line: line)
+        for ink in matchInk {
+            guard let left = ink.map(\.x).min(), let right = ink.map(\.x).max(),
+                  let top = ink.map(\.y).min(), let bottom = ink.map(\.y).max() else { continue }
+            XCTAssertTrue(bands.contains {
+                abs($0.minX - left) <= 1 && abs($0.maxX - right - 0.5) <= 1
+                    && $0.minY <= top + 1 && $0.maxY >= bottom - 1
+            }, "Width \(frame.width), expected ink \(left)...\(right) × \(top)...\(bottom), bands \(bands)", file: file, line: line)
+        }
+    }
+
+    private func bitmapInk(in label: NSTextField, matching query: String, occurrence: Int = 0) throws -> [NSPoint] {
         func render() throws -> NSBitmapImageRep {
             let bitmap = try XCTUnwrap(NSBitmapImageRep(
                 bitmapDataPlanes: nil, pixelsWide: Int(ceil(label.bounds.width * 2)),
@@ -2037,8 +2107,14 @@ extension DashboardPageSearchTests {
         let originalCell = try XCTUnwrap(label.cell)
         let maskedCell = try XCTUnwrap(originalCell.copy() as? NSCell)
         let text = NSMutableAttributedString(attributedString: originalCell.attributedStringValue)
-        let match = try XCTUnwrap(text.string.range(of: query), "Missing \(query) in \(text.string)")
-        let range = NSRange(match, in: text.string)
+        var start = text.string.startIndex
+        var range = NSRange(location: 0, length: 0)
+        for _ in 0...occurrence {
+            let match = try XCTUnwrap(text.string.range(of: query, range: start..<text.string.endIndex),
+                                      "Missing \(query) in \(text.string)")
+            range = NSRange(match, in: text.string)
+            start = match.upperBound
+        }
         text.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
         maskedCell.attributedStringValue = text
         label.cell = maskedCell

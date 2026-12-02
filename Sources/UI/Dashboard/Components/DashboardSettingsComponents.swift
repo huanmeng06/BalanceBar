@@ -612,24 +612,7 @@ enum DashboardSettingsComponents {
 
     private static func revealTextRects(in label: NSControl, ranges: [NSRange]) -> [NSRect] {
         guard !ranges.isEmpty, let cell = label.cell else { return [] }
-        let drawingRect = cell.titleRect(forBounds: label.bounds)
-        guard !drawingRect.isEmpty else { return [] }
         let original = revealText(in: label)
-        let text = NSTextStorage(attributedString: original)
-        let layout = NSLayoutManager()
-        let container = NSTextContainer(size: NSSize(width: drawingRect.width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        container.lineBreakMode = cell.lineBreakMode
-        container.maximumNumberOfLines = (label as? NSTextField)?.maximumNumberOfLines ?? 1
-        layout.addTextContainer(container)
-        text.addLayoutManager(layout)
-        layout.ensureLayout(for: container)
-        let glyphs = layout.glyphRange(for: container)
-        var lineBands: [NSRect] = []
-        layout.enumerateLineFragments(forGlyphRange: glyphs) { line, _, _, _, _ in
-            lineBands.append(line.offsetBy(dx: 0, dy: label.isFlipped
-                ? drawingRect.minY : label.bounds.maxY - drawingRect.maxY))
-        }
         guard let full = renderRevealText(cell, in: label) else { return [] }
         var rects: [NSRect] = []
         for range in ranges {
@@ -642,14 +625,14 @@ enum DashboardSettingsComponents {
                 maskedCell.attributedStringValue = maskedText
             }
             guard let masked = renderRevealText(maskedCell, in: label) else { continue }
-            rects += revealInkRects(full: full, masked: masked, lineBands: lineBands, in: label)
+            rects += revealInkRects(full: full, masked: masked, in: label)
         }
         return rects
     }
 
     // The native cell measures and paints with its own insets, fallback fonts,
-    // and glyph bearings. TextKit supplies line bands, while the difference
-    // between two native draws supplies the horizontal edges on each line.
+    // and glyph bearings. Use the native draw for both axes so a glyph that
+    // wraps cannot contribute pixels to the neighboring line's marker.
     private static let revealRasterScale: CGFloat = 2
 
     private static func renderRevealText(_ cell: NSCell, in label: NSControl) -> NSBitmapImageRep? {
@@ -678,34 +661,68 @@ enum DashboardSettingsComponents {
     }
 
     private static func revealInkRects(
-        full: NSBitmapImageRep, masked: NSBitmapImageRep, lineBands: [NSRect], in label: NSControl
+        full: NSBitmapImageRep, masked: NSBitmapImageRep, in label: NSControl
     ) -> [NSRect] {
         guard let fullBytes = full.bitmapData, let maskedBytes = masked.bitmapData else { return [] }
-        let height = CGFloat(full.pixelsHigh) / revealRasterScale
-        return lineBands.compactMap { line in
-            let firstRow = max(0, Int(ceil(line.minY * revealRasterScale - 0.5)))
-            let lastRow = min(full.pixelsHigh, Int(ceil(line.maxY * revealRasterScale - 0.5)))
-            guard firstRow < lastRow else { return nil }
-            var left = full.pixelsWide
-            var right = 0
-            for y in firstRow..<lastRow {
-                for x in 0..<full.pixelsWide {
-                    let pixel = x * 4
-                    if (0..<4).contains(where: {
-                        fullBytes[y * full.bytesPerRow + pixel + $0] != maskedBytes[y * masked.bytesPerRow + pixel + $0]
-                    }) {
-                        left = min(left, x)
-                        right = max(right, x + 1)
-                    }
+        let scale = revealRasterScale
+        let fontSize = label.font?.pointSize ?? NSFont.systemFontSize
+        let maxColumnGap = Int(ceil(fontSize * scale / 2))
+        // Small gaps within a glyph (for example, the dot on an “i”) still
+        // belong to the same line.
+        let maxRowGap = Int(scale)
+        var rects: [NSRect] = []
+        var firstRow = 0
+        var lastRow = -1
+        var columns = Array(repeating: 0, count: full.pixelsWide)
+
+        func appendLine() {
+            guard lastRow >= firstRow else { return }
+            var firstColumn = 0
+            var lastColumn = -1
+            for column in columns.indices where columns[column] >= 2 {
+                if lastColumn < 0 || column - lastColumn - 1 > maxColumnGap {
+                    appendSegment()
+                    firstColumn = column
+                }
+                lastColumn = column
+            }
+            appendSegment()
+
+            func appendSegment() {
+                guard lastColumn > firstColumn else { return }
+                let top = max(0, CGFloat(firstRow) / scale - 1)
+                let bottom = min(label.bounds.height, CGFloat(lastRow + 1) / scale + 1)
+                let rect = NSRect(
+                    x: label.bounds.minX + CGFloat(firstColumn) / scale,
+                    y: label.bounds.minY + (label.isFlipped ? top : label.bounds.height - bottom),
+                    width: CGFloat(lastColumn - firstColumn + 1) / scale, height: bottom - top
+                ).intersection(label.bounds)
+                if !rect.isEmpty { rects.append(rect) }
+            }
+        }
+
+        for y in 0..<full.pixelsHigh {
+            let originalRow = fullBytes + y * full.bytesPerRow
+            let maskedRow = maskedBytes + y * masked.bytesPerRow
+            var changedColumns: [Int] = []
+            for x in 0..<full.pixelsWide {
+                let pixel = x * 4
+                if (0..<4).contains(where: { abs(Int(originalRow[pixel + $0]) - Int(maskedRow[pixel + $0])) >= 8 }) {
+                    changedColumns.append(x)
                 }
             }
-            guard right > left else { return nil }
-            return NSRect(
-                x: label.bounds.minX + CGFloat(left) / revealRasterScale,
-                y: label.bounds.minY + (label.isFlipped ? line.minY : height - line.maxY),
-                width: CGFloat(right - left) / revealRasterScale, height: line.height
-            ).intersection(label.bounds)
-        }.filter { !$0.isEmpty }
+            // Ignore isolated raster differences before extending a line or segment.
+            guard changedColumns.count >= 2 else { continue }
+            if lastRow < 0 || y - lastRow - 1 > maxRowGap {
+                appendLine()
+                columns = Array(repeating: 0, count: full.pixelsWide)
+                firstRow = y
+            }
+            lastRow = y
+            for column in changedColumns { columns[column] += 1 }
+        }
+        appendLine()
+        return rects
     }
 
     private static func flashRevealMarkers(
