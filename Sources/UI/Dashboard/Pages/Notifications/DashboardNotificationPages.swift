@@ -766,8 +766,8 @@ final class DashboardNotificationPages {
         kind: BalanceNotificationResourceKind,
         columnMetrics: GlobalRuleColumnMetrics
     ) -> ReminderRuleAccessoryView {
-        let firstLabel = makeGlobalRuleLabel(tr("notifications.first_reminder"))
-        let secondLabel = makeGlobalRuleLabel(tr("notifications.second_reminder"))
+        let firstLabel = makeGlobalRuleLabel(tr(.notificationFirstReminder))
+        let secondLabel = makeGlobalRuleLabel(tr(.notificationSecondReminder))
         [firstLabel, secondLabel].forEach {
             $0.widthAnchor.constraint(equalToConstant: columnMetrics.labelWidth).isActive = true
         }
@@ -797,8 +797,8 @@ final class DashboardNotificationPages {
     }
 
     private func makeGlobalRuleColumnMetrics() -> GlobalRuleColumnMetrics {
-        let firstLabel = makeGlobalRuleLabel(tr("notifications.first_reminder"))
-        let secondLabel = makeGlobalRuleLabel(tr("notifications.second_reminder"))
+        let firstLabel = makeGlobalRuleLabel(tr(.notificationFirstReminder))
+        let secondLabel = makeGlobalRuleLabel(tr(.notificationSecondReminder))
         let quotaField = makeGlobalRuleField(
             resourceID: "column-metrics-quota",
             isSecond: false,

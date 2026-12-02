@@ -2448,19 +2448,80 @@ extension DashboardPageSearchTests {
         view.layer?.sublayers?.first { $0.name == DashboardSettingsComponents.revealHighlightAnimationKey }
     }
 
+    @MainActor
+    func testStatusLinkNameMatchingTheMenuPageRemainsSearchable() throws {
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+        let url = "https://example.com/status-link-fixture"
+        let setting = LocalizationKey.keyDashboardMenuPageViewStatus.rawValue
+        for language in [AppLanguage.simplifiedChinese, .english] {
+            AppLanguage.selected = language
+            let query = DashboardSection.menu.title
+            var links = [StatusLink(title: query, url: url)]
+            let composition = modCardComposition(ModCardRefreshState(), defaults: .standard, statusLinks: { links })
+            defer { composition.teardownForTesting() }
+            _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+            composition.applySearchQueryForTesting(query)
+            let menuResults = composition.settingsSearchResultsForTesting.filter { $0.page == .menu }
+            XCTAssertEqual(menuResults.map(\.id), ["page.\(DashboardSection.menu.rawValue)", setting])
+            composition.applySearchQueryForTesting(url)
+            XCTAssertTrue(composition.settingsSearchResultsForTesting.contains { $0.id == setting })
+            links = []
+            composition.refreshMenuPage()
+            composition.applySearchQueryForTesting(query)
+            XCTAssertEqual(composition.settingsSearchResultsForTesting.filter { $0.page == .menu }.map(\.kind), [.page])
+        }
+    }
+
+    @MainActor
+    func testReminderOrdinalSearchFindsAndRevealsAllThreeThresholdRows() async throws {
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+        let suite = "ReminderSearch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let coordinator = BalanceNotificationCoordinator(
+            defaults: defaults, client: FakeBalanceNotificationClient(status: .denied, requestResult: false)
+        )
+        let notifications = DashboardNotificationPageConfiguration(coordinator: coordinator, providerChoices: { _ in [] })
+        let expected = [LocalizationKey.notificationFiveHour, .notificationSevenDay, .notificationBalance].map(\.rawValue)
+        for (language, queries) in [(AppLanguage.simplifiedChinese, ["第一次提醒", "第二次提醒"]),
+                                    (.english, ["First reminder", "Second reminder"])] {
+            AppLanguage.selected = language
+            let composition = modCardComposition(ModCardRefreshState(), defaults: defaults, notifications: notifications)
+            defer { composition.teardownForTesting() }
+            _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+            for query in queries {
+                composition.applySearchQueryForTesting(query)
+                let results = composition.settingsSearchResultsForTesting.filter { $0.page == .notifications }
+                XCTAssertEqual(results.map(\.id), expected)
+                for result in results {
+                    composition.openSettingsSearchResultForTesting(result)
+                    await drainMainQueue()
+                    XCTAssertEqual(composition.section, .notifications)
+                    let row = try XCTUnwrap(composition.currentHostedPageContentForTesting().settingsSearchTarget(result.id) as? SettingsRowView)
+                    XCTAssertNotNil(revealHighlight(on: row))
+                    let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
+                    XCTAssertTrue(clip.bounds.intersects(row.convert(row.bounds, to: clip)))
+                }
+            }
+        }
+    }
+
     private func modCardComposition(
         _ value: ModCardRefreshState,
         defaults: UserDefaults,
         visibilityChanged: @escaping (Bool) -> Void = { _ in },
         notifications: DashboardNotificationPageConfiguration? = nil,
-        providers: [ProviderChoice] = []
+        providers: [ProviderChoice] = [],
+        statusLinks: @escaping () -> [StatusLink] = { [] }
     ) -> DashboardCompositionController {
         DashboardCompositionController(state: DashboardCompositionState(
             preferences: AppPreferences(defaults: defaults), devBundleIdentifier: "com.huanmeng06.BalanceBar.dev",
             providerPollInterval: 3, currentProviderIsOfficial: { true }, providerChoices: { providers },
             snapshot: { .placeholder }, quickSwitchSummaries: { [:] }, refreshDate: { nil },
             menuBarSnapshot: { $0 }, iconImage: { nil }, statusItemVisibility: { .unknown },
-            updateState: { .idle(current: AppSemanticVersion("1.7.39")!) }, statusLinks: { [] },
+            updateState: { .idle(current: AppSemanticVersion("1.7.39")!) }, statusLinks: statusLinks,
             defaultStatusLinks: { [] }, setStatusLinks: { _ in }, notificationConfiguration: notifications,
             modSyncStatus: { value.status }, modPanelState: { value.operation }),
             actions: DashboardCompositionActions(

@@ -183,6 +183,8 @@
     case notificationPause = "notifications.pause_notifications"
     case notificationPermission = "notifications.permission_state"
     case notificationReminderRules = "notifications.reminder_rules"
+    case notificationFirstReminder = "notifications.first_reminder"
+    case notificationSecondReminder = "notifications.second_reminder"
     case notificationFiveHour = "notifications.five_hour_reminder"
     case notificationSevenDay = "notifications.seven_day_reminder"
     case notificationBalance = "notifications.balance_reminder"
@@ -1019,7 +1021,8 @@
     var stringsTable: String {
         switch self {
         case .notificationSidebarTitle, .notificationPageTitle, .notificationQuotaReminders, .notificationPause,
-             .notificationPermission, .notificationReminderRules, .notificationFiveHour, .notificationSevenDay,
+             .notificationPermission, .notificationReminderRules, .notificationFirstReminder,
+             .notificationSecondReminder, .notificationFiveHour, .notificationSevenDay,
              .notificationBalance, .notificationAgentSettings, .notificationGlobalDescription,
              .notificationPauseDuration, .notificationPauseNone, .notificationPauseOneHour,
              .notificationPauseToday, .notificationPermissionDisabled, .notificationOpenSystemSettings,
