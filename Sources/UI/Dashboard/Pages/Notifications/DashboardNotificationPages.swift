@@ -745,7 +745,8 @@ final class DashboardNotificationPages {
         hint.lineBreakMode = .byWordWrapping
         hint.maximumNumberOfLines = 0
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let hintRow = NSStackView(views: [hint]).searchable(as: .notificationGlobalRulesHint)
+        hint.searchable(as: .notificationGlobalRulesHint)
+        let hintRow = NSStackView(views: [hint])
         hintRow.orientation = .horizontal
         hintRow.alignment = .firstBaseline
         hintRow.translatesAutoresizingMaskIntoConstraints = false

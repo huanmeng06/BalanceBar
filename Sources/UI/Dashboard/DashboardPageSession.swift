@@ -191,13 +191,14 @@ final class DashboardPageSession {
             self.scrollablePage?.settleBeforeSearchReveal()
             if result.kind == .page {
                 self.restoreCurrentPageScrollToTop()
-            } else if let target = content.settingsSearchTarget(result.id)
-                ?? result.groupID.flatMap({ content.settingsSearchTarget($0) }) {
+            } else if let target = content.settingsSearchTarget(result.id) {
                 if let card = target as? SettingsSectionView,
                    result.needsExpansion(query: query) {
                     card.setFootnoteDetailExpanded(true, animated: false)
                 }
-                self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(target, matching: query)
+                self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(target, matching: query, kind: result.kind)
+            } else if let group = result.groupID.flatMap({ content.settingsSearchTarget($0) }) {
+                self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(group, matching: query, kind: .group)
             } else {
                 self.restoreCurrentPageScrollToTop()
             }

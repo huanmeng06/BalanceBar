@@ -755,6 +755,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
                 thresholdRow
             ]
         )
+        progressColors.searchGroupTitleLabel = colorRangesRow.titleLabel
         updateProgressBarSettingsVisibility(input.preferences.showQuotaProgressBar)
 
         let quickSwitch = DashboardSettingsComponents.makeSwitch(

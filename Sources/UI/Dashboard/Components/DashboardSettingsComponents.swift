@@ -341,17 +341,14 @@ enum DashboardSettingsComponents {
     }
 
     @discardableResult
-    static func reveal(_ target: NSView, matching query: String = "") -> NSView? {
+    static func reveal(
+        _ target: NSView, matching query: String = "", kind: DashboardSettingsIndex.Entry.Kind = .setting
+    ) -> NSView? {
+        guard kind != .page else { return nil }
         target.window?.layoutIfNeeded()
-        var highlight = (target as? SettingsSectionView)?.cardView as NSView? ?? target
-        while let parent = highlight.superview,
-              !(highlight is SettingsSectionCardView), !(parent is SettingsSectionCardView),
-              !(parent is NSClipView) {
-            highlight = parent
-        }
-        if !(highlight is SettingsSectionCardView), !(highlight.superview is SettingsSectionCardView) {
-            highlight = target
-        }
+        let section = target as? SettingsSectionView
+        let (title, labels) = revealTextFields(in: target, kind: kind)
+        let matches = revealTextMatches(title: title, labels: labels, words: DashboardSettingsIndex.words(query))
         var ancestor = target.superview
         var pageScrollView = target.enclosingScrollView
         while let view = ancestor {
@@ -359,15 +356,13 @@ enum DashboardSettingsComponents {
             ancestor = view.superview
         }
         guard let scrollView = pageScrollView, let document = scrollView.documentView else { return nil }
-        let words = DashboardSettingsIndex.words(query)
-        let matches = revealTextMatches(in: target, words: words)
-        let section = target as? SettingsSectionView
-        let onlyFootnotes = !matches.isEmpty && matches.allSatisfy {
-            $0.label === section?.footnoteLabel || $0.label === section?.footnoteDetailLabel
-        }
+        let revealTitle = kind == .group ? title : nil
+        let revealCopy = kind == .setting ? nil : matches.first
         let rect: NSRect
-        if onlyFootnotes, let footnote = matches.first {
-            rect = footnote.label.convert(footnote.rect, to: document)
+        if let revealTitle {
+            rect = revealTitle.convert(revealTitle.bounds, to: document)
+        } else if let revealCopy {
+            rect = revealCopy.label.convert(revealCopy.rect, to: document)
         } else {
             rect = target.convert(target.bounds, to: document)
         }
@@ -377,20 +372,23 @@ enum DashboardSettingsComponents {
             x: rect.minX, y: document.isFlipped ? rect.minY - margin : rect.maxY + margin - viewport,
             width: rect.width, height: min(viewport, rect.height + 2 * margin)
         )
-        if onlyFootnotes {
+        if revealTitle != nil || revealCopy != nil {
             let offset = DashboardScrollGeometry(scrollView: scrollView).visualOffset(for: viewportRect)
             DashboardPageScrollPosition.restore(visualOffsetY: offset, in: scrollView)
         } else {
             document.scrollToVisible(viewportRect)
         }
         let animationStart = CACurrentMediaTime() + revealHighlightDelay
-        if onlyFootnotes {
-            removeRevealHighlight(from: highlight)
+        let highlightOwner: NSView
+        if kind == .setting {
+            highlightOwner = target
+            flashRevealHighlight(on: highlightOwner, startingAt: animationStart)
         } else {
-            flashRevealHighlight(on: highlight, startingAt: animationStart)
+            highlightOwner = section?.cardView as NSView? ?? target
+            removeRevealHighlight(from: highlightOwner)
         }
-        flashRevealMarkers(matches, ownedBy: highlight, startingAt: animationStart)
-        return highlight
+        flashRevealMarkers(matches, ownedBy: highlightOwner, startingAt: animationStart)
+        return highlightOwner
     }
 
     static func flashRevealHighlight(on row: NSView, startingAt start: CFTimeInterval? = nil) {
@@ -491,37 +489,72 @@ enum DashboardSettingsComponents {
     }
 
     private struct RevealTextMatch {
-        let label: NSTextField
+        let label: NSControl
         let rect: NSRect
     }
 
-    private static func revealTextMatches(in target: NSView, words: [String]) -> [RevealTextMatch] {
-        guard !words.isEmpty else { return [] }
-        func labels(in view: NSView) -> [NSTextField] {
-            guard !view.isHiddenOrHasHiddenAncestor else { return [] }
-            // A table can recycle non-editing cells that still show live values.
-            guard !(view is NSTableView) else { return [] }
-            if let label = view as? NSTextField { return label.isEditable ? [] : [label] }
-            return view.subviews.flatMap(labels)
+    private static func revealTextFields(
+        in target: NSView, kind: DashboardSettingsIndex.Entry.Kind
+    ) -> (title: NSControl?, labels: [NSControl]) {
+        let title: NSControl?
+        let labels: [NSControl?]
+        let section = target as? SettingsSectionView
+        switch kind {
+        case .setting:
+            if let row = target as? SettingsRowView {
+                title = row.titleLabel
+                labels = [title, row.detailLabel]
+            } else if let row = target as? MenuDedicatedControlRow {
+                title = row.titleLabel
+                labels = [title, row.detailLabel]
+            } else if let button = target as? NSButton, !(target is NSPopUpButton) {
+                title = button
+                labels = [title]
+            } else {
+                // About also indexes key/value rows and the version capsule.
+                title = (target as? DashboardAboutKeyValueRow)?.nameLabel
+                    ?? (target as? NSTextField)
+                    ?? (target as? DashboardAboutCapsule)?.subviews.compactMap { $0 as? NSTextField }.first
+                labels = [title]
+            }
+        case .group:
+            title = section?.searchGroupTitleLabel ?? section?.headingLabel
+            labels = [title]
+        case .card:
+            title = section?.headingLabel
+            labels = [section?.footnoteLabel, section?.footnoteDetailLabel, target as? NSTextField]
+        case .page:
+            return (nil, [])
         }
-        let visibleLabels = labels(in: target)
-        func matches(in label: NSTextField, ranges: [NSRange]) -> [RevealTextMatch] {
-            revealTextRects(in: label, ranges: ranges).map { RevealTextMatch(label: label, rect: $0) }
+        func visible(_ label: NSControl?) -> NSControl? {
+            guard let label, (label as? NSTextField)?.isEditable != true,
+                  !label.isHiddenOrHasHiddenAncestor else { return nil }
+            return label
         }
-        let found = visibleLabels.flatMap { label in
-            matches(in: label, ranges: revealRanges(in: label, words: words))
-        }
-        guard found.isEmpty,
-              let title = (target as? SettingsRowView)?.titleLabel
-                ?? (target as? DashboardAboutKeyValueRow)?.nameLabel
-                ?? (target as? MenuDedicatedControlRow)?.titleLabel,
-              !title.isHiddenOrHasHiddenAncestor else { return found }
-        return matches(in: title, ranges: [NSRange(location: 0, length: title.attributedStringValue.length)])
+        return (visible(title), labels.compactMap(visible))
     }
 
-    private static func revealRanges(in label: NSTextField, words: [String]) -> [NSRange] {
-        let source = label.attributedStringValue.string as NSString
-        let length = min(source.length, label.revealSearchablePrefixLength ?? source.length)
+    private static func revealTextMatches(
+        title: NSControl?, labels: [NSControl], words: [String]
+    ) -> [RevealTextMatch] {
+        guard !words.isEmpty else { return [] }
+        func matches(in label: NSControl, ranges: [NSRange]) -> [RevealTextMatch] {
+            revealTextRects(in: label, ranges: ranges).map { RevealTextMatch(label: label, rect: $0) }
+        }
+        let found = labels.flatMap { label in
+            matches(in: label, ranges: revealRanges(in: label, words: words))
+        }
+        guard found.isEmpty, let title else { return found }
+        return matches(in: title, ranges: [NSRange(location: 0, length: revealText(in: title).length)])
+    }
+
+    private static func revealText(in label: NSControl) -> NSAttributedString {
+        (label as? NSButton)?.attributedTitle ?? label.attributedStringValue
+    }
+
+    private static func revealRanges(in label: NSControl, words: [String]) -> [NSRange] {
+        let source = revealText(in: label).string as NSString
+        let length = min(source.length, (label as? NSTextField)?.revealSearchablePrefixLength ?? source.length)
         guard length > 0 else { return [] }
         var offsets: [Int] = []
         var units: [UInt16] = []
@@ -556,16 +589,17 @@ enum DashboardSettingsComponents {
         return merged
     }
 
-    private static func revealTextRects(in label: NSTextField, ranges: [NSRange]) -> [NSRect] {
+    private static func revealTextRects(in label: NSControl, ranges: [NSRange]) -> [NSRect] {
         guard !ranges.isEmpty, let cell = label.cell else { return [] }
         let drawingRect = cell.titleRect(forBounds: label.bounds)
         guard !drawingRect.isEmpty else { return [] }
-        let text = NSTextStorage(attributedString: label.attributedStringValue)
+        let original = revealText(in: label)
+        let text = NSTextStorage(attributedString: original)
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: drawingRect.width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         container.lineBreakMode = cell.lineBreakMode
-        container.maximumNumberOfLines = label.maximumNumberOfLines
+        container.maximumNumberOfLines = (label as? NSTextField)?.maximumNumberOfLines ?? 1
         layout.addTextContainer(container)
         text.addLayoutManager(layout)
         layout.ensureLayout(for: container)
@@ -579,9 +613,13 @@ enum DashboardSettingsComponents {
         var rects: [NSRect] = []
         for range in ranges {
             guard let maskedCell = cell.copy() as? NSCell else { continue }
-            let maskedText = NSMutableAttributedString(attributedString: label.attributedStringValue)
+            let maskedText = NSMutableAttributedString(attributedString: original)
             maskedText.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
-            maskedCell.attributedStringValue = maskedText
+            if let button = maskedCell as? NSButtonCell {
+                button.attributedTitle = maskedText
+            } else {
+                maskedCell.attributedStringValue = maskedText
+            }
             guard let masked = renderRevealText(maskedCell, in: label) else { continue }
             rects += revealInkRects(full: full, masked: masked, lineBands: lineBands, in: label)
         }
@@ -593,7 +631,7 @@ enum DashboardSettingsComponents {
     // between two native draws supplies the horizontal edges on each line.
     private static let revealRasterScale: CGFloat = 2
 
-    private static func renderRevealText(_ cell: NSCell, in label: NSTextField) -> NSBitmapImageRep? {
+    private static func renderRevealText(_ cell: NSCell, in label: NSControl) -> NSBitmapImageRep? {
         let width = Int(ceil(label.bounds.width * revealRasterScale))
         let height = Int(ceil(label.bounds.height * revealRasterScale))
         guard width > 0, height > 0,
@@ -619,7 +657,7 @@ enum DashboardSettingsComponents {
     }
 
     private static func revealInkRects(
-        full: NSBitmapImageRep, masked: NSBitmapImageRep, lineBands: [NSRect], in label: NSTextField
+        full: NSBitmapImageRep, masked: NSBitmapImageRep, lineBands: [NSRect], in label: NSControl
     ) -> [NSRect] {
         guard let fullBytes = full.bitmapData, let maskedBytes = masked.bitmapData else { return [] }
         let height = CGFloat(full.pixelsHigh) / revealRasterScale

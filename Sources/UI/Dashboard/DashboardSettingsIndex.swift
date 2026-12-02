@@ -326,9 +326,11 @@ struct DashboardSettingsIndex {
                 let corpus = direct + context + expanded
                 guard words.allSatisfy({ contains(corpus, $0) }) else { return nil }
                 if words.allSatisfy({ contains(context, $0) }) {
-                    // A heading query points to the heading. Multi-word queries
-                    // also find settings whose own title supplies a term.
-                    guard words.count > 1, !contains(context, fullQuery),
+                    // Keep the heading result while allowing distinct setting titles
+                    // that directly contain a term from a partial heading query.
+                    guard case .setting = entry.kind,
+                          !context.contains(where: { $0.compare(fullQuery, options: Self.matchOptions, locale: .current) == .orderedSame }),
+                          !context.contains(entry.title),
                           words.contains(where: { contains(titles, $0) }) else { return nil }
                 }
                 let title = DashboardPageSearch.semanticSearchText(entry.title)

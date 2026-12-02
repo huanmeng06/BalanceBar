@@ -1250,6 +1250,73 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testAllowlistGroupAndSettingHighlightOnlyTheirOwnLabels() async throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        composition.applySearchQueryForTesting("白名单")
+        let results = composition.settingsSearchResultsForTesting
+        let group = try XCTUnwrap(results.first { $0.id == LocalizationKey.keyDashboardAdvancedPageEgressGuard.rawValue })
+        let setting = try XCTUnwrap(results.first { $0.id == LocalizationKey.keyDashboardAdvancedPageEgressGuardEnabled.rawValue })
+        composition.openSettingsSearchResultForTesting(group)
+        await drainMainQueue()
+
+        let root = composition.currentHostedPageContentForTesting()
+        let section = try XCTUnwrap(root.settingsSearchTarget(group.id) as? SettingsSectionView)
+        let row = try XCTUnwrap(root.settingsSearchTarget(setting.id) as? SettingsRowView)
+        let tableTitle = try XCTUnwrap(section.contentViews.compactMap { $0 as? EgressIPListEditorView }.first?.titleLabel)
+        XCTAssertNil(revealHighlight(on: section.cardView))
+        XCTAssertNil(revealHighlight(on: row))
+        XCTAssertEqual(revealMarkers(at: section.headingLabel).count, 1)
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: row.detailLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: tableTitle).isEmpty)
+
+        composition.openSettingsSearchResultForTesting(setting)
+        await drainMainQueue()
+        XCTAssertNil(revealHighlight(on: section.cardView))
+        XCTAssertNotNil(revealHighlight(on: row))
+        XCTAssertEqual(revealMarkers(at: row.titleLabel).count, 1)
+        XCTAssertEqual(revealMarkers(at: row.detailLabel).count, 1)
+        XCTAssertTrue(revealMarkers(at: section.headingLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: tableTitle).isEmpty)
+
+        let page = try XCTUnwrap(composition.settingsSearchEntriesForTesting.first { $0.kind == .page && $0.page == .advanced })
+        composition.openSettingsSearchResultForTesting(page)
+        await drainMainQueue()
+        XCTAssertEqual(composition.pageScrollOffsetY(), 0, accuracy: 1)
+        XCTAssertNil(revealHighlight(on: row))
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: row.detailLabel).isEmpty)
+    }
+
+    @MainActor
+    func testGroupFallbackMarksWholeHeadingAndUntitledCardOnlyScrolls() throws {
+        let row = SettingsRowView(title: "Unrelated setting")
+        let titled = SettingsSectionView(title: "Access Rules", contentViews: [row], footnote: "An explanation")
+        let (_, window) = mountRevealCard(titled, width: 530)
+        defer { window.orderOut(nil) }
+        DashboardSettingsComponents.reveal(titled, matching: "Access", kind: .group)
+        let partial = try XCTUnwrap(revealMarkers(at: titled.headingLabel).first)
+        DashboardSettingsComponents.reveal(titled, matching: "page keyword", kind: .group)
+        let full = try XCTUnwrap(revealMarkers(at: titled.headingLabel).first)
+        XCTAssertGreaterThan(full.frame.width, partial.frame.width)
+        XCTAssertNil(revealHighlight(on: titled.cardView))
+
+        let otherRow = SettingsRowView(title: "Hidden context")
+        let untitled = SettingsSectionView(title: "", contentViews: [otherRow], footnote: "An explanation")
+        let (_, otherWindow) = mountRevealCard(untitled, width: 530)
+        defer { otherWindow.orderOut(nil) }
+        DashboardSettingsComponents.reveal(untitled, matching: "Hidden", kind: .card(expandFor: []))
+        XCTAssertNil(revealHighlight(on: untitled.cardView))
+        XCTAssertTrue(revealMarkers(at: otherRow.titleLabel).isEmpty)
+        XCTAssertTrue(revealMarkers(at: try XCTUnwrap(untitled.footnoteLabel)).isEmpty)
+    }
+
+    @MainActor
     func testRevealMarkersUseOnlyMatchingWordsAndExcludeControlsAndStatus() throws {
         let field = NSTextField(string: "Refresh")
         field.widthAnchor.constraint(equalToConstant: 80).isActive = true
@@ -1306,23 +1373,23 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
-    func testCardMarksAllOccurrencesInCardAndFootnoteWithLocalizedMatching() throws {
+    func testCardMarksOnlyCardCopyAndFallsBackToItsTitle() throws {
         let row = SettingsRowView(title: "Café ＣＡＦＥ")
-        let card = SettingsSectionView(title: "Refresh", contentViews: [row], footnote: "Read about cafe and quota.")
+        let card = SettingsSectionView(title: "Refresh", contentViews: [row], footnote: "Read about Café and ＣＡＦＥ.")
         let (_, window) = mountRevealCard(card, width: 500)
         defer { window.orderOut(nil) }
         let note = try XCTUnwrap(card.footnoteLabel)
-        let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(card, matching: "cafe"))
-        XCTAssertNotNil(revealHighlight(on: card.cardView))
-        XCTAssertEqual(revealMarkers(at: row.titleLabel).count, 2,
-                       "Title bounds \(row.titleLabel.bounds), markers \(revealMarkers(at: row.titleLabel).map(\.frame))")
-        XCTAssertEqual(revealMarkers(at: note).count, 1)
+        let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(card, matching: "cafe", kind: .card(expandFor: [])))
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
+        XCTAssertEqual(revealMarkers(at: note).count, 2)
         DashboardSettingsComponents.removeRevealHighlight(from: owner)
         XCTAssertNil(revealHighlight(on: card.cardView))
         XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
         XCTAssertTrue(revealMarkers(at: note).isEmpty)
-        DashboardSettingsComponents.reveal(card, matching: "dropdown alias")
-        XCTAssertNotNil(revealHighlight(on: card.cardView))
+        DashboardSettingsComponents.reveal(card, matching: "dropdown alias", kind: .card(expandFor: []))
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        XCTAssertEqual(revealMarkers(at: card.headingLabel).count, 1)
         XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
         XCTAssertTrue(revealMarkers(at: note).isEmpty)
     }
@@ -1334,7 +1401,7 @@ extension DashboardPageSearchTests {
         let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")], footnote: query)
         let (_, window) = mountRevealCard(card, width: 280)
         defer { window.orderOut(nil) }
-        DashboardSettingsComponents.reveal(card, matching: query)
+        DashboardSettingsComponents.reveal(card, matching: query, kind: .card(expandFor: []))
         let note = try XCTUnwrap(card.footnoteLabel)
         let markers = revealMarkers(at: note)
         XCTAssertGreaterThan(markers.count, 1, "Footnote bounds \(note.bounds), markers \(markers.map(\.frame))")
@@ -1365,7 +1432,8 @@ extension DashboardPageSearchTests {
             (card, try XCTUnwrap(card.footnoteLabel), wrappedMatch),
         ] {
             let ink = try bitmapInk(in: label, matching: query)
-            let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(target, matching: query))
+            let kind: DashboardSettingsIndex.Entry.Kind = target === card ? .card(expandFor: []) : .setting
+            let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(target, matching: query, kind: kind))
             let labelFrame = revealLabelFrame(label)
             let markers = revealMarkers(at: label)
             if target === card { XCTAssertGreaterThan(markers.count, 1) }
@@ -1469,13 +1537,15 @@ extension DashboardPageSearchTests {
         let result = try XCTUnwrap(composition.settingsSearchEntriesForTesting.first { $0.id == id })
         let root = composition.currentHostedPageContentForTesting()
         _ = try XCTUnwrap(root.settingsSearchTarget(id))
+        composition.applySearchQueryForTesting(result.title)
         preferences.menuLunaReserveDisplayMode = .disabled
         composition.refreshMenuPage()
         XCTAssertNil(root.settingsSearchTarget(id))
         composition.openSettingsSearchResultForTesting(result)
         await drainMainQueue()
         let card = try XCTUnwrap(root.settingsSearchTarget(try XCTUnwrap(result.groupID)) as? SettingsSectionView)
-        XCTAssertNotNil(revealHighlight(on: card.cardView))
+        XCTAssertNil(revealHighlight(on: card.cardView))
+        XCTAssertEqual(revealMarkers(at: card.headingLabel).count, 1)
         card.isHidden = true
         composition.openSettingsSearchResultForTesting(result)
         await drainMainQueue()

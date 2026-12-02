@@ -19,6 +19,7 @@ final class SettingsSectionView: NSView {
     static let cardToFootnoteSpacing: CGFloat = 6
 
     let headingLabel: NSTextField
+    weak var searchGroupTitleLabel: NSTextField?
     let headerAccessory: NSView?
     let cardView: SettingsSectionCardView
     let contentStack = NSStackView()
