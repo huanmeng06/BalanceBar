@@ -23,16 +23,17 @@ enum AutomatedTestHost {
 
     /// The XCTest host shares its bundle identifier with the installed app, so
     /// `UserDefaults.standard` would read and write the user's real preferences
-    /// (language, egress IP list, ...). Redirect it to a dedicated suite that
-    /// starts empty on every run. Must run before anything touches defaults.
-    static let isolatedDefaultsSuiteName = "com.huanmeng06.BalanceBar.xctest-host"
+    /// (language, egress IP list, ...). Give each host its own empty suite so
+    /// concurrent runs cannot reset each other's preferences.
+    /// Must run before anything touches defaults.
+    static let isolatedDefaultsSuiteName = "com.huanmeng06.BalanceBar.xctest-host.\(UUID().uuidString)"
     fileprivate static var isolatedDefaults: UserDefaults?
 
     static func isolateUserDefaults() {
         guard isolatedDefaults == nil else { return }
-        let suiteName = isolatedDefaultsSuiteName
-        guard let suite = UserDefaults(suiteName: suiteName) else { return }
-        suite.removePersistentDomain(forName: suiteName)
+        guard let suite = UserDefaults(suiteName: isolatedDefaultsSuiteName) else {
+            preconditionFailure("Could not create isolated XCTest preferences")
+        }
         isolatedDefaults = suite
         guard let original = class_getClassMethod(UserDefaults.self, #selector(getter: UserDefaults.standard)),
               let replacement = class_getClassMethod(
@@ -41,6 +42,24 @@ enum AutomatedTestHost {
               )
         else { return }
         method_exchangeImplementations(original, replacement)
+    }
+
+    static func clearIsolatedUserDefaults() {
+        guard let suite = isolatedDefaults else { return }
+        suite.removePersistentDomain(forName: isolatedDefaultsSuiteName)
+        _ = suite.synchronize()
+        // CFPreferences can write an empty plist after synchronize() returns.
+        // Wait for that write before unlinking this host's file.
+        let plist = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(isolatedDefaultsSuiteName).plist")
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
+        repeat {
+            if let preferences = NSDictionary(contentsOf: plist), preferences.count == 0 {
+                try? FileManager.default.removeItem(at: plist)
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        } while ProcessInfo.processInfo.systemUptime < deadline
     }
 
     private static var didSwizzle = false

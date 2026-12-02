@@ -6121,9 +6121,18 @@ extension StatusItemControllerTests {
         }
         for snapshot in [snapshot, Snapshot.balance("tokenshop", 0.68, "USD", snapshot.websiteURL, date,
             progressPercentage: snapshot.progressPercentage, progressContext: snapshot.balanceProgressContext)] {
-            for language in [AppLanguage.simplifiedChinese, .german] {
+            for language in AppLanguage.allCases where language != .system {
                 AppLanguage.selected = language
+                let rechargePhrase = tr(.keyBalanceLastRecharge, language: language)
                 for aggregation in [false, true] {
+                    func rechargePhraseLocation(in text: NSAttributedString) throws -> Int {
+                        let range = (text.string as NSString).range(of: rechargePhrase)
+                        let isValid = range.location != NSNotFound && range.length > 0
+                            && NSMaxRange(range) <= text.length
+                        return try XCTUnwrap(isValid ? range.location : nil,
+                            "Missing recharge phrase '\(rechargePhrase)' in '\(text.string)' for \(language.rawValue), aggregation=\(aggregation)")
+                    }
+
                     let controller = makeController()
                     defer { controller.teardown() }
                     let source = ProviderSummarySource(id: "fixture", name: "tokenshop", isOfficial: false,
@@ -6143,7 +6152,7 @@ extension StatusItemControllerTests {
                     let hint = try XCTUnwrap(links.first { $0.textTooltipTitle != nil })
                     XCTAssertEqual(hint.stringValue, snapshot.balanceSubtitle(timeZone: zone))
                     XCTAssertTrue(hint.stringValue.contains("$2.50"))
-                    XCTAssertEqual(hint.hoverPhrase, tr(.keyBalanceLastRecharge))
+                    XCTAssertEqual(hint.hoverPhrase, rechargePhrase)
                     XCTAssertEqual(hint.hoverHint, "10/16 13:50")
                     XCTAssertNil(hint.onActivate)
                     XCTAssertNotNil((try providerTitle(in: card).label as? HoverLinkTextField)?.onActivate)
@@ -6156,11 +6165,12 @@ extension StatusItemControllerTests {
                     let host = try XCTUnwrap(card as? MenuHoverLinkHostView)
                     host.forwardHover(atHostPoint: host.convert(NSPoint(x: hint.visibleTextHitRect.midX, y: hint.visibleTextHitRect.midY), from: hint))
                     XCTAssertTrue(hint.isHoverHintScheduled)
-                    let phrase = (hint.stringValue as NSString).range(of: tr(.keyBalanceLastRecharge))
-                    XCTAssertEqual(hint.attributedStringValue.attribute(.underlineStyle, at: phrase.location, effectiveRange: nil) as? Int,
+                    let hoveredText = hint.attributedStringValue
+                    XCTAssertEqual(hoveredText.attribute(.underlineStyle, at: try rechargePhraseLocation(in: hoveredText), effectiveRange: nil) as? Int,
                                    NSUnderlineStyle.single.rawValue)
                     controller.menuDidClose(menu)
-                    XCTAssertNil(hint.attributedStringValue.attribute(.underlineStyle, at: phrase.location, effectiveRange: nil))
+                    let closedText = hint.attributedStringValue
+                    XCTAssertNil(closedText.attribute(.underlineStyle, at: try rechargePhraseLocation(in: closedText), effectiveRange: nil))
                     XCTAssertFalse(hint.isHoverHintScheduled)
                     XCTAssertFalse(hint.isHoverHintVisible)
                 }
