@@ -352,8 +352,9 @@ enum DashboardSettingsComponents {
         let highlightsOwnBackground = target is DashboardRevealBackgroundTarget
         let section = target as? SettingsSectionView
         let (title, labels) = revealTextFields(in: target, kind: kind)
+        let words = DashboardSettingsIndex.words(query)
         let matches = highlightsOwnBackground ? []
-            : revealTextMatches(title: title, labels: labels, words: DashboardSettingsIndex.words(query))
+            : revealTextMatches(title: title, labels: labels, words: words)
         var ancestor = target.superview
         var pageScrollView = target.enclosingScrollView
         while let view = ancestor {
@@ -367,7 +368,7 @@ enum DashboardSettingsComponents {
         if let revealTitle {
             rect = revealTitle.convert(revealTitle.bounds, to: document)
         } else if let revealCopy {
-            rect = revealCopy.label.convert(revealCopy.rect, to: document)
+            rect = revealCopy.label.convert(revealCopy.rects[0], to: document)
         } else {
             rect = target.convert(target.bounds, to: document)
         }
@@ -396,7 +397,7 @@ enum DashboardSettingsComponents {
             highlightOwner = section?.cardView as NSView? ?? target
             removeRevealHighlight(from: highlightOwner)
         }
-        flashRevealMarkers(matches, ownedBy: highlightOwner, startingAt: animationStart)
+        flashRevealMarkers(matches, ownedBy: highlightOwner, words: words, startingAt: animationStart)
         return highlightOwner
     }
 
@@ -502,10 +503,11 @@ enum DashboardSettingsComponents {
         guard let row else { return }
         row.layer?.removeAnimation(forKey: revealHighlightAnimationKey)
         let backgrounds = row.layer?.sublayers?.filter { $0.name == revealHighlightAnimationKey } ?? []
-        for layer in backgrounds + revealMarkers(on: row) {
+        for layer in backgrounds {
             layer.removeAllAnimations()
             layer.removeFromSuperlayer()
         }
+        revealMarkers(on: row).forEach { $0.removeFromSuperview() }
         objc_setAssociatedObject(row, &revealMarkersKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
@@ -535,13 +537,14 @@ enum DashboardSettingsComponents {
         return animation
     }
 
-    private static func revealMarkers(on owner: NSView) -> [CAShapeLayer] {
-        objc_getAssociatedObject(owner, &revealMarkersKey) as? [CAShapeLayer] ?? []
+    private static func revealMarkers(on owner: NSView) -> [RevealMarkerView] {
+        objc_getAssociatedObject(owner, &revealMarkersKey) as? [RevealMarkerView] ?? []
     }
 
     private struct RevealTextMatch {
         let label: NSControl
-        let rect: NSRect
+        let rects: [NSRect]
+        let usesWholeTitle: Bool
     }
 
     private static func revealTextFields(
@@ -589,14 +592,14 @@ enum DashboardSettingsComponents {
         title: NSControl?, labels: [NSControl], words: [String]
     ) -> [RevealTextMatch] {
         guard !words.isEmpty else { return [] }
-        func matches(in label: NSControl, ranges: [NSRange]) -> [RevealTextMatch] {
-            revealTextRects(in: label, ranges: ranges).map { RevealTextMatch(label: label, rect: $0) }
+        func match(in label: NSControl, usesWholeTitle: Bool = false) -> RevealTextMatch? {
+            let rects = revealTextRects(in: label, words: words, usesWholeTitle: usesWholeTitle)
+            guard !rects.isEmpty else { return nil }
+            return RevealTextMatch(label: label, rects: rects, usesWholeTitle: usesWholeTitle)
         }
-        let found = labels.flatMap { label in
-            matches(in: label, ranges: revealRanges(in: label, words: words))
-        }
-        guard found.isEmpty, let title else { return found }
-        return matches(in: title, ranges: [NSRange(location: 0, length: revealText(in: title).length)])
+        let found = labels.compactMap { match(in: $0) }
+        guard found.isEmpty, let title, let fallback = match(in: title, usesWholeTitle: true) else { return found }
+        return [fallback]
     }
 
     private static func revealText(in label: NSControl) -> NSAttributedString {
@@ -628,6 +631,12 @@ enum DashboardSettingsComponents {
             rects += revealInkRects(full: full, masked: masked, in: label)
         }
         return rects
+    }
+
+    private static func revealTextRects(in label: NSControl, words: [String], usesWholeTitle: Bool) -> [NSRect] {
+        let ranges = usesWholeTitle ? [NSRange(location: 0, length: revealText(in: label).length)]
+            : revealRanges(in: label, words: words)
+        return revealTextRects(in: label, ranges: ranges)
     }
 
     // The native cell measures and paints with its own insets, fallback fonts,
@@ -726,64 +735,148 @@ enum DashboardSettingsComponents {
     }
 
     private static func flashRevealMarkers(
-        _ matches: [RevealTextMatch], ownedBy owner: NSView, startingAt start: CFTimeInterval
+        _ matches: [RevealTextMatch], ownedBy owner: NSView, words: [String], startingAt start: CFTimeInterval
     ) {
         guard !matches.isEmpty else { return }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let markers = matches.compactMap { match -> CAShapeLayer? in
-            let label = match.label
-            guard let parent = label.superview else { return nil }
+        let markers = matches.compactMap { match -> RevealMarkerView? in
+            guard let parent = match.label.superview else { return nil }
+            let marker = RevealMarkerView(
+                label: match.label, words: words, usesWholeTitle: match.usesWholeTitle,
+                startingAt: start, reduceMotion: reduceMotion
+            )
+            marker.install(in: parent, initialRects: match.rects)
+            return marker
+        }
+        objc_setAssociatedObject(owner, &revealMarkersKey, markers, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak owner] in
+            markers.forEach { $0.removeFromSuperview() }
+            if let owner, revealMarkers(on: owner) == markers {
+                objc_setAssociatedObject(owner, &revealMarkersKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+        }
+    }
+
+    final class RevealMarkerView: NSView {
+        private(set) weak var label: NSControl?
+        private let words: [String]
+        private let usesWholeTitle: Bool
+        private let start: CFTimeInterval
+        private let reduceMotion: Bool
+        private var measuredSize: NSSize?
+        private var bands: [CAShapeLayer] = []
+
+        override var isFlipped: Bool { label?.isFlipped ?? false }
+        override var alignmentRectInsets: NSEdgeInsets { label?.alignmentRectInsets ?? .init() }
+
+        init(label: NSControl, words: [String], usesWholeTitle: Bool, startingAt start: CFTimeInterval, reduceMotion: Bool) {
+            self.label = label
+            self.words = words
+            self.usesWholeTitle = usesWholeTitle
+            self.start = start
+            self.reduceMotion = reduceMotion
+            super.init(frame: label.frame)
+            translatesAutoresizingMaskIntoConstraints = false
+            wantsLayer = true
+            clipsToBounds = false
+            setAccessibilityElement(false)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        func install(in parent: NSView, initialRects: [NSRect]? = nil) {
+            guard let label else { return }
             parent.wantsLayer = true
             label.wantsLayer = true
-            guard let parentLayer = parent.layer else { return nil }
-            var rect = parent.convert(match.rect, from: label)
-            if parent.isFlipped != parentLayer.isGeometryFlipped {
-                rect.origin.y = parent.bounds.minY + parent.bounds.maxY - rect.maxY
+            parent.addSubview(self, positioned: .below, relativeTo: label)
+            NSLayoutConstraint.activate([
+                leadingAnchor.constraint(equalTo: label.leadingAnchor),
+                trailingAnchor.constraint(equalTo: label.trailingAnchor),
+                topAnchor.constraint(equalTo: label.topAnchor),
+                bottomAnchor.constraint(equalTo: label.bottomAnchor),
+            ])
+            if let initialRects {
+                measuredSize = label.bounds.size
+                updateBands(initialRects, in: label)
             }
-            rect = rect.insetBy(dx: -2, dy: 0)
-            let marker = CAShapeLayer()
-            marker.name = revealMarkerLayerName
-            marker.frame = rect
-            marker.lineWidth = rect.height
-            marker.lineCap = .butt
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            let resized = frame.size != newSize
+            super.setFrameSize(newSize)
+            if resized { needsLayout = true }
+        }
+
+        override func layout() {
+            super.layout()
+            guard let label, label.bounds.size != measuredSize else { return }
+            measuredSize = label.bounds.size
+            updateBands(revealTextRects(in: label, words: words, usesWholeTitle: usesWholeTitle), in: label)
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            if superview == nil { removeBands() }
+        }
+
+        private func removeBands() {
+            for band in bands {
+                band.removeAllAnimations()
+                band.removeFromSuperlayer()
+            }
+            bands.removeAll()
+        }
+
+        private func updateBands(_ rects: [NSRect], in label: NSControl) {
+            guard let layer else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            let rebuild = rects.count != bands.count
+            if rebuild {
+                removeBands()
+                bands = rects.map { _ in makeBand(in: layer, for: label) }
+            }
+            for (band, original) in zip(bands, rects) {
+                var rect = original.offsetBy(dx: -label.bounds.minX, dy: -label.bounds.minY)
+                if isFlipped != layer.isGeometryFlipped { rect.origin.y = label.bounds.height - rect.maxY }
+                rect = rect.insetBy(dx: -2, dy: 0)
+                band.frame = rect
+                band.lineWidth = rect.height
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: 0, y: rect.height / 2))
+                path.addLine(to: CGPoint(x: rect.width, y: rect.height / 2))
+                band.path = path
+            }
+        }
+
+        private func makeBand(in layer: CALayer, for label: NSControl) -> CAShapeLayer {
+            let band = CAShapeLayer()
+            band.name = revealMarkerLayerName
+            band.lineCap = .butt
             label.effectiveAppearance.performAsCurrentDrawingAppearance {
                 let dark = label.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                marker.strokeColor = NSColor.controlAccentColor.withAlphaComponent(dark ? 0.45 : 0.35).cgColor
+                band.strokeColor = NSColor.controlAccentColor.withAlphaComponent(dark ? 0.45 : 0.35).cgColor
             }
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: 0, y: rect.height / 2))
-            path.addLine(to: CGPoint(x: rect.width, y: rect.height / 2))
-            marker.path = path
-            if let textLayer = label.layer, textLayer.superlayer === parentLayer {
-                parentLayer.insertSublayer(marker, below: textLayer)
-            } else {
-                parentLayer.insertSublayer(marker, at: 0)
-            }
+            layer.addSublayer(band)
             if !reduceMotion {
                 let stroke = CABasicAnimation(keyPath: "strokeEnd")
                 stroke.fromValue = 0
                 stroke.toValue = 1
                 stroke.duration = revealStrokeDuration
-                stroke.beginTime = marker.convertTime(start, from: nil)
+                stroke.beginTime = band.convertTime(start, from: nil)
                 stroke.fillMode = .backwards
                 stroke.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                marker.add(stroke, forKey: "strokeEnd")
-                marker.opacity = 0
-                marker.add(revealAnimation(
-                    keyPath: "opacity", values: [1, 1, 1, 0], on: marker, startingAt: start
+                band.add(stroke, forKey: "strokeEnd")
+                band.opacity = 0
+                band.add(revealAnimation(
+                    keyPath: "opacity", values: [1, 1, 1, 0], on: band, startingAt: start
                 ), forKey: "opacity")
             }
-            return marker
-        }
-        CATransaction.commit()
-        objc_setAssociatedObject(owner, &revealMarkersKey, markers, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-        DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak owner] in
-            markers.forEach { $0.removeFromSuperlayer() }
-            if let owner, revealMarkers(on: owner) == markers {
-                objc_setAssociatedObject(owner, &revealMarkersKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-            }
+            return band
         }
     }
 

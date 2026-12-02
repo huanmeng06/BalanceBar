@@ -1913,19 +1913,22 @@ extension DashboardPageSearchTests {
         XCTAssertTrue(revealMarkers(at: row.detailLabel).isEmpty)
         XCTAssertTrue(revealMarkers(at: field).isEmpty)
         XCTAssertNotNil(revealHighlight(on: row))
-        let parentLayer = try XCTUnwrap(row.titleLabel.superview?.layer)
-        let textLayer = try XCTUnwrap(row.titleLabel.layer)
-        XCTAssertEqual(marker.superlayer, parentLayer)
-        let layers = try XCTUnwrap(parentLayer.sublayers)
-        XCTAssertLessThan(try XCTUnwrap(layers.firstIndex(of: marker)), try XCTUnwrap(layers.firstIndex(of: textLayer)))
+        let markerView = try XCTUnwrap(revealMarkerView(at: row.titleLabel))
+        let parent = try XCTUnwrap(row.titleLabel.superview)
+        XCTAssertEqual(marker.superlayer, markerView.layer)
+        XCTAssertLessThan(try XCTUnwrap(parent.subviews.firstIndex(of: markerView)),
+                          try XCTUnwrap(parent.subviews.firstIndex(of: row.titleLabel)))
+        XCTAssertFalse((parent as? NSStackView)?.arrangedSubviews.contains(markerView) ?? false)
+        XCTAssertNil(markerView.hitTest(.zero))
 
         DashboardSettingsComponents.reveal(row, matching: "six minutes")
+        XCTAssertNil(markerView.superview)
         XCTAssertNil(marker.superlayer)
         XCTAssertNil(marker.animation(forKey: "strokeEnd"))
         let detailMarkers = revealMarkers(at: row.detailLabel)
         XCTAssertEqual(Set(detailMarkers).count, 2)
         XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
-        let detailFrame = revealLabelFrame(row.detailLabel)
+        let detailFrame = try XCTUnwrap(revealMarkerView(at: row.detailLabel)).bounds
         XCTAssertTrue(detailMarkers.allSatisfy { detailFrame.insetBy(dx: -2, dy: -1).contains($0.frame) })
 
         DashboardSettingsComponents.reveal(row, matching: "dropdown alias")
@@ -1999,15 +2002,15 @@ extension DashboardPageSearchTests {
             let ink = try bitmapInk(in: label, matching: query)
             let kind: DashboardSettingsIndex.Entry.Kind = target === card ? .card(expandFor: []) : .setting
             let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(target, matching: query, kind: kind))
-            let labelFrame = revealLabelFrame(label)
+            let markerView = try XCTUnwrap(revealMarkerView(at: label))
             let markers = revealMarkers(at: label)
             if target === card { XCTAssertGreaterThan(markers.count, 1) }
             else { XCTAssertEqual(markers.count, 1) }
             var coveredPixels = 0
             for marker in markers {
-                let frame = marker.frame.offsetBy(dx: -labelFrame.minX, dy: -labelFrame.minY)
-                let parentFlipped = label.superview?.layer?.isGeometryFlipped == true
-                let top = parentFlipped ? frame.minY : label.bounds.height - frame.maxY
+                let frame = marker.frame
+                let flipped = markerView.layer?.isGeometryFlipped == true
+                let top = flipped ? frame.minY : label.bounds.height - frame.maxY
                 let bottom = top + frame.height
                 let pixelsOnLine = ink.filter { $0.y >= top && $0.y < bottom }
                 coveredPixels += pixelsOnLine.count
@@ -2023,7 +2026,7 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
-    func testClaudeFootnoteMarksEachUpdateWithoutStrayBandsAtDifferentWidths() throws {
+    func testClaudeFootnoteMarkersFollowWrappingWithoutRestarting() throws {
         let copy = DashboardGeneralPage.claudeSourcesFootnoteParts(calibrationInterval: 300, language: .simplifiedChinese)
         let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")],
                                        footnote: copy.summary, footnoteDetail: copy.detail)
@@ -2032,7 +2035,16 @@ extension DashboardPageSearchTests {
         defer { window.orderOut(nil) }
         let summary = try XCTUnwrap(card.footnoteLabel)
         let detail = try XCTUnwrap(card.footnoteDetailLabel)
-        for width: CGFloat in [453, 520, 760] {
+        let owner = DashboardSettingsComponents.reveal(card, matching: "更新", kind: .card(expandFor: []))
+        let view = try XCTUnwrap(revealMarkerView(at: detail))
+        let initialBands = revealMarkers(at: detail)
+        let initialStart = initialBands.first?.animation(forKey: "opacity")?.beginTime
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            XCTAssertNotNil(initialStart)
+        }
+        var bandCounts: [Int] = []
+        var previousBands: [CAShapeLayer] = []
+        for (step, width) in [CGFloat(520), 453, 760, 520].enumerated() {
             window.setContentSize(NSSize(width: width, height: 400))
             window.layoutIfNeeded()
             page.settleInitialLayout()
@@ -2040,11 +2052,68 @@ extension DashboardPageSearchTests {
             let detailInk = try (0..<2).flatMap { occurrence in
                 inkLines(try bitmapInk(in: detail, matching: "更新", occurrence: occurrence))
             }
-            let owner = DashboardSettingsComponents.reveal(card, matching: "更新", kind: .card(expandFor: []))
+            window.layoutIfNeeded()
+            view.layoutSubtreeIfNeeded()
+            XCTAssertTrue(revealMarkerView(at: detail) === view)
+            XCTAssertEqual(view.frame, detail.frame)
+            let bands = revealMarkers(at: detail)
+            bandCounts.append(bands.count)
+            if step == 3 { XCTAssertEqual(bands, previousBands) }
+            for band in bands {
+                XCTAssertEqual(band.animation(forKey: "opacity")?.beginTime, initialStart)
+            }
             assertRevealBands(at: summary, matchInk: inkLines(summaryInk))
             assertRevealBands(at: detail, matchInk: detailInk)
-            DashboardSettingsComponents.removeRevealHighlight(from: owner)
+            previousBands = bands
         }
+        XCTAssertEqual(bandCounts, [2, 3, 2, 2])
+        DashboardSettingsComponents.removeRevealHighlight(from: owner)
+        XCTAssertNil(view.superview)
+    }
+
+    @MainActor
+    func testRevealMarkerFollowsStaticLabelWhenMotionIsReduced() throws {
+        let card = SettingsSectionView(title: "刷新", contentViews: [SettingsRowView(title: "额度")],
+                                       footnote: "更新后请等待处理完成再更新")
+        let (_, window) = mountRevealCard(card, width: 520)
+        defer { window.orderOut(nil) }
+        let label = try XCTUnwrap(card.footnoteLabel)
+        let parent = try XCTUnwrap(label.superview)
+        let view = DashboardSettingsComponents.RevealMarkerView(
+            label: label, words: ["更新"], usesWholeTitle: false, startingAt: CACurrentMediaTime(), reduceMotion: true
+        )
+        view.install(in: parent)
+        for width: CGFloat in [520, 260] {
+            window.setContentSize(NSSize(width: width, height: 400))
+            window.layoutIfNeeded()
+            view.layoutSubtreeIfNeeded()
+            let ink = try (0..<2).map { try bitmapInk(in: label, matching: "更新", occurrence: $0) }
+            XCTAssertEqual(view.frame, label.frame)
+            assertRevealBands(at: label, matchInk: ink)
+            for band in revealMarkers(at: label) {
+                XCTAssertEqual(band.opacity, 1)
+                XCTAssertEqual(band.strokeEnd, 1)
+                XCTAssertTrue(band.animationKeys()?.isEmpty ?? true)
+            }
+        }
+    }
+
+    @MainActor
+    func testRevealMarkerViewIsRemovedAtTheOriginalDeadline() async throws {
+        let row = SettingsRowView(title: "Refresh")
+        let card = SettingsSectionView(title: "Settings", contentViews: [row])
+        let (_, window) = mountRevealCard(card, width: 520)
+        defer { window.orderOut(nil) }
+        DashboardSettingsComponents.reveal(row, matching: "Refresh")
+        let view = try XCTUnwrap(revealMarkerView(at: row.titleLabel))
+        try await Task.sleep(for: .seconds(0.8))
+        window.setContentSize(NSSize(width: 370, height: 400))
+        window.layoutIfNeeded()
+        view.layoutSubtreeIfNeeded()
+        XCTAssertNotNil(view.superview)
+        try await Task.sleep(for: .seconds(DashboardSettingsComponents.revealHighlightDuration - 0.6))
+        XCTAssertNil(view.superview)
+        XCTAssertTrue(revealMarkers(at: row.titleLabel).isEmpty)
     }
 
     @MainActor
@@ -2074,21 +2143,20 @@ extension DashboardPageSearchTests {
     }
 
     private func assertRevealBands(at label: NSTextField, matchInk: [[NSPoint]], file: StaticString = #filePath, line: UInt = #line) {
-        let frame = revealLabelFrame(label)
-        let flipped = label.superview?.layer?.isGeometryFlipped == true
+        let flipped = revealMarkerView(at: label)?.layer?.isGeometryFlipped == true
         let bands = revealMarkers(at: label).map { marker in
-            let rect = marker.frame.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            let rect = marker.frame
             let y = flipped ? rect.minY : label.bounds.height - rect.maxY
             return NSRect(x: rect.minX + 2, y: y, width: rect.width - 4, height: rect.height)
         }
-        XCTAssertEqual(bands.count, matchInk.count, "Width \(frame.width), bands \(bands)", file: file, line: line)
+        XCTAssertEqual(bands.count, matchInk.count, "Width \(label.bounds.width), bands \(bands)", file: file, line: line)
         for ink in matchInk {
             guard let left = ink.map(\.x).min(), let right = ink.map(\.x).max(),
                   let top = ink.map(\.y).min(), let bottom = ink.map(\.y).max() else { continue }
             XCTAssertTrue(bands.contains {
                 abs($0.minX - left) <= 1 && abs($0.maxX - right - 0.5) <= 1
                     && $0.minY <= top + 1 && $0.maxY >= bottom - 1
-            }, "Width \(frame.width), expected ink \(left)...\(right) × \(top)...\(bottom), bands \(bands)", file: file, line: line)
+            }, "Width \(label.bounds.width), expected ink \(left)...\(right) × \(top)...\(bottom), bands \(bands)", file: file, line: line)
         }
     }
 
@@ -2145,20 +2213,12 @@ extension DashboardPageSearchTests {
     }
 
     private func revealMarkers(at label: NSTextField) -> [CAShapeLayer] {
-        let frame = revealLabelFrame(label)
-        return (label.superview?.layer?.sublayers ?? []).compactMap {
-            $0.name == DashboardSettingsComponents.revealMarkerLayerName && frame.intersects($0.frame)
-                ? $0 as? CAShapeLayer : nil
-        }
+        (revealMarkerView(at: label)?.layer?.sublayers ?? []).compactMap { $0 as? CAShapeLayer }
     }
 
-    private func revealLabelFrame(_ label: NSTextField) -> NSRect {
-        guard let parent = label.superview else { return .zero }
-        var frame = parent.convert(label.bounds, from: label)
-        if let layer = parent.layer, parent.isFlipped != layer.isGeometryFlipped {
-            frame.origin.y = parent.bounds.minY + parent.bounds.maxY - frame.maxY
-        }
-        return frame
+    private func revealMarkerView(at label: NSTextField) -> DashboardSettingsComponents.RevealMarkerView? {
+        label.superview?.subviews.compactMap { $0 as? DashboardSettingsComponents.RevealMarkerView }
+            .first { $0.label === label }
     }
 
     @MainActor
