@@ -19,17 +19,20 @@ final class DashboardMenuBarBehaviorSection {
         )
         self.reverseMouseButtonsSwitch = reverseMouseButtonsSwitch
         let rightClickActionRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageRightClick,
             title: tr(.keyDashboardMenuBarPageRightClick),
             detail: tr(.keyDashboardMenuBarPageRightClickDescription),
             accessoryView: rightClickActionControl
         )
         let reverseMouseButtonsRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageReverseMouseButtons,
             title: tr(.keyDashboardMenuBarPageReverseMouseButtons),
             detail: tr(.keyDashboardMenuBarPageReverseMouseButtonsDescription),
             accessoryView: reverseMouseButtonsSwitch
         )
         self.reverseMouseButtonsRow = reverseMouseButtonsRow
         let behaviorSection = SettingsSectionView(
+            searchID: .keyDashboardMenuBarPageBehavior,
             title: tr(.keyDashboardMenuBarPageBehavior),
             contentViews: [
                 rightClickActionRow,

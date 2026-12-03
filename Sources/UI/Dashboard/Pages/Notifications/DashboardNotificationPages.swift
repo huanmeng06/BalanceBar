@@ -563,24 +563,26 @@ final class DashboardNotificationPages {
         globalAccessory.orientation = .horizontal
         globalAccessory.spacing = 8
         let global = SettingsRowView(
-            title: tr("notifications.quota_reminders"),
-            detail: tr("notifications.global_description"),
+            searchID: .notificationQuotaReminders,
+            title: tr(.notificationQuotaReminders),
+            detail: tr(.notificationGlobalDescription),
             accessoryView: globalAccessory
         )
 
         let pauseMenu = NSPopUpButton()
-        pauseMenu.addItem(withTitle: tr("notifications.pause_none"))
+        pauseMenu.addItem(withTitle: tr(.notificationPauseNone))
         pauseMenu.item(at: 0)?.representedObject = "none"
-        pauseMenu.addItem(withTitle: tr("notifications.pause_one_hour"))
+        pauseMenu.addItem(withTitle: tr(.notificationPauseOneHour))
         pauseMenu.item(at: 1)?.representedObject = "oneHour"
-        pauseMenu.addItem(withTitle: tr("notifications.pause_today"))
+        pauseMenu.addItem(withTitle: tr(.notificationPauseToday))
         pauseMenu.item(at: 2)?.representedObject = "today"
         pauseMenu.target = relay
         pauseMenu.action = #selector(DashboardNotificationPageRelay.pauseSelection(_:))
         self.pauseMenu = pauseMenu
         let pauseRow = SettingsRowView(
-            title: tr("notifications.pause_notifications"),
-            detail: tr("notifications.pause_duration"),
+            searchID: .notificationPause,
+            title: tr(.notificationPause),
+            detail: tr(.notificationPauseDuration),
             accessoryView: pauseMenu
         )
         pauseDetailLabel = pauseRow.detailLabel
@@ -588,19 +590,21 @@ final class DashboardNotificationPages {
         var globalRows: [NSView] = [global, pauseRow]
         if permission == .denied {
             let systemSettings = NSButton(
-                title: tr("notifications.open_system_settings"),
+                title: tr(.notificationOpenSystemSettings),
                 target: relay,
                 action: #selector(DashboardNotificationPageRelay.openSettings(_:))
             )
             let permissionRow = SettingsRowView(
-                title: tr("notifications.permission_state"),
-                detail: tr("notifications.permission_disabled"),
+                searchID: .notificationPermission,
+                title: tr(.notificationPermission),
+                detail: tr(.notificationPermissionDisabled),
                 accessoryView: systemSettings
             )
             globalRows.append(permissionRow)
         }
         let notificationSection = SettingsSectionView(
-            title: tr("notifications.page.title"),
+            searchID: .notificationPageTitle,
+            title: tr(.notificationPageTitle),
             contentViews: globalRows
         )
         self.notificationSection = notificationSection
@@ -653,7 +657,8 @@ final class DashboardNotificationPages {
             if configuration.coordinator.settings.pauseUntil != nil {
                 configuration.coordinator.resume()
             }
-            pauseDetailLabel.stringValue = tr("notifications.pause_duration")
+            pauseDetailLabel.stringValue = tr(.notificationPauseDuration)
+            pauseDetailLabel.revealSearchablePrefixLength = nil
             selectPauseOption("none")
             return
         }
@@ -661,6 +666,7 @@ final class DashboardNotificationPages {
             "notifications.pause_status",
             arguments: [AppDisplayTime.formatter(timeZone: configuration.displayTimeZone(), dateFormat: "M/d HH:mm").string(from: pauseUntil), remainingText(until: pauseUntil)]
         )
+        pauseDetailLabel.revealSearchablePrefixLength = 0
         if let mode = pauseSelection(for: pauseUntil) {
             selectPauseOption(mode.rawValue)
         } else {
@@ -697,7 +703,8 @@ final class DashboardNotificationPages {
         let columnMetrics = makeGlobalRuleColumnMetrics()
         let rows = [
             SettingsRowView(
-                title: tr("notifications.five_hour_reminder"),
+                searchID: .notificationFiveHour,
+                title: tr(.notificationFiveHour),
                 accessoryView: makeGlobalRuleAccessory(
                     resourceID: fiveHourKey.resourceID,
                     thresholds: settings.globalThresholds(for: fiveHourKey, kind: .quotaPercent),
@@ -706,7 +713,8 @@ final class DashboardNotificationPages {
                 )
             ),
             SettingsRowView(
-                title: tr("notifications.seven_day_reminder"),
+                searchID: .notificationSevenDay,
+                title: tr(.notificationSevenDay),
                 accessoryView: makeGlobalRuleAccessory(
                     resourceID: sevenDayKey.resourceID,
                     thresholds: settings.globalThresholds(for: sevenDayKey, kind: .quotaPercent),
@@ -715,7 +723,8 @@ final class DashboardNotificationPages {
                 )
             ),
             SettingsRowView(
-                title: tr("notifications.balance_reminder"),
+                searchID: .notificationBalance,
+                title: tr(.notificationBalance),
                 accessoryView: makeGlobalRuleAccessory(
                     resourceID: balanceKey.resourceID,
                     thresholds: settings.globalThresholds(for: balanceKey, kind: .balance),
@@ -725,16 +734,18 @@ final class DashboardNotificationPages {
             )
         ]
         let section = SettingsSectionView(
-            title: tr("notifications.reminder_rules"),
+            searchID: .notificationReminderRules,
+            title: tr(.notificationReminderRules),
             contentViews: rows
         )
-        let hint = NSTextField(wrappingLabelWithString: tr("notifications.global_rules_hint"))
+        let hint = NSTextField(wrappingLabelWithString: tr(.notificationGlobalRulesHint))
         hint.identifier = NSUserInterfaceItemIdentifier("global-rules-hint")
         hint.font = SettingsLayout.secondaryFont
         hint.textColor = .secondaryLabelColor
         hint.lineBreakMode = .byWordWrapping
         hint.maximumNumberOfLines = 0
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        hint.searchable(as: .notificationGlobalRulesHint)
         let hintRow = NSStackView(views: [hint])
         hintRow.orientation = .horizontal
         hintRow.alignment = .firstBaseline
@@ -755,8 +766,8 @@ final class DashboardNotificationPages {
         kind: BalanceNotificationResourceKind,
         columnMetrics: GlobalRuleColumnMetrics
     ) -> ReminderRuleAccessoryView {
-        let firstLabel = makeGlobalRuleLabel(tr("notifications.first_reminder"))
-        let secondLabel = makeGlobalRuleLabel(tr("notifications.second_reminder"))
+        let firstLabel = makeGlobalRuleLabel(tr(.notificationFirstReminder))
+        let secondLabel = makeGlobalRuleLabel(tr(.notificationSecondReminder))
         [firstLabel, secondLabel].forEach {
             $0.widthAnchor.constraint(equalToConstant: columnMetrics.labelWidth).isActive = true
         }
@@ -786,8 +797,8 @@ final class DashboardNotificationPages {
     }
 
     private func makeGlobalRuleColumnMetrics() -> GlobalRuleColumnMetrics {
-        let firstLabel = makeGlobalRuleLabel(tr("notifications.first_reminder"))
-        let secondLabel = makeGlobalRuleLabel(tr("notifications.second_reminder"))
+        let firstLabel = makeGlobalRuleLabel(tr(.notificationFirstReminder))
+        let secondLabel = makeGlobalRuleLabel(tr(.notificationSecondReminder))
         let quotaField = makeGlobalRuleField(
             resourceID: "column-metrics-quota",
             isSecond: false,
@@ -896,7 +907,8 @@ final class DashboardNotificationPages {
             return row
         }
         return SettingsSectionView(
-            title: tr("notifications.agent_settings"),
+            searchID: .notificationAgentSettings,
+            title: tr(.notificationAgentSettings),
             contentViews: rows
         )
     }
@@ -912,7 +924,7 @@ final class DashboardNotificationPages {
             action: #selector(DashboardNotificationPageRelay.agentToggle(_:))
         )
         let button = NSButton(
-            title: tr("notifications.details"),
+            title: tr(.notificationDetails),
             target: relay,
             action: #selector(DashboardNotificationPageRelay.agent(_:))
         )
@@ -923,7 +935,9 @@ final class DashboardNotificationPages {
         controls.spacing = 8
         controls.detachesHiddenViews = true
         let detail = agentDetail(agent, enabled: settings.isAgentEnabled(agent), settings: settings)
-        return SettingsRowView(title: agent.title, detail: detail, accessoryView: controls)
+        let row = SettingsRowView(title: agent.title, detail: detail, accessoryView: controls)
+        row.detailLabel.revealSearchablePrefixLength = 0
+        return row.searchable(as: "notifications.agent.\(agent.rawValue)")
     }
 
     private func agentDetail(

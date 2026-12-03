@@ -137,6 +137,9 @@
 "dashboard.search.placeholder" = "搜尋";
 "dashboard.search.no_results" = "沒有結果";
 "dashboard.search.no_results_detail" = "沒有符合此搜尋的設定項目。";
+"dashboard.search.no_results_for" = "沒有「%1$@」的結果";
+"dashboard.search.try_again" = "請檢查拼字或試試新的搜尋。";
+"dashboard.search.result_count" = "搜尋結果：%1$@ 筆";
 "dashboard.navigation.back" = "返回";
 "dashboard.navigation.forward" = "前進";
 "dashboard.about.page.github_repository" = "GitHub 儲存庫";

@@ -75,6 +75,7 @@ final class DashboardMenuBarQuotaSection {
         )
         self.quotaResetDisplayModeControl = quotaResetDisplayModeControl
         let quotaWindowPreferenceRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageQuotaDisplayPriority,
             title: tr(.keyDashboardMenuBarPageQuotaDisplayPriority),
             detail: tr(.keyDashboardMenuBarPageQuotaDisplayPriorityDescription),
             accessoryView: quotaWindowPreferenceControl
@@ -85,6 +86,7 @@ final class DashboardMenuBarQuotaSection {
         )
         self.quotaValueModeControl = quotaValueModeControl
         let quotaValueModeRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageQuotaValueMode,
             title: tr(.keyDashboardMenuBarPageQuotaValueMode),
             detail: tr(.keyDashboardMenuBarPageQuotaValueModeDescription),
             accessoryView: quotaValueModeControl
@@ -95,11 +97,13 @@ final class DashboardMenuBarQuotaSection {
         let lunaReserveResetTimeRow: SettingsRowView?
         if let autoSwitchLunaReserve, let lunaReserveResetTimeModeControl {
             let autoSwitchRow = SettingsRowView(
+                searchID: .keyDashboardMenuBarPageAutoSwitchLunaReserve,
                 title: DashboardSettingsFormattedCopy.autoSwitchLunaReserveTitle(),
                 detail: DashboardSettingsFormattedCopy.autoSwitchLunaReserveDescription(),
                 accessoryView: autoSwitchLunaReserve
             )
             let resetTimeRow = SettingsRowView(
+                searchID: .keyDashboardMenuBarPageLunaReserveResetTime,
                 title: DashboardSettingsFormattedCopy.lunaReserveResetTimeTitle(),
                 detail: DashboardSettingsFormattedCopy.lunaReserveResetTimeDescription(),
                 accessoryView: lunaReserveResetTimeModeControl
@@ -113,24 +117,28 @@ final class DashboardMenuBarQuotaSection {
             lunaReserveResetTimeRow = nil
         }
         let amountDisplayRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageBalanceAmount,
             title: tr(.keyDashboardMenuBarPageBalanceAmount),
             detail: DashboardMenuBarPage.requiredDisplayDetail(.keyDashboardMenuBarPageShowsAPercentageOrApiBalance),
             accessoryView: amountToggle
         )
         self.amountDisplayRow = amountDisplayRow
         let resetCountdownRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageResetCountdown,
             title: tr(.keyDashboardMenuBarPageResetCountdown),
             detail: tr(.keyDashboardMenuBarPageOnlyShownWhenOfficialQuotaDataIsAvailable),
             accessoryView: resetToggle
         )
         self.resetCountdownRow = resetCountdownRow
         let quotaResetDisplayModeRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageQuotaResetDisplayMode,
             title: tr(.keyDashboardMenuBarPageQuotaResetDisplayMode),
             detail: tr(.keyDashboardMenuBarPageQuotaResetDisplayModeDescription),
             accessoryView: quotaResetDisplayModeControl
         )
         self.quotaResetDisplayModeRow = quotaResetDisplayModeRow
         let quotaSection = SettingsSectionView(
+            searchID: .keyDashboardMenuBarPageQuotaAndReset,
             title: tr(.keyDashboardMenuBarPageQuotaAndReset),
             contentViews: [
                 amountDisplayRow, quotaValueModeRow, quotaWindowPreferenceRow

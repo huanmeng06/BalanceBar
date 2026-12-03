@@ -169,6 +169,7 @@ final class DashboardAboutPage {
             writeClipboard(version.clipboardText)
         }
         let links = SettingsSectionView(
+            searchID: .keyDashboardAboutPageLinks,
             title: tr(.keyDashboardAboutPageLinks),
             contentViews: makeLinkRows(bundle: bundle, version: version, openURL: openURL)
         )
@@ -222,12 +223,14 @@ final class DashboardAboutPage {
         controls.detachesHiddenViews = true
         let indicator = DashboardAboutStatusIndicator()
         let status = DashboardAboutKeyValueRow.label("")
+        status.revealSearchablePrefixLength = 0
         status.identifier = .init("about.updateSubtitle")
         let updateValue = NSStackView(views: [indicator, status])
         updateValue.alignment = .centerY
         updateValue.spacing = 8
         let updateRow = DashboardAboutKeyValueRow(name: names[0], nameWidth: nameWidth, value: updateValue, controls: controls)
         self.updateRow = updateRow
+        updateRow.searchable(as: .keyDashboardAboutPageSoftwareUpdate)
         updateStatus = status
         statusIndicator = indicator
         updateButton = update
@@ -257,10 +260,12 @@ final class DashboardAboutPage {
             buildValue = local
         }
         let buildRow = DashboardAboutKeyValueRow(name: names[1], nameWidth: nameWidth, value: buildValue)
+        buildRow.searchable(as: .keyDashboardAboutPageBuild)
         buildRow.identifier = .init("about.build")
         let system = DashboardAboutKeyValueRow.label(BuildVersion.environmentDescription, lines: 2)
         system.identifier = .init("about.environment")
         let systemRow = DashboardAboutKeyValueRow(name: names[2], nameWidth: nameWidth, value: system)
+        systemRow.searchable(as: .keyDashboardAboutPageSystem)
         let copy = ModCopyButton(toolTip: tr(.keyDashboardAboutPageCopyVersionHelp)) { button in
             copyVersion()
             button.flashCopied()
@@ -272,6 +277,7 @@ final class DashboardAboutPage {
         copy.identifier = .init("about.copyVersion")
         copy.setAccessibilityLabel(tr(.keyDashboardAboutPageCopyVersion))
         return SettingsSectionView(
+            searchID: .keyDashboardAboutPageVersionAndUpdate,
             title: tr(.keyDashboardAboutPageVersionAndUpdate),
             contentViews: [updateRow, buildRow, systemRow],
             headerAccessory: copy,
@@ -285,7 +291,9 @@ final class DashboardAboutPage {
         name.font = .systemFont(ofSize: 30, weight: .bold)
         let detail = DashboardAboutDescription(tr(.keyDashboardAboutPageACcSwitchBasedMenuBarBalanceViewer))
         detail.identifier = .init("about.description")
-        let capsules = NSStackView(views: [DashboardAboutCapsule(title: version.number)])
+        let capsules = NSStackView(views: [
+            DashboardAboutCapsule(title: version.number).searchable(as: .keyDashboardAboutPageVersionValue)
+        ])
         capsules.spacing = 6
         if let title = version.channelTitle {
             let color: NSColor? = version.isDevBuild ? .systemOrange : version.channel == .beta ? .systemBlue : nil
@@ -353,6 +361,7 @@ final class DashboardAboutPage {
         let chevron = NSImageView(image: symbol("arrow.up.right") ?? NSImage())
         chevron.contentTintColor = .tertiaryLabelColor
         let row = SettingsRowView(title: title, detail: detail, accessoryView: chevron, leadingAccessory: mark)
+        row.searchable(as: "about.link.\(identifier)")
         row.identifier = .init("about.\(identifier)Row")
         // Keep the card's row layout and dividers. Place the icon before the labels
         // and a single accessible link over the entire content of the row.
@@ -385,6 +394,7 @@ final class DashboardAboutPage {
             accessibilityTitle: tr(.keyDashboardAboutPageLicense) + ", MIT License"
         ) {}
         license.identifier = .init("about.license")
+        license.searchable(as: .keyDashboardAboutPageLicense)
         license.onActivate = { [weak license] in
             guard let parent = license?.window else { return }
             let license = Self.licenseContent(in: bundle)
@@ -394,6 +404,7 @@ final class DashboardAboutPage {
             )
         }
         let credits = DashboardAboutActionButton.link(tr(.keyDashboardAboutPageAcknowledgments), font: font, muted: !forSearch) {}
+        credits.searchable(as: .keyDashboardAboutPageAcknowledgments)
         credits.identifier = .init("about.acknowledgments")
         credits.onActivate = { [weak credits] in
             guard let parent = credits?.window else { return }

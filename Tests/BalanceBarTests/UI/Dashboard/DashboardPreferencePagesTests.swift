@@ -2198,7 +2198,6 @@ final class DashboardPreferencePagesTests: XCTestCase {
     }
 
     func testClaudeSourcesFootnoteSpringsOpenAndShutAndLandsOnTheInstantLayout() throws {
-        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Reduce Motion switches at once")
         let suite = "SourcesFootnoteSpring.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -2237,7 +2236,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.02))
             }
         }
-        section.setFootnoteDetailExpanded(true, animated: true)
+        section.setFootnoteDetailExpanded(true, animated: true, reduceMotion: false)
         XCTAssertTrue(section.isFootnoteDetailAnimatingForTesting)
         XCTAssertFalse(detail.isHidden, "the text shows while the space opens")
         RunLoop.current.run(until: Date().addingTimeInterval(0.08))
@@ -2250,11 +2249,11 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(detail.alphaValue, 1)
         XCTAssertTrue(detail.contentFilters.isEmpty, "no blur left once open")
 
-        section.setFootnoteDetailExpanded(false, animated: true)
+        section.setFootnoteDetailExpanded(false, animated: true, reduceMotion: false)
         // Reversing mid-flight is fine and still lands where it should.
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        section.setFootnoteDetailExpanded(true, animated: true)
-        section.setFootnoteDetailExpanded(false, animated: true)
+        section.setFootnoteDetailExpanded(true, animated: true, reduceMotion: false)
+        section.setFootnoteDetailExpanded(false, animated: true, reduceMotion: false)
         settle()
         XCTAssertEqual(section.frame.height, collapsed, accuracy: 0.5)
         XCTAssertTrue(detail.isHidden)
@@ -6269,17 +6268,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             scrollView.contentView.bounds.maxY - 20,
             "the runtime warning action should leave space below the target row"
         )
-        let highlightAnimation = try XCTUnwrap(
-            iconDisplayModeRow.layer?.sublayers?.first?.animation(
-                forKey: DashboardMenuBarPage.iconDisplayModeRevealHighlightAnimationKey
-            ) as? CAKeyframeAnimation
-        )
-        XCTAssertEqual(highlightAnimation.values?.count, 3)
-        XCTAssertEqual(
-            highlightAnimation.duration,
-            DashboardMenuBarPage.iconDisplayModeRevealHighlightDuration,
-            accuracy: 0.001
-        )
+        try assertOrdinaryRevealHighlight(on: iconDisplayModeRow)
         XCTAssertEqual(systemSettingsOpenCount, 0)
     }
 
@@ -10849,14 +10838,30 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let row = try XCTUnwrap(SettingsRowView.enclosing(toggle))
         let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
         let key = DashboardSettingsComponents.revealHighlightAnimationKey
-        XCTAssertNotNil(row.layer?.sublayers?.first { $0.name == key }?.animation(forKey: key))
+        try assertOrdinaryRevealHighlight(on: row)
         XCTAssertNil(SettingsSectionView.enclosing(row)?.layer?.animation(forKey: key))
         XCTAssertTrue(clip.bounds.intersects(row.convert(row.bounds, to: clip)))
 
         DashboardSettingsComponents.removeRevealHighlight(from: row)
         composition.revealClaudeEgressGuard()
         window.layoutIfNeeded()
-        XCTAssertNotNil(row.layer?.sublayers?.first { $0.name == key }?.animation(forKey: key), "Repeat navigation should flash the cached row again")
+        try assertOrdinaryRevealHighlight(on: row)
+    }
+
+    private func assertOrdinaryRevealHighlight(on row: NSView) throws {
+        let key = DashboardSettingsComponents.revealHighlightAnimationKey
+        let highlight = try XCTUnwrap(row.layer?.sublayers?.first { $0.name == key })
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            XCTAssertNil(highlight.animation(forKey: key))
+            let color = try XCTUnwrap(highlight.backgroundColor)
+            XCTAssertEqual(color.alpha, 0.24, accuracy: 0.001)
+        } else {
+            let animation = try XCTUnwrap(highlight.animation(forKey: key) as? CAKeyframeAnimation)
+            XCTAssertEqual(animation.values?.count, 3)
+            XCTAssertEqual(animation.keyTimes, [0, 0.25, 1])
+            XCTAssertEqual(animation.beginTime, 0)
+            XCTAssertEqual(animation.duration, 0.72, accuracy: 0.001)
+        }
     }
 
     private func trailingMaxX(of view: NSView, in space: NSView) -> CGFloat {
@@ -11497,74 +11502,6 @@ final class DashboardPreferencePagesTests: XCTestCase {
             $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil)
         } ?? NSPoint(x: -1, y: -1)
         controller.refresh()
-    }
-
-    func testGlobalAboutSearchGroupHoverTracksPointerAndKeyWindow() throws {
-        let previous = AppLanguage.selected
-        AppLanguage.selected = .simplifiedChinese
-        defer { AppLanguage.selected = previous }
-        let appDelegate = AppDelegate(repository: CCSwitchRepository(
-            databaseURL: URL(fileURLWithPath: "/nonexistent/issue-752-about-hover.db")
-        ))
-        let composition = appDelegate.dashboardCompositionForTesting
-        defer { composition.teardownForTesting() }
-        let searchWindow = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
-        composition.applySearchQueryForTesting("反馈问题")
-        searchWindow.layoutIfNeeded()
-        let root = try XCTUnwrap(composition.currentHostedPageContentForTesting() as? NSStackView)
-        let groups = root.arrangedSubviews.filter { $0.identifier == DashboardPageSearch.globalSearchGroupIdentifier }
-        let group = try XCTUnwrap(groups.first { descendant(withIdentifier: "about.feedbackLink", in: $0) != nil })
-        let link = try XCTUnwrap(descendant(withIdentifier: "about.feedbackLink", in: group) as? DashboardAboutActionButton)
-        let controller = try XCTUnwrap(link.hoverController)
-        XCTAssertFalse(group is DashboardAboutHoverHost)
-        let otherGroup = try XCTUnwrap(groups.first { $0 !== group })
-        XCTAssertFalse(otherGroup is DashboardAboutHoverHost)
-        otherGroup.updateTrackingAreas()
-        XCTAssertTrue(otherGroup.trackingAreas.isEmpty)
-
-        // Move the real search group into a window with controllable key state.
-        root.removeView(group)
-        group.removeFromSuperview()
-        let frame = NSRect(x: 0, y: 0, width: 900, height: 700)
-        let window = AboutHoverTestWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
-        let content = NSView(frame: frame)
-        group.frame = frame
-        content.addSubview(group)
-        window.contentView = content
-        window.layoutIfNeeded()
-        group.layoutSubtreeIfNeeded()
-        controller.appIsActiveForTesting = true
-
-        controller.pointerLocationForTesting = link.convert(
-            NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil
-        )
-        group.updateTrackingAreas()
-        let area = try XCTUnwrap(group.trackingAreas.first { $0.owner === controller })
-        let event = try XCTUnwrap(NSEvent.mouseEvent(
-            with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
-        ))
-        controller.pointerLocationForTesting = NSPoint(x: -1, y: -1)
-        (area.owner as? NSObject)?.perform(#selector(NSResponder.mouseMoved(with:)), with: event)
-        XCTAssertNil(controller.hoveredTarget)
-        controller.pointerLocationForTesting = link.convert(
-            NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil
-        )
-        (area.owner as? NSObject)?.perform(#selector(NSResponder.mouseMoved(with:)), with: event)
-        XCTAssertTrue(controller.hoveredTarget === link)
-        XCTAssertNotNil(link.layer?.backgroundColor)
-        controller.pointerLocationForTesting = NSPoint(x: -1, y: -1)
-        group.updateTrackingAreas()
-        XCTAssertEqual(group.trackingAreas.filter { $0.owner === controller }.count, 1)
-        XCTAssertFalse(group.trackingAreas.contains { $0 === area })
-        XCTAssertNil(controller.hoveredTarget)
-        XCTAssertNil(link.layer?.backgroundColor)
-        pointAboutHover(at: link, controller: controller)
-        XCTAssertTrue(controller.hoveredTarget === link)
-        window.reportsKey = false
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        XCTAssertNil(controller.hoveredTarget)
-        XCTAssertNil(link.layer?.backgroundColor)
     }
 
     func testAboutHoverRecomputesAfterTrackingRebuild() throws {

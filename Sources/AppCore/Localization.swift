@@ -347,7 +347,7 @@ final class LocalizationResourceStore {
             language: language,
             arguments: arguments,
             preferredLanguages: preferredLanguages,
-            table: "Localizable"
+            table: key.stringsTable
         )
     }
 

@@ -2592,14 +2592,16 @@ enum DashboardSection: Int, CaseIterable {
     static let allCases: [DashboardSection] = [.general, .menuBar, .menu, .advanced, .about]
     static let navigationCases: [DashboardSection] = [.general, .notifications, .menuBar, .menu, .advanced, .about]
 
-    var title: String {
+    var title: String { tr(titleKey) }
+
+    var titleKey: LocalizationKey {
         switch self {
-        case .general: return tr(.keyDashboardComponentsGeneral)
-        case .menuBar: return tr(.keyDashboardComponentsMenuBar)
-        case .menu: return tr(.keyDashboardComponentsMenu)
-        case .advanced: return tr(.keyDashboardComponentsAdvanced)
-        case .about: return tr(.keyDashboardComponentsAbout)
-        case .notifications: return tr("dashboard.components.notifications")
+        case .general: return .keyDashboardComponentsGeneral
+        case .menuBar: return .keyDashboardComponentsMenuBar
+        case .menu: return .keyDashboardComponentsMenu
+        case .advanced: return .keyDashboardComponentsAdvanced
+        case .about: return .keyDashboardComponentsAbout
+        case .notifications: return .notificationSidebarTitle
         }
     }
 

@@ -165,12 +165,14 @@ final class DashboardMenuBarIconTaskStatusSection {
         self.animationFallbackWarningRow = animationFallbackWarningRow
         animationFallbackWarningRow.isHidden = true
         let taskStatusIconRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageAgentIcon,
             title: tr(.keyDashboardMenuBarPageAgentIcon),
             detail: DashboardMenuBarPage.requiredDisplayDetail(.keyDashboardMenuBarPageShowsTheCurrentTaskStatus),
             accessoryView: iconToggle
         )
         self.taskStatusIconRow = taskStatusIconRow
         let animationRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPagePlayTheIconAnimationWhileATaskIsRunning,
             title: tr(.keyDashboardMenuBarPagePlayTheIconAnimationWhileATaskIsRunning),
             detail: tr(.keyDashboardMenuBarPagePlayTheIconAnimationWhileATaskIsRunningDescription),
             accessoryView: animationToggle
@@ -185,6 +187,7 @@ final class DashboardMenuBarIconTaskStatusSection {
         )
         self.animationModeSubtitleLabel = animationModeSubtitleLabel
         let animationModeRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageAnimation,
             title: DashboardMenuBarPage.animationModeTitle(),
             detail: animationModeSubtitle,
             detailLabel: animationModeSubtitleLabel,
@@ -208,6 +211,7 @@ final class DashboardMenuBarIconTaskStatusSection {
         )
         self.animationFrameRateSubtitleLabel = animationFrameRateSubtitleLabel
         let animationFrameRateRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageAnimationFrameRate,
             title: tr(.keyDashboardMenuBarPageAnimationFrameRate),
             detail: animationFrameRateSubtitle.text,
             detailLabel: animationFrameRateSubtitleLabel,
@@ -218,6 +222,7 @@ final class DashboardMenuBarIconTaskStatusSection {
         )
         self.animationFrameRateRow = animationFrameRateRow
         let iconSection = SettingsSectionView(
+            searchID: .keyDashboardMenuBarPageIconAndTaskStatus,
             title: tr(.keyDashboardMenuBarPageIconAndTaskStatus),
             contentViews: [taskStatusIconRow, animationRow]
         )

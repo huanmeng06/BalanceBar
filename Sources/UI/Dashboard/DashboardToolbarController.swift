@@ -17,6 +17,8 @@ final class DashboardToolbarController: NSObject, NSToolbarDelegate, NSSearchFie
     private(set) var isSearchEditing = false
     var onSearchQueryChanged: ((String) -> Void)?
     var onRevealSearch: (() -> Void)?
+    var onFocusSearchResults: (() -> Bool)?
+    var onOpenFirstSearchResult: (() -> Bool)?
     var onManualRefresh: (() -> Void)?
     var onGoBack: (() -> Void)?
     var onGoForward: (() -> Void)?
@@ -235,9 +237,7 @@ final class DashboardToolbarController: NSObject, NSToolbarDelegate, NSSearchFie
         guard let field = obj.object as? NSSearchField,
               (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
         draftQuery = field.stringValue
-        // The accepted query is updated with every non-marked editor change.
-        // The composition layer may coalesce the expensive projection, but
-        // every owner observes one current query value during page changes.
+        // Publish only committed input from the field editor.
         commitQuery(draftQuery)
     }
 
@@ -263,10 +263,20 @@ final class DashboardToolbarController: NSObject, NSToolbarDelegate, NSSearchFie
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard commandSelector == #selector(NSResponder.cancelOperation(_:)),
-              !textView.hasMarkedText() else { return false }
-        cancelSearch(nil)
-        return true
+        guard !textView.hasMarkedText() else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.cancelOperation(_:)):
+            cancelSearch(nil)
+            return true
+        case #selector(NSResponder.moveDown(_:)):
+            return onFocusSearchResults?() == true
+        case #selector(NSResponder.insertNewline(_:)):
+            draftQuery = textView.string
+            commitQuery(draftQuery)
+            return onOpenFirstSearchResult?() == true
+        default:
+            return false
+        }
     }
 
     @objc private func submitSearch(_ sender: NSSearchField) {
@@ -350,7 +360,15 @@ final class DashboardSearchWindow: NSWindow {
            let searchController {
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "f":
+                if let firstResponder,
+                   let field = DashboardKeyViewLoop.associatedTextField(for: firstResponder) as? NSSearchField,
+                   field !== searchController.searchField {
+                    return super.performKeyEquivalent(with: event)
+                }
                 searchController.beginSearch(nil)
+                if let editor = searchController.searchField.currentEditor() as? NSTextView, !editor.hasMarkedText() {
+                    editor.selectAll(nil)
+                }
                 return true
             case "r":
                 searchController.manualRefresh(nil)

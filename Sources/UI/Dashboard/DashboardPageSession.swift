@@ -72,6 +72,12 @@ final class DashboardPageSession {
     private(set) var mountedSection: DashboardSection = .general
     private(set) var selectedProviderID: String?
     private(set) var sourceListController: DashboardSourceListController?
+    private(set) var sidebarSearchController: DashboardSidebarSearchController?
+    private var navigationSidebar: NSView?
+    private weak var sidebarSplit: DashboardSplitViewController?
+    private var isShowingSearchResults = false
+    private var pendingResultReveal: DispatchWorkItem?
+    private weak var lastHighlightedSearchTarget: NSView?
     var shouldPreserveSectionSelection: ((DashboardSection) -> Bool)?
     var onPreservedSectionSelection: ((DashboardSection) -> Void)?
     /// Feature-owned destinations (such as future notification child pages)
@@ -119,7 +125,17 @@ final class DashboardPageSession {
             }
         }
         sourceListController = sourceList
-        let sidebar = sourceList.makeSidebar()
+        let navigationSidebar = sourceList.makeSidebar()
+        self.navigationSidebar = navigationSidebar
+        let results = sidebarSearchController ?? DashboardSidebarSearchController(
+            layoutPolicy: sidebarScrollLayoutPolicy, capabilities: platformCapabilities,
+            searchHeader: toolbarController.sidebarSearchView
+        )
+        sidebarSearchController = results
+        results.onOpen = { [weak self] result in self?.openSearchResult(result) }
+        toolbarController.onFocusSearchResults = { [weak results] in results?.focusFirst() == true }
+        toolbarController.onOpenFirstSearchResult = { [weak results] in results?.openFirst() == true }
+        let sidebar = isShowingSearchResults ? results.view : navigationSidebar
         sidebar.translatesAutoresizingMaskIntoConstraints = false
         accessoryHost.platformCapabilities = platformCapabilities
         let splitController: DashboardSplitViewController
@@ -137,12 +153,67 @@ final class DashboardPageSession {
                 capabilities: platformCapabilities
             )
         }
+        sidebarSplit = splitController
         toolbarController.onRevealSearch = { [weak splitController] in
             guard let sidebarItem = splitController?.splitViewItems.first, sidebarItem.isCollapsed else { return }
             sidebarItem.isCollapsed = false
             splitController?.view.window?.layoutIfNeeded()
         }
         windowController.attachShell(splitController, toolbar: toolbarController, accessoryHost: accessoryHost)
+    }
+
+    func showSidebarSearchResults(_ entries: [DashboardSettingsIndex.Entry]?, query: String) {
+        guard let navigationSidebar, let sidebarSearchController, let sidebarSplit else { return }
+        let showing = entries != nil
+        if isShowingSearchResults != showing {
+            isShowingSearchResults = showing
+            cancelPendingSidebarSelection()
+            let replacement = showing ? sidebarSearchController.view : navigationSidebar
+            sidebarSplit.replaceSidebar(with: replacement)
+            if !showing {
+                sourceListController?.applySelection(selectedProviderID == nil ? section : nil)
+            }
+            DashboardKeyViewLoop.invalidate(window)
+        }
+        if let entries { sidebarSearchController.update(entries, query: query) }
+        else { sidebarSearchController.clear() }
+    }
+
+    func openSearchResult(_ result: DashboardSettingsIndex.Entry) {
+        clearSearchReveal()
+        let query = toolbarController.searchQuery
+        let destination = DashboardNavigationDestination.section(result.page)
+        if navigationDestination != destination { navigate(to: destination) }
+        let content = currentHostedPageContent()
+        let work = DispatchWorkItem { [weak self, weak content] in
+            guard let self, let content, self.navigationDestination == destination,
+                  self.currentHostedPageContent() === content, content.window != nil else { return }
+            self.pendingResultReveal = nil
+            self.scrollablePage?.settleBeforeSearchReveal()
+            if result.kind == .page {
+                self.restoreCurrentPageScrollToTop()
+            } else if let target = content.settingsSearchTarget(result.id) {
+                if let card = target as? SettingsSectionView,
+                   result.needsExpansion(query: query) {
+                    card.setFootnoteDetailExpanded(true, animated: false, preservesVisiblePosition: false)
+                    self.scrollablePage?.settleBeforeSearchReveal()
+                }
+                self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(target, matching: query, kind: result.kind)
+            } else if let group = result.groupID.flatMap({ content.settingsSearchTarget($0) }) {
+                self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(group, matching: query, kind: .group)
+            } else {
+                self.restoreCurrentPageScrollToTop()
+            }
+        }
+        pendingResultReveal = work
+        DispatchQueue.main.async(execute: work)
+    }
+
+    private func clearSearchReveal() {
+        pendingResultReveal?.cancel()
+        pendingResultReveal = nil
+        DashboardSettingsComponents.removeRevealHighlight(from: lastHighlightedSearchTarget)
+        lastHighlightedSearchTarget = nil
     }
 
     func rebuild(on windowController: DashboardWindowController) {
@@ -344,6 +415,7 @@ final class DashboardPageSession {
             }
             return true
         case .route(let route):
+            clearSearchReveal()
             return onShowExtendedNavigationDestination?(route) == true
         }
     }
@@ -388,6 +460,9 @@ final class DashboardPageSession {
         guard !isTornDown else { return }
         isTornDown = true
         cancelPendingSidebarSelection()
+        clearSearchReveal()
+        sidebarSearchController = nil
+        navigationSidebar = nil
         invalidateCachedSectionPages()
         accessoryHost.detach()
         toolbarController.detach()
@@ -403,6 +478,7 @@ final class DashboardPageSession {
         activateSection: DashboardSection? = nil,
         makePage: () -> NSViewController
     ) {
+        clearSearchReveal()
         actions.suspendSectionPage(mountedSection)
         if prepareForPageReplacement {
             DashboardPageInstrumentation.measure(.prepareForPageReplacement) {

@@ -442,6 +442,7 @@ final class RealtimeBoostSettingsRows {
         statusRow.updateDetail(Self.subtitle(description: description, status: detail))
         let dotLocation = (description as NSString).length + 1
         let label = statusRow.detailLabel
+        label.revealSearchablePrefixLength = dotLocation - 1
         let font = label.font ?? .systemFont(ofSize: NSFont.smallSystemFontSize)
         let text = NSMutableAttributedString(string: label.stringValue, attributes: [
             .font: font, .foregroundColor: label.textColor ?? NSColor.secondaryLabelColor])

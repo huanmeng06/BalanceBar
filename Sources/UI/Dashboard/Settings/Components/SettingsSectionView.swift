@@ -19,6 +19,7 @@ final class SettingsSectionView: NSView {
     static let cardToFootnoteSpacing: CGFloat = 6
 
     let headingLabel: NSTextField
+    weak var searchGroupTitleLabel: NSTextField?
     let headerAccessory: NSView?
     let cardView: SettingsSectionCardView
     let contentStack = NSStackView()
@@ -30,6 +31,7 @@ final class SettingsSectionView: NSView {
     static let footnoteToDetailSpacing: CGFloat = 6
     static let footnoteDetailParagraphSpacing: CGFloat = 6
     private(set) var isFootnoteDetailExpanded = false
+    var onFootnoteDetailExpansionChanged: (() -> Void)?
     /// Clips the detail while its height springs open or shut; the sections below follow
     /// the clip's height, so they glide down and back up with it.
     private let footnoteDetailClip: NSView?
@@ -42,6 +44,9 @@ final class SettingsSectionView: NSView {
     private var footnoteDetailWatchdog: Timer?
     private var footnoteDetailLastStep: CFTimeInterval = 0
     private var footnoteDetailSpring: FootnoteDetailSpring?
+    private weak var footnoteAnchorScrollView: NSScrollView?
+    private var footnoteAnchorY: CGFloat?
+    private var footnoteScrollObserver: NSObjectProtocol?
     var isFootnoteDetailAnimatingForTesting: Bool { footnoteDetailSpring != nil }
     /// Section-wide view in its own card under the rows' card (e.g. a live chart).
     let footerView: NSView?
@@ -59,6 +64,7 @@ final class SettingsSectionView: NSView {
     }
 
     init(
+        searchID: LocalizationKey? = nil,
         title: String,
         contentViews: [NSView],
         separatorIndices: Set<Int>? = nil,
@@ -79,6 +85,7 @@ final class SettingsSectionView: NSView {
         self.footerView = footerView
         self.contentViews = contentViews
         super.init(frame: .zero)
+        settingsSearchID = searchID?.rawValue
         configure(title: title, separatorIndices: separatorIndices, headerAccessory: headerAccessory,
                   headerAccessoryAffectsHeight: headerAccessoryAffectsHeight)
         if let footnoteDetail { setFootnoteDetailText(footnoteDetail) }
@@ -121,13 +128,24 @@ final class SettingsSectionView: NSView {
     /// blur and drops the last few points into place, and reverses on the way out. The
     /// label keeps its frame inside the clip the whole time, so nothing flies in from the
     /// origin. Reduce Motion, or no window, switches at once.
-    func setFootnoteDetailExpanded(_ expanded: Bool, animated: Bool) {
+    func setFootnoteDetailExpanded(_ expanded: Bool, animated: Bool, preservesVisiblePosition: Bool = true,
+                                   reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         guard let label = footnoteDetailLabel, let clip = footnoteDetailClip,
-              let heightConstraint = footnoteDetailClipHeight,
-              expanded != isFootnoteDetailExpanded else { return }
+              let heightConstraint = footnoteDetailClipHeight else { return }
+        guard expanded != isFootnoteDetailExpanded else {
+            if !animated, footnoteDetailSpring != nil {
+                if !preservesVisiblePosition { clearFootnoteScrollAnchor() }
+                finishFootnoteDetailTransition()
+            }
+            return
+        }
+        clearFootnoteScrollAnchor()
+        if preservesVisiblePosition { captureFootnoteScrollAnchor() }
+        // Clear the card's markers before the summary and detail change together.
+        DashboardSettingsComponents.removeRevealHighlight(from: cardView)
         isFootnoteDetailExpanded = expanded
-        let animate = animated && window != nil
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        onFootnoteDetailExpansionChanged?()
+        let animate = animated && window != nil && !reduceMotion
         guard animate else {
             finishFootnoteDetailTransition()
             return
@@ -175,12 +193,7 @@ final class SettingsSectionView: NSView {
             finishFootnoteDetailTransition()
             return
         }
-        let elapsed = CACurrentMediaTime() - spring.start
-        guard !spring.isSettled(after: elapsed) else {
-            finishFootnoteDetailTransition()
-            return
-        }
-        applyFootnoteDetailHeight(spring.value(after: elapsed))
+        stepFootnoteDetail(elapsed: CACurrentMediaTime() - spring.start)
     }
 
     /// One frame: the clip's height, the text's opacity, blur and drop, then the page reflows.
@@ -201,6 +214,7 @@ final class SettingsSectionView: NSView {
             : []
         DashboardSettingsComponents.invalidateHostedSettingsRowHeight(for: clip)
         window?.layoutIfNeeded()
+        restoreFootnoteScrollAnchor()
         softenFootnoteDetailEdge(band: 22 * (1 - revealed))
     }
 
@@ -230,6 +244,7 @@ final class SettingsSectionView: NSView {
     /// Ends any spring and pins the detail to its resting state: open, the clip hugs the text
     /// (and follows it when the window resizes); closed, the clip is zero tall and the text hidden.
     private func finishFootnoteDetailTransition() {
+        defer { clearFootnoteScrollAnchor() }
         footnoteDetailDisplayLink?.invalidate()
         footnoteDetailDisplayLink = nil
         footnoteDetailWatchdog?.invalidate()
@@ -251,11 +266,55 @@ final class SettingsSectionView: NSView {
         }
         DashboardSettingsComponents.invalidateHostedSettingsRowHeight(for: clip)
         window?.layoutIfNeeded()
+        restoreFootnoteScrollAnchor()
+    }
+
+    private func captureFootnoteScrollAnchor() {
+        guard window != nil, let label = footnoteLabel,
+              let scrollView = DashboardPageScrollPosition.outermostScrollView(containing: label) else { return }
+        footnoteAnchorScrollView = scrollView
+        footnoteAnchorY = footnotePosition(of: label, in: scrollView.contentView)
+        footnoteScrollObserver = NotificationCenter.default.addObserver(
+            forName: NSScrollView.willStartLiveScrollNotification, object: scrollView, queue: nil
+        ) { [weak self] _ in self?.clearFootnoteScrollAnchor() }
+    }
+
+    private func footnotePosition(of label: NSTextField, in clip: NSClipView) -> CGFloat {
+        let frame = label.convert(label.bounds, to: clip)
+        return clip.isFlipped ? frame.minY - clip.bounds.minY : clip.bounds.maxY - frame.maxY
+    }
+
+    private func restoreFootnoteScrollAnchor() {
+        guard let label = footnoteLabel, let scrollView = footnoteAnchorScrollView,
+              let anchor = footnoteAnchorY else { return }
+        let delta = footnotePosition(of: label, in: scrollView.contentView) - anchor
+        guard abs(delta) >= 0.5 else { return }
+        let current = DashboardPageScrollPosition.visualOffsetY(of: scrollView)
+        let offset = DashboardScrollGeometry(scrollView: scrollView).clampedVisualOffset(current + delta)
+        guard abs(offset - current) > DashboardScrollClampingPolicy.boundsOriginTolerance else { return }
+        DashboardPageScrollPosition.restore(visualOffsetY: offset, in: scrollView)
+    }
+
+    private func clearFootnoteScrollAnchor() {
+        if let footnoteScrollObserver {
+            NotificationCenter.default.removeObserver(footnoteScrollObserver)
+            self.footnoteScrollObserver = nil
+        }
+        footnoteAnchorScrollView = nil
+        footnoteAnchorY = nil
+    }
+
+    func stepFootnoteDetail(elapsed: TimeInterval) {
+        guard let spring = footnoteDetailSpring else { return }
+        if spring.isSettled(after: elapsed) { finishFootnoteDetailTransition() }
+        else { applyFootnoteDetailHeight(spring.value(after: elapsed)) }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil, footnoteDetailSpring != nil { finishFootnoteDetailTransition() }
+        guard window == nil else { return }
+        clearFootnoteScrollAnchor()
+        if footnoteDetailSpring != nil { finishFootnoteDetailTransition() }
     }
 
     required init?(coder: NSCoder) {

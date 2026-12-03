@@ -110,16 +110,16 @@ final class DashboardAdvancedPage {
     }
 
     /// Warning copy for a given official calibration interval; shared with the settings search corpus.
-    static func validityWarning(calibrationInterval: TimeInterval) -> String {
+    static func validityWarning(calibrationInterval: TimeInterval, language: AppLanguage = .selected) -> String {
         let threshold = calibrationInterval
         let calibrationMinutes = String(max(1, Int(ceil(calibrationInterval / 60))))
         // Only recommend a value the popup actually offers.
         guard let option = AppPreferences.claudeLocalValidityOptions.sorted().first(where: { $0 >= threshold }) else {
-            return tr(.keyDashboardAdvancedPageSourceValidityNoOption, arguments: [calibrationMinutes])
+            return tr(.keyDashboardAdvancedPageSourceValidityNoOption, arguments: [calibrationMinutes], language: language)
         }
         return tr(.keyDashboardAdvancedPageSourceValidityWarning, arguments: [
             calibrationMinutes, String(Int(option / 60))
-        ])
+        ], language: language)
     }
 
     private static func validityTitle(_ seconds: TimeInterval) -> String {
@@ -146,6 +146,7 @@ final class DashboardAdvancedPage {
         logButtons.setContentCompressionResistancePriority(.required, for: .horizontal)
         logButtons.setContentHuggingPriority(.required, for: .vertical)
         let debugLogRow = SettingsRowView(
+            searchID: .keyDashboardAdvancedPageDebugLog,
             title: tr(.keyDashboardAdvancedPageDebugLog),
             detail: tr(.keyDashboardAdvancedPageRecordsRuntimeStatusAndErrors),
             accessoryView: logButtons
@@ -155,6 +156,7 @@ final class DashboardAdvancedPage {
             contentViews.append(Self.makePinnedLogViewer(logViewer))
         }
         let logs = SettingsSectionView(
+            searchID: .keyDashboardAdvancedPageDiagnostics,
             title: tr(.keyDashboardAdvancedPageDiagnostics),
             contentViews: contentViews
         )
@@ -202,6 +204,7 @@ final class DashboardAdvancedPage {
         // The live timeline replaces the old rules footnote (Issue #619).
         let timeline = ClaudeSourceTimelineView(
             provider: input.sourceTimeline, timeZone: input.preferences.effectiveDisplayTimeZone)
+            .searchable(as: .keyClaudeTimelineTitle)
         sourceTimelineView = timeline
         let validityLink = InlineRangeLinkTextField()
         validityLink.setContent(Self.officialValidityDetail, linkPhrase: tr(.keyClaudeQuotaCalibrationOffLink)) { [weak relay = input.relay] in
@@ -209,11 +212,13 @@ final class DashboardAdvancedPage {
         }
         let rows = [
             SettingsRowView(
+                searchID: .keyDashboardAdvancedPageSourceValidityOauth,
                 title: tr(.keyDashboardAdvancedPageSourceValidityOauth),
                 detailLabel: validityLink,
                 titleAccessory: DashboardRefreshPage.agentIconStrip(["Claude"]),
                 accessoryView: controls[0]),
             SettingsRowView(
+                searchID: .keyDashboardAdvancedPageSourceValidityMod,
                 title: tr(.keyDashboardAdvancedPageSourceValidityMod),
                 titleAccessory: DashboardRefreshPage.agentIconStrip(["Claude"]),
                 accessoryView: controls[1]),
@@ -225,6 +230,7 @@ final class DashboardAdvancedPage {
         rows[0].setDependencyEnabled(input.preferences.claudeEgressGuardEnabled)
         refreshSourceValidityWarnings(preferences: input.preferences)
         return SettingsSectionView(
+            searchID: .keyDashboardAdvancedPageSourceValidity,
             title: tr(.keyDashboardAdvancedPageSourceValidity),
             contentViews: rows,
             footerView: timeline)
@@ -299,6 +305,7 @@ final class ClaudeEgressGuardSectionController: NSObject {
 
     func makeSection() -> SettingsSectionView {
         let toggleRow = SettingsRowView(
+            searchID: .keyDashboardAdvancedPageEgressGuardEnabled,
             title: tr(.keyDashboardAdvancedPageEgressGuardEnabled),
             detail: tr(.keyDashboardAdvancedPageEgressGuardEnabledDetail),
             titleAccessory: DashboardRefreshPage.agentIconStrip(["Claude"]),
@@ -310,17 +317,22 @@ final class ClaudeEgressGuardSectionController: NSObject {
             cachedCountry: actions.cachedCountry,
             lookupCountry: actions.lookupCountry,
             onSave: { [weak self] ips in self?.save(ips) })
+            .searchable(as: .keyDashboardAdvancedPageEgressGuardAllowed)
         editor.detectButton.target = self
+        editor.detectButton.searchable(as: .keyDashboardAdvancedPageEgressGuardDetect)
         editor.detectButton.action = #selector(detect)
         editor.addDetectedButton.target = self
         editor.addDetectedButton.action = #selector(addDetectedIP)
         editor.setEnabled(toggle.state == .on)
         listEditor = editor
 
-        return SettingsSectionView(
+        let section = SettingsSectionView(
+            searchID: .keyDashboardAdvancedPageEgressGuard,
             title: tr(.keyDashboardAdvancedPageEgressGuard),
             contentViews: [toggleRow, editor],
             footnote: tr(.keyDashboardAdvancedPageEgressGuardFootnote))
+        section.footnoteLabel?.searchable(as: .keyDashboardAdvancedPageEgressGuardFootnote)
+        return section
     }
 
     func revealToggle() {
@@ -395,7 +407,7 @@ final class ClaudeEgressGuardSectionController: NSObject {
 /// two-column `NSTableView` (IP address, country/region) whose addresses are edited in place, and a
 /// bottom bar with +/− and the current-egress check. The table grows with its rows (2…6, then
 /// scrolls). Text that is not a valid address stays in the table, tinted orange, and is never saved.
-final class EgressIPListEditorView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+final class EgressIPListEditorView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, DashboardSearchTitledView {
     enum Status: Equatable {
         case none
         case detecting
@@ -429,6 +441,7 @@ final class EgressIPListEditorView: NSView, NSTableViewDataSource, NSTableViewDe
     private var status: Status = .none
 
     let titleLabel = NSTextField(labelWithString: tr(.keyDashboardAdvancedPageEgressGuardAllowed))
+    var settingsSearchTitleLabel: NSTextField { titleLabel }
     let tableView = NSTableView()
     let scrollView = NSScrollView()
     let tableContainer = NSBox()

@@ -428,7 +428,7 @@ enum DashboardKeyViewLoop {
     }
 
     private static func isPreservedNavigationSurface(_ responder: NSResponder) -> Bool {
-        if responder is NSSearchField || responder is NSOutlineView {
+        if responder is NSSearchField || responder is NSOutlineView || responder is DashboardSearchResultsTableView {
             return true
         }
         if let field = associatedTextField(for: responder), field is NSSearchField {
@@ -437,7 +437,7 @@ enum DashboardKeyViewLoop {
         return false
     }
 
-    private static func associatedTextField(for responder: NSResponder) -> NSTextField? {
+    static func associatedTextField(for responder: NSResponder) -> NSTextField? {
         if let field = responder as? NSTextField {
             return field
         }

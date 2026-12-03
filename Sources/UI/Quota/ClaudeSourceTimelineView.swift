@@ -252,7 +252,7 @@ struct ClaudeSourceTimelineLayout {
 /// Hovering a block lifts it (scale and shadow, like the Codex reset card but without the pointer
 /// tilt), blurs the rest of the chart (the menu's focus blur) and shows the app's popover tooltip
 /// above it with the block's type and duration.
-final class ClaudeSourceTimelineView: NSView {
+final class ClaudeSourceTimelineView: NSView, DashboardSearchTitledView {
     struct Content: Equatable {
         var timeline: ClaudeSourceTimeline.Snapshot
         /// The same status the menu card's slot shows; nil before the pipeline published one.
@@ -295,6 +295,7 @@ final class ClaudeSourceTimelineView: NSView {
     let statusSlot: StatusSlotView
     /// The board's heading, 「数据来源监视器」.
     let titleLabel = NSTextField(labelWithString: tr(.keyClaudeTimelineTitle))
+    var settingsSearchTitleLabel: NSTextField { titleLabel }
     private let titleIcon = DashboardRefreshPage.agentIconStrip(["Claude"])
     private let canvas = TimelineCanvas()
     private let liftHost = TimelineFlippedView()

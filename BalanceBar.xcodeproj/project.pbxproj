@@ -137,6 +137,8 @@
 		A38800000000000000000002 /* DashboardPageContainerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A38800000000000000000001 /* DashboardPageContainerViewController.swift */; };
 		A40900000000000000000002 /* DashboardToolbarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40900000000000000000001 /* DashboardToolbarController.swift */; };
 		A43600000000000000000002 /* DashboardPageSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43600000000000000000001 /* DashboardPageSearch.swift */; };
+		A75600000000000000000002 /* DashboardSettingsIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75600000000000000000001 /* DashboardSettingsIndex.swift */; };
+		A75600000000000000000004 /* DashboardSidebarSearchController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A75600000000000000000003 /* DashboardSidebarSearchController.swift */; };
 		A43600000000000000000004 /* DashboardPageSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43600000000000000000003 /* DashboardPageSearchTests.swift */; };
 		A40000000000000000000032 /* DashboardPageTopAccessory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000031 /* DashboardPageTopAccessory.swift */; };
 		A40000000000000000000034 /* DashboardAccessoryHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000033 /* DashboardAccessoryHost.swift */; };
@@ -427,6 +429,8 @@
 		A38800000000000000000001 /* DashboardPageContainerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardPageContainerViewController.swift; sourceTree = "<group>"; };
 		A40900000000000000000001 /* DashboardToolbarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardToolbarController.swift; sourceTree = "<group>"; };
 		A43600000000000000000001 /* DashboardPageSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardPageSearch.swift; sourceTree = "<group>"; };
+		A75600000000000000000001 /* DashboardSettingsIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardSettingsIndex.swift; sourceTree = "<group>"; };
+		A75600000000000000000003 /* DashboardSidebarSearchController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardSidebarSearchController.swift; sourceTree = "<group>"; };
 		A43600000000000000000003 /* DashboardPageSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardPageSearchTests.swift; sourceTree = "<group>"; };
 		A40000000000000000000031 /* DashboardPageTopAccessory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardPageTopAccessory.swift; sourceTree = "<group>"; };
 		A40000000000000000000033 /* DashboardAccessoryHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardAccessoryHost.swift; sourceTree = "<group>"; };
@@ -1155,6 +1159,8 @@
 				A41100000000000000000001 /* DashboardShellRestoration.swift */,
 				A40900000000000000000001 /* DashboardToolbarController.swift */,
 				A43600000000000000000001 /* DashboardPageSearch.swift */,
+				A75600000000000000000001 /* DashboardSettingsIndex.swift */,
+				A75600000000000000000003 /* DashboardSidebarSearchController.swift */,
 				A40000000000000000000031 /* DashboardPageTopAccessory.swift */,
 				A40000000000000000000033 /* DashboardAccessoryHost.swift */,
 				A40000000000000000000037 /* DashboardAccessoryHarnessController.swift */,
@@ -1647,6 +1653,8 @@
 				A41100000000000000000002 /* DashboardShellRestoration.swift in Sources */,
 				A40900000000000000000002 /* DashboardToolbarController.swift in Sources */,
 				A43600000000000000000002 /* DashboardPageSearch.swift in Sources */,
+				A75600000000000000000002 /* DashboardSettingsIndex.swift in Sources */,
+				A75600000000000000000004 /* DashboardSidebarSearchController.swift in Sources */,
 				A40000000000000000000032 /* DashboardPageTopAccessory.swift in Sources */,
 				A40000000000000000000034 /* DashboardAccessoryHost.swift in Sources */,
 				A40000000000000000000038 /* DashboardAccessoryHarnessController.swift in Sources */,

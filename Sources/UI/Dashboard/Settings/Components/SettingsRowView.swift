@@ -326,6 +326,7 @@ final class SettingsRowView: NSView {
     private var dependencyLabelColors: [(NSTextField, NSColor?)] = []
 
     init(
+        searchID: LocalizationKey? = nil,
         title: String,
         detail: String? = nil,
         titleLabel: NSTextField? = nil,
@@ -348,6 +349,7 @@ final class SettingsRowView: NSView {
         self.forceDedicatedControlRow = forceDedicatedControlRow
         self.leadingAccessory = leadingAccessory
         super.init(frame: .zero)
+        settingsSearchID = searchID?.rawValue
         configure(
             title: title,
             detail: detail,

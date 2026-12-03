@@ -248,9 +248,11 @@ final class DashboardMenuBarPreviewSection {
         previewPrimary.font = MenuBarLayout.primaryFont
         previewPrimary.textColor = .labelColor
         previewPrimary.identifier = NSUserInterfaceItemIdentifier(DashboardMenuBarPage.previewPrimaryIdentifier)
+        previewPrimary.revealSearchablePrefixLength = 0
         previewSecondary.font = MenuBarLayout.secondaryFont
         previewSecondary.textColor = .labelColor
         previewSecondary.identifier = NSUserInterfaceItemIdentifier(DashboardMenuBarPage.previewSecondaryIdentifier)
+        previewSecondary.revealSearchablePrefixLength = 0
         previewText.addSubview(previewPrimary)
         previewText.addSubview(previewSecondary)
         previewText.wantsLayer = true
@@ -422,12 +424,14 @@ final class DashboardMenuBarPreviewSection {
         self.runtimeOnlyWarningSettingsButton = runtimeOnlyWarningSettingsButton
         self.runtimeOnlyWarningRow = runtimeOnlyWarningRow
         let iconDisplayModeRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageIconDisplayMode,
             title: tr(.keyDashboardMenuBarPageIconDisplayMode),
             detail: tr(.keyDashboardMenuBarPageIconDisplayModeDescription),
             accessoryView: iconDisplayModeControl
         )
         self.iconDisplayModeRow = iconDisplayModeRow
         let iconDisplayDelayRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageIconDisplayDelay,
             title: tr(.keyDashboardMenuBarPageIconDisplayDelay),
             detail: tr(.keyDashboardMenuBarPageIconDisplayDelayDescription),
             accessoryView: iconDisplayDelayControl
@@ -436,6 +440,7 @@ final class DashboardMenuBarPreviewSection {
         self.iconDisplayDelayRow = iconDisplayDelayRow
         let previewAccessory = MenuBarPreviewAccessoryHost(preview: preview)
         let previewSettingsRow = SettingsRowView(
+            searchID: .keyDashboardMenuBarPageCurrentLayout,
             title: tr(.keyDashboardMenuBarPageCurrentLayout),
             detail: tr(.keyDashboardMenuBarPageTheMenuBarUpdatesWithProviderDataInRealTime),
             accessoryView: previewAccessory,
@@ -443,6 +448,7 @@ final class DashboardMenuBarPreviewSection {
             verticalPadding: DashboardMenuBarPage.previewRowVerticalPadding
         )
         let previewSection = SettingsSectionView(
+            searchID: .keyDashboardMenuBarPagePreview,
             title: tr(.keyDashboardMenuBarPagePreview),
             contentViews: [
                 previewSettingsRow,

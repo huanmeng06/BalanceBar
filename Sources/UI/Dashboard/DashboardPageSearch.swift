@@ -435,6 +435,11 @@ enum DashboardSettingsSearchCatalog {
     }
 
     private static func localizedSettingsCopy(for section: DashboardSection) -> [String] {
+        localizedSettingsKeys(for: section).map { tr($0) }
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    static func localizedSettingsKeys(for section: DashboardSection) -> [LocalizationKey] {
         let prefixes: [String]
         switch section {
         case .general:
@@ -455,8 +460,6 @@ enum DashboardSettingsSearchCatalog {
                 prefixes.contains { prefix in key.rawValue.hasPrefix(prefix) }
                     && !keysRequiringArguments.contains(key.rawValue)
             }
-            .map { tr($0) }
-            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     static func matchingSections(
