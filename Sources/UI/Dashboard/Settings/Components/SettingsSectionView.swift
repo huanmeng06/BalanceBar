@@ -132,6 +132,8 @@ final class SettingsSectionView: NSView {
             if !animated, footnoteDetailSpring != nil { finishFootnoteDetailTransition() }
             return
         }
+        // Clear the card's markers before the summary and detail change together.
+        DashboardSettingsComponents.removeRevealHighlight(from: cardView)
         isFootnoteDetailExpanded = expanded
         onFootnoteDetailExpansionChanged?()
         let animate = animated && window != nil

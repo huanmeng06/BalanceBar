@@ -2224,6 +2224,41 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testClickingClaudeFootnoteLinkRemovesMarkersBeforeTheTransition() async throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        composition.applySearchQueryForTesting("更新")
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first {
+            $0.id == LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue
+        })
+        let card = try XCTUnwrap(composition.currentHostedPageContentForTesting()
+            .settingsSearchTarget(result.id) as? SettingsSectionView)
+        let summary = try XCTUnwrap(card.footnoteLabel as? InlineRangeLinkTextField)
+        let detail = try XCTUnwrap(card.footnoteDetailLabel)
+
+        for expanded in [true, false] {
+            card.setFootnoteDetailExpanded(expanded, animated: false)
+            composition.openSettingsSearchResultForTesting(result)
+            await drainMainQueue()
+            let summaryMarker = try XCTUnwrap(revealMarkerView(at: summary))
+            let detailMarker = revealMarkerView(at: detail)
+            XCTAssertEqual(detailMarker != nil, expanded)
+            let draws = DashboardSettingsComponents.revealBitmapDrawCountForTesting
+
+            try XCTUnwrap(summary.onActivate)()
+            XCTAssertEqual(card.isFootnoteDetailExpanded, !expanded)
+            XCTAssertNil(summaryMarker.superview)
+            XCTAssertNil(detailMarker?.superview)
+            XCTAssertFalse(summaryMarker.isValidatingForTesting)
+            XCTAssertEqual(DashboardSettingsComponents.revealBitmapDrawCountForTesting, draws)
+        }
+    }
+
+    @MainActor
     func testChangingHighlightedAttributedTextFadesTheGroupAtTheSameLabelSize() async throws {
         let row = SettingsRowView(title: "Refresh", detail: "Refresh the balance")
         let card = SettingsSectionView(title: "Settings", contentViews: [row])
