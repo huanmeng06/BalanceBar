@@ -776,6 +776,9 @@ enum DashboardSettingsComponents {
             marker.install(in: parent, rects: match.rects)
             return marker
         }
+        if AutomatedTestHost.isRunning {
+            print("Reveal diagnostic install", owner.settingsSearchID ?? "", matches.map { ($0.label.stringValue, $0.label.frame, $0.rects.count) })
+        }
         guard let first = markers.first else { return }
         // Resolve the new sibling constraints before observing layout. AppKit
         // can lay out one marker while its sibling still has an initial frame.
@@ -800,6 +803,11 @@ enum DashboardSettingsComponents {
         guard let first = markers.first else { return }
         let changes = markers.compactMap { $0.labelChange(checksAlignment: checksAlignment) }
         guard !changes.isEmpty else { return }
+        if AutomatedTestHost.isRunning {
+            print("Reveal diagnostic cleanup", owner.settingsSearchID ?? "", changes, markers.map {
+                ($0.label?.stringValue, $0.label?.frame, $0.frame)
+            })
+        }
         if reduceMotion || changes.contains(.invalidGeometry) {
             removeRevealHighlight(from: owner)
             return
