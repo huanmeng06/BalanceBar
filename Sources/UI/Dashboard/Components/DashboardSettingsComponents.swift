@@ -355,7 +355,7 @@ enum DashboardSettingsComponents {
         let settingRow = kind == .setting ? enclosingRevealRow(for: target) : nil
         let (title, labels) = revealTextFields(in: settingRow ?? target, kind: kind)
         let words = query.map(DashboardSettingsIndex.words) ?? []
-        let matches = highlightsOwnBackground ? []
+        var matches = highlightsOwnBackground ? []
             : revealTextMatches(title: title, labels: labels, words: words)
         guard let scrollView = DashboardPageScrollPosition.outermostScrollView(containing: target),
               let document = scrollView.documentView else { return nil }
@@ -384,6 +384,12 @@ enum DashboardSettingsComponents {
         guard query != nil else {
             flashRevealHighlight(on: target, reduceMotion: reduceMotion)
             return target
+        }
+        // Scrolling can trigger a final AppKit layout pass, including wrapped
+        // row heights. Measure the marker against the settled labels.
+        if !highlightsOwnBackground {
+            target.window?.layoutIfNeeded()
+            matches = revealTextMatches(title: title, labels: labels, words: words)
         }
         let animationStart = CACurrentMediaTime() + revealHighlightDelay
         if highlightsOwnBackground {
@@ -886,10 +892,20 @@ enum DashboardSettingsComponents {
                   label.window === initialWindow, label.superview === initialParent,
                   superview === initialParent,
                   !label.isHiddenOrHasHiddenAncestor, label.alphaValue >= 1,
-                  label.contentFilters.isEmpty, label.frame == frame
+                  label.contentFilters.isEmpty, hasAlignedFrame(with: label)
             else { return .invalidGeometry }
             return label.bounds.size != initialSize || !initialText.isEqual(to: revealText(in: label))
                 ? .sizeOrText : nil
+        }
+
+        private func hasAlignedFrame(with label: NSControl) -> Bool {
+            // AppKit can round a text field and its constraint-aligned
+            // sibling to adjacent backing pixels during the same layout.
+            let pixel = 1 / (window?.backingScaleFactor ?? 1)
+            return abs(label.frame.minX - frame.minX) <= pixel
+                && abs(label.frame.minY - frame.minY) <= pixel
+                && abs(label.frame.maxX - frame.maxX) <= pixel
+                && abs(label.frame.maxY - frame.maxY) <= pixel
         }
 
         func startValidation() {

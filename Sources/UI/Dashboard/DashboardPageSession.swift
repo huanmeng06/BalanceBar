@@ -196,6 +196,7 @@ final class DashboardPageSession {
                 if let card = target as? SettingsSectionView,
                    result.needsExpansion(query: query) {
                     card.setFootnoteDetailExpanded(true, animated: false, preservesVisiblePosition: false)
+                    self.scrollablePage?.settleBeforeSearchReveal()
                 }
                 self.lastHighlightedSearchTarget = DashboardSettingsComponents.reveal(target, matching: query, kind: result.kind)
             } else if let group = result.groupID.flatMap({ content.settingsSearchTarget($0) }) {

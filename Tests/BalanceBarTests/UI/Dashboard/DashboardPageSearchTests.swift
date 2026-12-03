@@ -1910,7 +1910,7 @@ extension DashboardPageSearchTests {
         let detail = try XCTUnwrap(card.footnoteDetailLabel)
         XCTAssertFalse(card.isFootnoteDetailExpanded)
 
-        card.setFootnoteDetailExpanded(true, animated: true)
+        card.setFootnoteDetailExpanded(true, animated: true, reduceMotion: false)
         XCTAssertTrue(card.isFootnoteDetailExpanded)
         XCTAssertTrue(card.isFootnoteDetailAnimatingForTesting)
         XCTAssertLessThan(detail.alphaValue, 1)
@@ -2035,7 +2035,7 @@ extension DashboardPageSearchTests {
         let card = SettingsSectionView(title: "Refresh", contentViews: [row])
         let (_, window) = mountRevealCard(card, width: 720)
         defer { window.orderOut(nil) }
-        let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(row, matching: "refresh"))
+        let owner = try XCTUnwrap(DashboardSettingsComponents.reveal(row, matching: "refresh", reduceMotion: false))
         let marker = try XCTUnwrap(revealMarkers(at: row.titleLabel).first)
         let background = try XCTUnwrap(revealHighlight(on: row))
         let backgroundAnimation = try XCTUnwrap(background.animation(forKey: DashboardSettingsComponents.revealHighlightAnimationKey))

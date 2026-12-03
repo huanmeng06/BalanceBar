@@ -2198,7 +2198,6 @@ final class DashboardPreferencePagesTests: XCTestCase {
     }
 
     func testClaudeSourcesFootnoteSpringsOpenAndShutAndLandsOnTheInstantLayout() throws {
-        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Reduce Motion switches at once")
         let suite = "SourcesFootnoteSpring.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -2237,7 +2236,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.02))
             }
         }
-        section.setFootnoteDetailExpanded(true, animated: true)
+        section.setFootnoteDetailExpanded(true, animated: true, reduceMotion: false)
         XCTAssertTrue(section.isFootnoteDetailAnimatingForTesting)
         XCTAssertFalse(detail.isHidden, "the text shows while the space opens")
         RunLoop.current.run(until: Date().addingTimeInterval(0.08))
@@ -2250,11 +2249,11 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(detail.alphaValue, 1)
         XCTAssertTrue(detail.contentFilters.isEmpty, "no blur left once open")
 
-        section.setFootnoteDetailExpanded(false, animated: true)
+        section.setFootnoteDetailExpanded(false, animated: true, reduceMotion: false)
         // Reversing mid-flight is fine and still lands where it should.
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        section.setFootnoteDetailExpanded(true, animated: true)
-        section.setFootnoteDetailExpanded(false, animated: true)
+        section.setFootnoteDetailExpanded(true, animated: true, reduceMotion: false)
+        section.setFootnoteDetailExpanded(false, animated: true, reduceMotion: false)
         settle()
         XCTAssertEqual(section.frame.height, collapsed, accuracy: 0.5)
         XCTAssertTrue(detail.isHidden)
@@ -6269,20 +6268,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             scrollView.contentView.bounds.maxY - 20,
             "the runtime warning action should leave space below the target row"
         )
-        let highlightAnimation = try XCTUnwrap(
-            iconDisplayModeRow.layer?.sublayers?.first?.animation(
-                forKey: DashboardMenuBarPage.iconDisplayModeRevealHighlightAnimationKey
-            ) as? CAKeyframeAnimation
-        )
-        XCTAssertEqual(highlightAnimation.values?.count, 3)
-        XCTAssertEqual(highlightAnimation.keyTimes, [0, 0.25, 1])
-        XCTAssertEqual(highlightAnimation.beginTime, 0)
-        XCTAssertEqual(
-            highlightAnimation.duration,
-            DashboardMenuBarPage.iconDisplayModeRevealHighlightDuration,
-            accuracy: 0.001
-        )
-        XCTAssertEqual(highlightAnimation.duration, 0.72, accuracy: 0.001)
+        try assertOrdinaryRevealHighlight(on: iconDisplayModeRow)
         XCTAssertEqual(systemSettingsOpenCount, 0)
     }
 
@@ -10852,19 +10838,30 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let row = try XCTUnwrap(SettingsRowView.enclosing(toggle))
         let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
         let key = DashboardSettingsComponents.revealHighlightAnimationKey
-        let animation = try XCTUnwrap(
-            row.layer?.sublayers?.first { $0.name == key }?.animation(forKey: key) as? CAKeyframeAnimation
-        )
-        XCTAssertEqual(animation.beginTime, 0)
-        XCTAssertEqual(animation.duration, 0.72, accuracy: 0.001)
-        XCTAssertEqual(animation.keyTimes, [0, 0.25, 1])
+        try assertOrdinaryRevealHighlight(on: row)
         XCTAssertNil(SettingsSectionView.enclosing(row)?.layer?.animation(forKey: key))
         XCTAssertTrue(clip.bounds.intersects(row.convert(row.bounds, to: clip)))
 
         DashboardSettingsComponents.removeRevealHighlight(from: row)
         composition.revealClaudeEgressGuard()
         window.layoutIfNeeded()
-        XCTAssertNotNil(row.layer?.sublayers?.first { $0.name == key }?.animation(forKey: key), "Repeat navigation should flash the cached row again")
+        try assertOrdinaryRevealHighlight(on: row)
+    }
+
+    private func assertOrdinaryRevealHighlight(on row: NSView) throws {
+        let key = DashboardSettingsComponents.revealHighlightAnimationKey
+        let highlight = try XCTUnwrap(row.layer?.sublayers?.first { $0.name == key })
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            XCTAssertNil(highlight.animation(forKey: key))
+            let color = try XCTUnwrap(highlight.backgroundColor)
+            XCTAssertEqual(color.alpha, 0.24, accuracy: 0.001)
+        } else {
+            let animation = try XCTUnwrap(highlight.animation(forKey: key) as? CAKeyframeAnimation)
+            XCTAssertEqual(animation.values?.count, 3)
+            XCTAssertEqual(animation.keyTimes, [0, 0.25, 1])
+            XCTAssertEqual(animation.beginTime, 0)
+            XCTAssertEqual(animation.duration, 0.72, accuracy: 0.001)
+        }
     }
 
     private func trailingMaxX(of view: NSView, in space: NSView) -> CGFloat {

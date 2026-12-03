@@ -128,7 +128,8 @@ final class SettingsSectionView: NSView {
     /// blur and drops the last few points into place, and reverses on the way out. The
     /// label keeps its frame inside the clip the whole time, so nothing flies in from the
     /// origin. Reduce Motion, or no window, switches at once.
-    func setFootnoteDetailExpanded(_ expanded: Bool, animated: Bool, preservesVisiblePosition: Bool = true) {
+    func setFootnoteDetailExpanded(_ expanded: Bool, animated: Bool, preservesVisiblePosition: Bool = true,
+                                   reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         guard let label = footnoteDetailLabel, let clip = footnoteDetailClip,
               let heightConstraint = footnoteDetailClipHeight else { return }
         guard expanded != isFootnoteDetailExpanded else {
@@ -144,8 +145,7 @@ final class SettingsSectionView: NSView {
         DashboardSettingsComponents.removeRevealHighlight(from: cardView)
         isFootnoteDetailExpanded = expanded
         onFootnoteDetailExpansionChanged?()
-        let animate = animated && window != nil
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = animated && window != nil && !reduceMotion
         guard animate else {
             finishFootnoteDetailTransition()
             return
