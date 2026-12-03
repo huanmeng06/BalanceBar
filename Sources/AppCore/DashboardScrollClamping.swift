@@ -319,6 +319,12 @@ struct DashboardScrollGeometry {
 }
 
 enum DashboardPageScrollPosition {
+    static func outermostScrollView(containing view: NSView) -> NSScrollView? {
+        var scrollView = view.enclosingScrollView
+        while let outer = scrollView?.enclosingScrollView { scrollView = outer }
+        return scrollView
+    }
+
     static func firstScrollView(in root: NSView) -> NSScrollView? {
         if let scrollView = root as? NSScrollView {
             return scrollView

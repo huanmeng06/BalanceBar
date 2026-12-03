@@ -357,13 +357,8 @@ enum DashboardSettingsComponents {
         let words = query.map(DashboardSettingsIndex.words) ?? []
         let matches = highlightsOwnBackground ? []
             : revealTextMatches(title: title, labels: labels, words: words)
-        var ancestor = target.superview
-        var pageScrollView = target.enclosingScrollView
-        while let view = ancestor {
-            if let scrollView = view as? NSScrollView { pageScrollView = scrollView }
-            ancestor = view.superview
-        }
-        guard let scrollView = pageScrollView, let document = scrollView.documentView else { return nil }
+        guard let scrollView = DashboardPageScrollPosition.outermostScrollView(containing: target),
+              let document = scrollView.documentView else { return nil }
         let revealTitle = kind == .group ? title : nil
         let revealCopy = kind == .setting ? nil : matches.first
         let rect: NSRect

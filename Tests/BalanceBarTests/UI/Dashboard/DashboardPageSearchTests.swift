@@ -1815,6 +1815,60 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testFootnoteKeepsItsViewportPositionAcrossRepeatedToggles() async throws {
+        let oldLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = oldLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        composition.applySearchQueryForTesting("收起")
+        let id = LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first { $0.id == id })
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+        let card = try XCTUnwrap(composition.currentHostedPageContentForTesting().settingsSearchTarget(id) as? SettingsSectionView)
+        let summary = try XCTUnwrap(card.footnoteLabel)
+        let page = try XCTUnwrap(composition.scrollablePageForTesting)
+        let scroll = try XCTUnwrap(summary.enclosingScrollView)
+        let clip = scroll.contentView
+        func position() -> CGFloat {
+            summary.convert(summary.bounds, to: clip).minY - clip.bounds.minY
+        }
+        XCTAssertTrue(card.isFootnoteDetailExpanded)
+        XCTAssertLessThan(abs(position() - clip.bounds.height / 2), 60)
+        for animated in [true, false] {
+            let initialY = position()
+            let initialOffset = DashboardPageScrollPosition.visualOffsetY(of: scroll)
+            for _ in 0..<6 {
+                card.setFootnoteDetailExpanded(!card.isFootnoteDetailExpanded, animated: animated)
+                XCTAssertEqual(position(), initialY, accuracy: 1)
+                for frame in 1...60 where card.isFootnoteDetailAnimatingForTesting {
+                    card.stepFootnoteDetail(elapsed: Double(frame) / 60)
+                    XCTAssertEqual(position(), initialY, accuracy: 1)
+                }
+            }
+            XCTAssertEqual(DashboardPageScrollPosition.visualOffsetY(of: scroll), initialOffset, accuracy: 1)
+        }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            card.setFootnoteDetailExpanded(false, animated: true)
+            card.stepFootnoteDetail(elapsed: 0.08)
+            XCTAssertTrue(card.isFootnoteDetailAnimatingForTesting)
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+            let offset = DashboardPageScrollPosition.visualOffsetY(of: scroll)
+            page.restoreScrollOffset(offset + 30)
+            card.stepFootnoteDetail(elapsed: 1)
+            XCTAssertFalse(card.isFootnoteDetailAnimatingForTesting)
+            XCTAssertEqual(DashboardPageScrollPosition.visualOffsetY(of: scroll), offset + 30, accuracy: 1)
+            card.setFootnoteDetailExpanded(true, animated: false)
+        }
+        page.restoreScrollOffset(DashboardScrollGeometry(scrollView: scroll).maximumOffset)
+        card.setFootnoteDetailExpanded(false, animated: false)
+        let geometry = DashboardScrollGeometry(scrollView: scroll)
+        XCTAssertEqual(DashboardPageScrollPosition.visualOffsetY(of: scroll), geometry.maximumOffset, accuracy: 1)
+    }
+
+    @MainActor
     func testExpandedFootnoteSummaryMatchOpensAndMarksTheCollapseLink() async throws {
         let previousLanguage = AppLanguage.selected
         AppLanguage.selected = .simplifiedChinese
