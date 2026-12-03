@@ -782,8 +782,8 @@ enum DashboardSettingsComponents {
         owner.window?.layoutIfNeeded()
         objc_setAssociatedObject(owner, &revealMarkersKey, markers, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         for marker in markers {
-            marker.onValidate = { [weak owner] in
-                if let owner { validateReveal(on: owner, reduceMotion: reduceMotion) }
+            marker.onValidate = { [weak owner] checksAlignment in
+                if let owner { validateReveal(on: owner, reduceMotion: reduceMotion, checksAlignment: checksAlignment) }
             }
         }
         first.startValidation()
@@ -795,10 +795,10 @@ enum DashboardSettingsComponents {
         }
     }
 
-    private static func validateReveal(on owner: NSView, reduceMotion: Bool) {
+    private static func validateReveal(on owner: NSView, reduceMotion: Bool, checksAlignment: Bool) {
         let markers = revealMarkers(on: owner)
         guard let first = markers.first else { return }
-        let changes = markers.compactMap(\.labelChange)
+        let changes = markers.compactMap { $0.labelChange(checksAlignment: checksAlignment) }
         guard !changes.isEmpty else { return }
         if reduceMotion || changes.contains(.invalidGeometry) {
             removeRevealHighlight(from: owner)
@@ -831,7 +831,7 @@ enum DashboardSettingsComponents {
         }
 
         private(set) weak var label: NSControl?
-        var onValidate: (() -> Void)?
+        var onValidate: ((Bool) -> Void)?
         var isFading = false
         private let start: CFTimeInterval
         private let reduceMotion: Bool
@@ -889,15 +889,17 @@ enum DashboardSettingsComponents {
 
         override func layout() {
             super.layout()
-            onValidate?()
+            // Sibling views can still have their previous frames while their
+            // parent is laying them out. Validate alignment on the timer.
+            onValidate?(false)
         }
 
-        var labelChange: LabelChange? {
+        func labelChange(checksAlignment: Bool) -> LabelChange? {
             guard let label, let initialWindow, let initialParent,
                   label.window === initialWindow, label.superview === initialParent,
                   superview === initialParent,
                   !label.isHiddenOrHasHiddenAncestor, label.alphaValue >= 1,
-                  label.contentFilters.isEmpty, hasAlignedFrame(with: label)
+                  label.contentFilters.isEmpty, !checksAlignment || hasAlignedFrame(with: label)
             else { return .invalidGeometry }
             return label.bounds.size != initialSize || !initialText.isEqual(to: revealText(in: label))
                 ? .sizeOrText : nil
@@ -919,7 +921,7 @@ enum DashboardSettingsComponents {
                     timer.invalidate()
                     return
                 }
-                self.onValidate?()
+                self.onValidate?(true)
             }
             validationTimer = timer
             RunLoop.main.add(timer, forMode: .common)
