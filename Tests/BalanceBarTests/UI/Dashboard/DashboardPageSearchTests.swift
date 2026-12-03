@@ -1815,6 +1815,31 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
+    func testExpandedFootnoteSummaryMatchOpensAndMarksTheCollapseLink() async throws {
+        let previousLanguage = AppLanguage.selected
+        AppLanguage.selected = .simplifiedChinese
+        defer { AppLanguage.selected = previousLanguage }
+        let composition = modCardComposition(ModCardRefreshState(), defaults: .standard)
+        defer { composition.teardownForTesting() }
+        _ = try XCTUnwrap(composition.makeWindowForTesting(showing: .general))
+        let content = composition.currentHostedPageContentForTesting()
+        let cardID = LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue
+        let card = try XCTUnwrap(content.settingsSearchTarget(cardID) as? SettingsSectionView)
+        let summary = try XCTUnwrap(card.footnoteLabel)
+        XCTAssertFalse(card.isFootnoteDetailExpanded)
+        XCTAssertTrue(summary.stringValue.contains("了解区别"))
+
+        composition.applySearchQueryForTesting("收起")
+        let result = try XCTUnwrap(composition.settingsSearchResultsForTesting.first { $0.id == cardID })
+        composition.openSettingsSearchResultForTesting(result)
+        await drainMainQueue()
+
+        XCTAssertTrue(card.isFootnoteDetailExpanded)
+        XCTAssertTrue(summary.stringValue.contains("收起"))
+        XCTAssertEqual(revealMarkers(at: summary).count, 1)
+    }
+
+    @MainActor
     func testSearchResultFinishesAnInFlightFootnoteExpansionBeforeHighlighting() async throws {
         let previousLanguage = AppLanguage.selected
         AppLanguage.selected = .simplifiedChinese

@@ -127,9 +127,17 @@ struct DashboardSettingsIndex {
             calibrationInterval: context.calibrationInterval, language: context.language
         )
         add(LocalizationKey.keyClaudeQuotaSourcesFootnote.rawValue, localized(.keyDashboardGeneralAndRefreshPagesRefresh), titleKey: .keyDashboardGeneralAndRefreshPagesRefresh,
-            descriptions: [false, true].map {
-                DashboardGeneralPage.claudeSourcesFootnoteSummaryLine(claudeFootnote.summary, expanded: $0, language: context.language).text
-            }, kind: .card(expandFor: [claudeFootnote.detail]))
+            descriptions: [
+                DashboardGeneralPage.claudeSourcesFootnoteSummaryLine(
+                    claudeFootnote.summary, expanded: false, language: context.language
+                ).text
+            ],
+            kind: .card(expandFor: [
+                DashboardGeneralPage.claudeSourcesFootnoteSummaryLine(
+                    claudeFootnote.summary, expanded: true, language: context.language
+                ).text,
+                claudeFootnote.detail
+            ]))
         row(.keyDashboardGeneralAndRefreshPagesBalanceData, .keyDashboardGeneralAndRefreshPagesReloadTheCurrentProviderNow,
             keywords: [.keyDashboardGeneralAndRefreshPagesRefreshNow])
         heading(.keyDashboardGeneralAndRefreshPagesStartup)
