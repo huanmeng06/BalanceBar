@@ -59,7 +59,7 @@ final class DashboardMenuBarPage {
     static let runtimeWarningRowIdentifier = runtimeOnlyWarningRowIdentifier
     static let runtimeWarningSettingsButtonIdentifier = runtimeOnlyWarningSettingsButtonIdentifier
     static let iconDisplayModeRevealHighlightAnimationKey = DashboardSettingsComponents.revealHighlightAnimationKey
-    static let iconDisplayModeRevealHighlightDuration = DashboardSettingsComponents.revealHighlightDuration
+    static let iconDisplayModeRevealHighlightDuration = DashboardSettingsComponents.ordinaryRevealHighlightDuration
     static let positionResetIdentifier = "menuBarPositionReset"
 
     static func requiredDisplayDetail(_ key: LocalizationKey) -> String {

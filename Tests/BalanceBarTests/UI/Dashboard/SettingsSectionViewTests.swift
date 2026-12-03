@@ -64,7 +64,9 @@ final class SettingsSectionViewTests: XCTestCase {
         func check(_ row: SettingsRowView, top: Bool, bottom: Bool) throws -> CALayer {
             let background = row.layer?.backgroundColor
             let before = CACurrentMediaTime()
-            DashboardSettingsComponents.flashRevealHighlight(on: row)
+            DashboardSettingsComponents.flashRevealHighlight(
+                on: row, startingAt: before + DashboardSettingsComponents.revealHighlightDelay, reduceMotion: false
+            )
             let after = CACurrentMediaTime()
             let parent = try XCTUnwrap(row.layer)
             let highlight = try XCTUnwrap(parent.sublayers?.first)

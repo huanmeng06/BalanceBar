@@ -6274,12 +6274,15 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 forKey: DashboardMenuBarPage.iconDisplayModeRevealHighlightAnimationKey
             ) as? CAKeyframeAnimation
         )
-        XCTAssertEqual(highlightAnimation.values?.count, 4)
+        XCTAssertEqual(highlightAnimation.values?.count, 3)
+        XCTAssertEqual(highlightAnimation.keyTimes, [0, 0.25, 1])
+        XCTAssertEqual(highlightAnimation.beginTime, 0)
         XCTAssertEqual(
-            highlightAnimation.duration + DashboardSettingsComponents.revealHighlightDelay,
+            highlightAnimation.duration,
             DashboardMenuBarPage.iconDisplayModeRevealHighlightDuration,
             accuracy: 0.001
         )
+        XCTAssertEqual(highlightAnimation.duration, 0.72, accuracy: 0.001)
         XCTAssertEqual(systemSettingsOpenCount, 0)
     }
 
@@ -10849,7 +10852,12 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let row = try XCTUnwrap(SettingsRowView.enclosing(toggle))
         let clip = try XCTUnwrap(row.enclosingScrollView?.contentView)
         let key = DashboardSettingsComponents.revealHighlightAnimationKey
-        XCTAssertNotNil(row.layer?.sublayers?.first { $0.name == key }?.animation(forKey: key))
+        let animation = try XCTUnwrap(
+            row.layer?.sublayers?.first { $0.name == key }?.animation(forKey: key) as? CAKeyframeAnimation
+        )
+        XCTAssertEqual(animation.beginTime, 0)
+        XCTAssertEqual(animation.duration, 0.72, accuracy: 0.001)
+        XCTAssertEqual(animation.keyTimes, [0, 0.25, 1])
         XCTAssertNil(SettingsSectionView.enclosing(row)?.layer?.animation(forKey: key))
         XCTAssertTrue(clip.bounds.intersects(row.convert(row.bounds, to: clip)))
 

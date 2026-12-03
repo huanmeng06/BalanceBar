@@ -345,7 +345,7 @@ enum DashboardSettingsComponents {
 
     @discardableResult
     static func reveal(
-        _ target: NSView, matching query: String = "", kind: DashboardSettingsIndex.Entry.Kind = .setting,
+        _ target: NSView, matching query: String? = nil, kind: DashboardSettingsIndex.Entry.Kind = .setting,
         reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     ) -> NSView? {
         guard kind != .page else { return nil }
@@ -354,7 +354,7 @@ enum DashboardSettingsComponents {
         let section = target as? SettingsSectionView
         let settingRow = kind == .setting ? enclosingRevealRow(for: target) : nil
         let (title, labels) = revealTextFields(in: settingRow ?? target, kind: kind)
-        let words = DashboardSettingsIndex.words(query)
+        let words = query.map(DashboardSettingsIndex.words) ?? []
         let matches = highlightsOwnBackground ? []
             : revealTextMatches(title: title, labels: labels, words: words)
         var ancestor = target.superview
@@ -385,6 +385,10 @@ enum DashboardSettingsComponents {
             DashboardPageScrollPosition.restore(visualOffsetY: offset, in: scrollView)
         } else {
             document.scrollToVisible(viewportRect)
+        }
+        guard query != nil else {
+            flashRevealHighlight(on: target, reduceMotion: reduceMotion)
+            return target
         }
         let animationStart = CACurrentMediaTime() + revealHighlightDelay
         if highlightsOwnBackground {
@@ -462,16 +466,25 @@ enum DashboardSettingsComponents {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.insertSublayer(highlight, at: 0)
+        let duration = start == nil ? ordinaryRevealHighlightDuration : revealHighlightDuration
         if !reduceMotion {
-            let animationStart = start ?? CACurrentMediaTime() + revealHighlightDelay
-            let animation = revealAnimation(
-                keyPath: "backgroundColor", values: [base, accent, accent, base],
-                on: highlight, startingAt: animationStart
-            )
+            let animation: CAKeyframeAnimation
+            if let start {
+                animation = revealAnimation(
+                    keyPath: "backgroundColor", values: [base, accent, accent, base],
+                    on: highlight, startingAt: start
+                )
+            } else {
+                animation = CAKeyframeAnimation(keyPath: "backgroundColor")
+                animation.values = [base, accent, base]
+                animation.keyTimes = [0, 0.25, 1]
+                animation.duration = duration
+                animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            }
             highlight.add(animation, forKey: revealHighlightAnimationKey)
         }
         CATransaction.commit()
-        DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak highlight] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak highlight] in
             highlight?.removeFromSuperlayer()
         }
     }
@@ -531,6 +544,7 @@ enum DashboardSettingsComponents {
 
     static let revealHighlightAnimationKey = "settingsRowRevealHighlight"
     static let revealMarkerLayerName = "settingsRevealTextMarker"
+    static let ordinaryRevealHighlightDuration: TimeInterval = 0.72
     static let revealHighlightDelay: TimeInterval = 0.35
     private static let revealStrokeDuration: TimeInterval = 0.5
     private static let revealHoldDuration: TimeInterval = 1.2
