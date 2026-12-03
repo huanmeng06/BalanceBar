@@ -774,13 +774,18 @@ enum DashboardSettingsComponents {
             guard let parent = match.label.superview else { return nil }
             let marker = RevealMarkerView(label: match.label, startingAt: start, reduceMotion: reduceMotion)
             marker.install(in: parent, rects: match.rects)
-            marker.onValidate = { [weak owner] in
-                if let owner { validateReveal(on: owner, reduceMotion: reduceMotion) }
-            }
             return marker
         }
         guard let first = markers.first else { return }
+        // Resolve the new sibling constraints before observing layout. AppKit
+        // can lay out one marker while its sibling still has an initial frame.
+        owner.window?.layoutIfNeeded()
         objc_setAssociatedObject(owner, &revealMarkersKey, markers, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        for marker in markers {
+            marker.onValidate = { [weak owner] in
+                if let owner { validateReveal(on: owner, reduceMotion: reduceMotion) }
+            }
+        }
         first.startValidation()
         DispatchQueue.main.asyncAfter(deadline: .now() + revealHighlightDuration) { [weak owner] in
             markers.forEach { $0.removeFromSuperview() }
