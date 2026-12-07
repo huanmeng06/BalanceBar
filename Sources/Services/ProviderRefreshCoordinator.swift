@@ -1115,7 +1115,7 @@ final class ProviderRefreshCoordinator {
         queue.async { [weak self] in
             guard let self, self.lifetime.isCurrent() else { return }
             let localCodexID = LocalOfficialProvider.id(for: .codex)
-            if client == .codex, providerIDs?.contains(localCodexID) == true,
+            if client == .codex, (providerIDs == nil || providerIDs?.contains(localCodexID) == true),
                case .localOfficial(let provider) = self.resolver.resolve(.codex) {
                 if !self.resolver.isDatabasePresent { self.stopAggregation(publish: true) }
                 self.refreshLocalCodexQuota(provider)

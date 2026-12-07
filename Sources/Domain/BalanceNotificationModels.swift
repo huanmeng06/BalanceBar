@@ -365,6 +365,10 @@ struct BalanceNotificationProgress: Codable, Equatable {
 }
 
 struct BalanceNotificationSettings: Codable, Equatable {
+    private static let defaultAgentEnabled = Dictionary(
+        uniqueKeysWithValues: BalanceNotificationAgent.allCases.map { ($0.rawValue, true) }
+    )
+
     var globalEnabled = false
     /// Legacy aggregate defaults retained for settings migration. New UI uses
     /// the window-specific values below.
@@ -377,10 +381,10 @@ struct BalanceNotificationSettings: Codable, Equatable {
     var globalSevenDaySecondThreshold = 5.0
     var globalBalanceFirstThreshold = 5.0
     var globalBalanceSecondThreshold = 0.0
-    var agentEnabled: [String: Bool] = Dictionary(
-        uniqueKeysWithValues: BalanceNotificationAgent.allCases.map { ($0.rawValue, false) }
-    )
+    var agentEnabled = Self.defaultAgentEnabled
     var providerPreferences: [BalanceNotificationProviderPreference] = []
+    /// The notification preference for a provider without an explicit override.
+    var unlistedProvidersEnabled = true
     var resourceRules: [BalanceNotificationResourceRule] = []
     var localOfficialAdoptedAgents: [String] = []
     /// Crossing progress of accounts that are not currently active, keyed by
@@ -402,6 +406,7 @@ struct BalanceNotificationSettings: Codable, Equatable {
         case globalBalanceSecondThreshold
         case agentEnabled
         case providerPreferences
+        case unlistedProvidersEnabled
         case resourceRules
         case localOfficialAdoptedAgents
         case parkedProgress
@@ -422,9 +427,11 @@ struct BalanceNotificationSettings: Codable, Equatable {
         globalSevenDaySecondThreshold = try container.decodeIfPresent(Double.self, forKey: .globalSevenDaySecondThreshold) ?? 5
         globalBalanceFirstThreshold = try container.decodeIfPresent(Double.self, forKey: .globalBalanceFirstThreshold) ?? globalBalanceThreshold
         globalBalanceSecondThreshold = try container.decodeIfPresent(Double.self, forKey: .globalBalanceSecondThreshold) ?? 0
+        let needsMigration = !container.contains(.unlistedProvidersEnabled)
         agentEnabled = try container.decodeIfPresent([String: Bool].self, forKey: .agentEnabled)
-            ?? Dictionary(uniqueKeysWithValues: BalanceNotificationAgent.allCases.map { ($0.rawValue, false) })
+            ?? Self.defaultAgentEnabled
         providerPreferences = try container.decodeIfPresent([BalanceNotificationProviderPreference].self, forKey: .providerPreferences) ?? []
+        unlistedProvidersEnabled = try container.decodeIfPresent(Bool.self, forKey: .unlistedProvidersEnabled) ?? true
         resourceRules = try container.decodeIfPresent([BalanceNotificationResourceRule].self, forKey: .resourceRules) ?? []
         localOfficialAdoptedAgents = try container.decodeIfPresent([String].self, forKey: .localOfficialAdoptedAgents) ?? []
         parkedProgress = try container.decodeIfPresent([String: BalanceNotificationProgress].self, forKey: .parkedProgress) ?? [:]
@@ -432,10 +439,53 @@ struct BalanceNotificationSettings: Codable, Equatable {
         if let rawMode = try? container.decode(String.self, forKey: .pauseMode) {
             pauseMode = BalanceNotificationPauseMode(rawValue: rawMode)
         }
+        if needsMigration {
+            migrateLegacySettings()
+        }
+    }
+
+    private mutating func migrateLegacySettings() {
+        if globalEnabled {
+            unlistedProvidersEnabled = false
+        } else {
+            for agent in BalanceNotificationAgent.allCases {
+                agentEnabled[agent.rawValue] = true
+            }
+            providerPreferences = []
+            unlistedProvidersEnabled = true
+        }
+
+        for index in resourceRules.indices {
+            if !resourceRules[index].enabled {
+                resourceRules[index].enabled = true
+                resourceRules[index].firstThreshold = 0
+                resourceRules[index].secondThreshold = 0
+                resourceRules[index].usesGlobalDefaults = false
+            } else if resourceRules[index].firstThreshold == 0,
+                      resourceRules[index].secondEnabled,
+                      resourceRules[index].secondThreshold > 0 {
+                resourceRules[index].firstThreshold = resourceRules[index].secondThreshold
+                resourceRules[index].secondThreshold = 0
+            } else if !resourceRules[index].secondEnabled {
+                resourceRules[index].secondThreshold = 0
+            }
+            resourceRules[index].secondEnabled = resourceRules[index].secondThreshold > 0
+        }
+
+        Self.migrateGlobalThresholds(first: &globalFiveHourFirstThreshold, second: &globalFiveHourSecondThreshold)
+        Self.migrateGlobalThresholds(first: &globalSevenDayFirstThreshold, second: &globalSevenDaySecondThreshold)
+        Self.migrateGlobalThresholds(first: &globalBalanceFirstThreshold, second: &globalBalanceSecondThreshold)
+    }
+
+    private static func migrateGlobalThresholds(first: inout Double, second: inout Double) {
+        if first == 0, second > 0 {
+            first = second
+            second = 0
+        }
     }
 
     func isAgentEnabled(_ agent: BalanceNotificationAgent) -> Bool {
-        agentEnabled[agent.rawValue] ?? false
+        agentEnabled[agent.rawValue] ?? true
     }
 
     mutating func adoptLocalOfficialSettings(agent: BalanceNotificationAgent, from sourceID: String, to targetID: String) -> Bool {
@@ -464,7 +514,7 @@ struct BalanceNotificationSettings: Codable, Equatable {
     func isProviderEnabled(_ agent: BalanceNotificationAgent, providerID: String) -> Bool {
         providerPreferences.first {
             $0.agent == agent && $0.providerID == providerID
-        }?.enabled ?? false
+        }?.enabled ?? unlistedProvidersEnabled
     }
 
     mutating func setProviderEnabled(
@@ -622,13 +672,18 @@ final class BalanceNotificationSettingsStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        var needsMigrationPersistence = false
         if let data = defaults.data(forKey: Self.storageKey),
            let decoded = try? JSONDecoder().decode(BalanceNotificationSettings.self, from: data) {
             settings = decoded
+            if let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                needsMigrationPersistence = stored["unlistedProvidersEnabled"] == nil
+            }
         } else {
             settings = BalanceNotificationSettings()
         }
         normalize()
+        if needsMigrationPersistence { persist() }
     }
 
     func update(_ change: (inout BalanceNotificationSettings) -> Void) {
@@ -646,7 +701,7 @@ final class BalanceNotificationSettingsStore {
 
     private func normalize() {
         for agent in BalanceNotificationAgent.allCases where settings.agentEnabled[agent.rawValue] == nil {
-            settings.agentEnabled[agent.rawValue] = false
+            settings.agentEnabled[agent.rawValue] = true
         }
         settings.globalQuotaThreshold = BalanceNotificationResourceRule.normalizedFirstThreshold(
             settings.globalQuotaThreshold,

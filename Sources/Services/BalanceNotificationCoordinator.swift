@@ -164,7 +164,7 @@ final class BalanceNotificationCoordinator {
 
     struct MonitoredNotificationTarget: Equatable {
         let client: AssistantClient
-        let providerIDs: Set<String>
+        let providerIDs: Set<String>?
     }
 
     /// Agents that still need notification-driven snapshots. The AppDelegate
@@ -174,32 +174,28 @@ final class BalanceNotificationCoordinator {
         monitoredNotificationTargets().map(\.client)
     }
 
-    /// Provider IDs that should receive notification-driven refreshes.
-    /// Enabled providers are delivery targets. Agent and Provider masters are
-    /// delivery gates: a Provider is included while off only if any of its
-    /// resources still has `stage != .normal`. That keeps reset/re-arm
-    /// snapshots flowing without polling every CC Switch source, including
-    /// when the parent Agent master is off.
+    /// A nil provider set refreshes all providers for an enabled Agent with
+    /// default-on providers. Otherwise, target explicit opt-ins and providers
+    /// that still need recovery samples, including when their Agent is off.
     func monitoredNotificationTargets() -> [MonitoredNotificationTarget] {
         onQueue {
             guard store.settings.globalEnabled else { return [] }
             return BalanceNotificationAgent.dashboardCases.compactMap { agent in
                 guard let client = agent.assistantClient else { return nil }
-                let enabledIDs: Set<String>
-                if store.settings.isAgentEnabled(agent) {
-                    enabledIDs = Set(
-                        store.settings.providerPreferences
-                            .filter { $0.agent == agent && $0.enabled }
-                            .map(\.providerID)
-                    )
-                } else {
-                    enabledIDs = []
+                let agentEnabled = store.settings.isAgentEnabled(agent)
+                if agentEnabled, store.settings.unlistedProvidersEnabled {
+                    return MonitoredNotificationTarget(client: client, providerIDs: nil)
                 }
                 let pendingIDs = Set(
                     store.settings.resourceRules
                         .filter { $0.key.agent == agent && $0.stage != .normal }
                         .map(\.key.providerID)
                 )
+                let enabledIDs = agentEnabled
+                    ? Set(store.settings.providerPreferences
+                        .filter { $0.agent == agent && $0.enabled }
+                        .map(\.providerID))
+                    : []
                 let providerIDs = enabledIDs.union(pendingIDs)
                 guard !providerIDs.isEmpty else { return nil }
                 return MonitoredNotificationTarget(client: client, providerIDs: providerIDs)
