@@ -99,6 +99,38 @@ private final class QuotaThresholdTrackView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+private final class QuotaCurrentValueMarkerView: NSView {
+    var value = 0 { didSet { needsDisplay = true } }
+    var centerX: CGFloat = 0 { didSet { needsDisplay = true } }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let title = tr("notifications.component.currentPercent", arguments: [String(value)]) as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let textSize = title.size(withAttributes: attributes)
+        let x = min(max(2, centerX - textSize.width / 2), bounds.width - textSize.width - 2)
+        title.draw(at: NSPoint(x: x, y: 13), withAttributes: attributes)
+        let triangle = NSBezierPath()
+        triangle.move(to: NSPoint(x: centerX - 4, y: 10))
+        triangle.line(to: NSPoint(x: centerX + 4, y: 10))
+        triangle.line(to: NSPoint(x: centerX, y: 5))
+        triangle.close()
+        NSColor.secondaryLabelColor.setFill()
+        triangle.fill()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// A physical slice of the visual cover. During native tracking, the sibling
 /// slices leave a real view gap around the active stock knob instead of
 /// relying on a transparent hole that must be erased from a full-size backing
@@ -423,6 +455,7 @@ final class QuotaColorThresholdSlider: NSControl {
     private let leftTrackCover = QuotaThresholdTrackCoverSliceView()
     private let rightTrackCover = QuotaThresholdTrackCoverSliceView()
     private let scaleView = DashboardSliderScaleView()
+    private let currentValueMarkerView = QuotaCurrentValueMarkerView(frame: .zero)
     private var activeBoundaryColor: QuotaProgressColor?
     private var activePopoverColor: QuotaProgressColor?
     private var trackingColor: QuotaProgressColor?
@@ -454,13 +487,36 @@ final class QuotaColorThresholdSlider: NSControl {
         }
     }
 
+    var allowsZeroBoundaries = false {
+        didSet {
+            guard oldValue != allowsZeroBoundaries else { return }
+            configurationStorage = normalizedConfiguration(configurationStorage)
+            refreshConfigurationPresentation(reconcile: false)
+        }
+    }
+
+    var currentValueMarker: Int? {
+        didSet {
+            if let currentValueMarker {
+                let clamped = min(100, max(0, currentValueMarker))
+                if clamped != currentValueMarker {
+                    self.currentValueMarker = clamped
+                    return
+                }
+            }
+            currentValueMarkerView.isHidden = currentValueMarker == nil
+            needsLayout = true
+            invalidateIntrinsicContentSize()
+        }
+    }
+
     // The complement is its own inverse: use it at both boundaries between the UI and storage.
     private func axisValue(_ value: Int) -> Int { axis == .used ? 100 - value : value }
 
     var onChange: ((QuotaProgressColorConfiguration) -> Void)?
     var configuration: QuotaProgressColorConfiguration {
         get { configurationStorage }
-        set { applyExternalConfiguration(newValue.normalized()) }
+        set { applyExternalConfiguration(normalizedConfiguration(newValue)) }
     }
     /// Logical thumb count: one boundary between each adjacent enabled colour.
     var thumbCount: Int { activeBoundaries.count }
@@ -525,6 +581,10 @@ final class QuotaColorThresholdSlider: NSControl {
     }
     var debugTooltipText: String { popoverLabel.stringValue }
     var debugTooltipColor: QuotaProgressColor? { activePopoverColor }
+    var debugCurrentValueMarkerCenter: CGFloat { currentValueMarkerView.centerX }
+    var debugCurrentValueMarkerReceivesEvents: Bool {
+        currentValueMarkerView.hitTest(NSPoint(x: currentValueMarkerView.bounds.midX, y: currentValueMarkerView.bounds.midY)) != nil
+    }
     var debugNativeSliderAlphaByColor: [QuotaProgressColor: CGFloat] {
         Dictionary(uniqueKeysWithValues: boundarySliders.map { ($0.key, $0.value.alphaValue) })
     }
@@ -597,6 +657,8 @@ final class QuotaColorThresholdSlider: NSControl {
         addSubview(leftTrackCover)
         addSubview(rightTrackCover)
         reconcilePassiveKnobViews()
+        currentValueMarkerView.isHidden = true
+        addSubview(currentValueMarkerView, positioned: .above, relativeTo: scaleView)
         scaleView.positionForValue = { [weak self] value in
             guard let self else { return nil }
             guard let center = self.stableKnobCenter(for: value) else { return nil }
@@ -644,7 +706,10 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: 300, height: Self.sliderRegionHeight + scaleView.requiredHeight)
+        NSSize(
+            width: 300,
+            height: Self.sliderRegionHeight + scaleView.requiredHeight + (currentValueMarker == nil ? 0 : 28)
+        )
     }
 
     private static let sliderRegionHeight: CGFloat = 34
@@ -654,7 +719,7 @@ final class QuotaColorThresholdSlider: NSControl {
         let height = min(Self.sliderRegionHeight, max(0, bounds.height))
         return NSRect(
             x: bounds.minX,
-            y: bounds.maxY - height,
+            y: bounds.maxY - height - (currentValueMarker == nil ? 0 : 28),
             width: bounds.width,
             height: height
         )
@@ -710,6 +775,11 @@ final class QuotaColorThresholdSlider: NSControl {
         for slider in boundarySliders.values { slider.frame = sliderFrame }
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
+        currentValueMarkerView.frame = NSRect(x: bounds.minX, y: sliderRegionFrame.maxY + 2, width: bounds.width, height: 26)
+        if let currentValueMarker {
+            currentValueMarkerView.value = currentValueMarker
+            currentValueMarkerView.centerX = stableKnobCenter(for: axisValue(currentValueMarker)) ?? bounds.midX
+        }
         layoutPassiveKnobViews()
         updateTrackCoverGeometry()
         if let activePopoverColor { updatePopoverAnchor(for: activePopoverColor) }
@@ -780,8 +850,12 @@ final class QuotaColorThresholdSlider: NSControl {
     private func synchronizeBoundarySliders() {
         for (color, value) in activeBoundaries {
             guard let slider = slider(for: color) else { continue }
-            slider.minValue = 0
-            slider.maxValue = 100
+            let range = boundaryRange(for: color)
+            let nativeRange = axis == .used
+                ? Double(100) - range.upperBound...Double(100) - range.lowerBound
+                : range
+            slider.minValue = nativeRange.lowerBound
+            slider.maxValue = nativeRange.upperBound
             slider.doubleValue = Double(axisValue(value))
             lastSnappedValues[color] = value
             updateInteractionAccessibility(for: color, value: value)
@@ -800,6 +874,44 @@ final class QuotaColorThresholdSlider: NSControl {
         let colorsChanged = configurationStorage.enabledColors != value.enabledColors
         configurationStorage = value
         refreshConfigurationPresentation(reconcile: colorsChanged)
+    }
+
+    private func normalizedConfiguration(_ value: QuotaProgressColorConfiguration) -> QuotaProgressColorConfiguration {
+        guard allowsZeroBoundaries else { return value.normalized() }
+        var copy = value
+        copy.enabledColors = [.red, .yellow, .green]
+        let snap: (Int) -> Int = { min(100, max(0, Int((Double($0) / 5).rounded()) * 5)) }
+        let rawRed = snap(value.redUpperBound)
+        let rawYellow = snap(value.yellowUpperBound)
+        copy.redUpperBound = min(rawRed, max(0, rawYellow == 0 ? 0 : rawYellow - 5))
+        copy.yellowUpperBound = min(100, max(copy.redUpperBound == 0 ? 0 : copy.redUpperBound + 5, rawYellow))
+        return copy
+    }
+
+    private func boundaryRange(for color: QuotaProgressColor) -> ClosedRange<Double> {
+        guard allowsZeroBoundaries else { return 0...100 }
+        switch color {
+        case .red:
+            return 0...Double(configurationStorage.yellowUpperBound == 0 ? 0 : configurationStorage.yellowUpperBound - 5)
+        case .yellow:
+            return Double(configurationStorage.redUpperBound == 0 ? 0 : configurationStorage.redUpperBound + 5)...100
+        case .orange, .green:
+            return 0...100
+        }
+    }
+
+    private func settingBoundary(after color: QuotaProgressColor, to value: Int) -> QuotaProgressColorConfiguration {
+        guard allowsZeroBoundaries else { return configurationStorage.settingBoundary(after: color, to: value) }
+        var copy = configurationStorage
+        let range = boundaryRange(for: color)
+        let snapped = Int((Double(value) / 5).rounded()) * 5
+        let legal = min(Int(range.upperBound), max(Int(range.lowerBound), snapped))
+        switch color {
+        case .red: copy.redUpperBound = legal
+        case .yellow: copy.yellowUpperBound = legal
+        case .orange, .green: break
+        }
+        return normalizedConfiguration(copy)
     }
 
     private func refreshConfigurationPresentation(reconcile: Bool) {
@@ -844,12 +956,12 @@ final class QuotaColorThresholdSlider: NSControl {
     private func applyTrackedBoundaryChange(color: QuotaProgressColor, value: Double) {
         let old = configurationStorage.boundary(after: color) ?? 0
         let snappedValue = axisValue(QuotaThresholdSliderMath.snapped(value))
-        let updated = configurationStorage.settingBoundary(after: color, to: snappedValue)
+        let updated = settingBoundary(after: color, to: snappedValue)
         guard let actual = updated.boundary(after: color) else { return }
         if trackingColor == color { trackingChangeIndex += 1 }
         slider(for: color)?.doubleValue = Double(axisValue(actual))
         configurationStorage = updated
-        updateInteractionAccessibility(for: color, value: actual)
+        synchronizeBoundarySliders()
         layoutPassiveKnobViews()
         let nativeKnobMidX = knobRect(for: color)?.midX ?? -1
         let semanticBoundaryMidX = stableKnobCenter(for: axisValue(actual)) ?? -1
@@ -1014,6 +1126,19 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func updateInteractionAccessibility(for color: QuotaProgressColor, value: Int) {
+        if allowsZeroBoundaries, color == .red || color == .yellow {
+            let label = tr(color == .yellow ? "notifications.component.alertLine" : "notifications.component.secondAlertLine")
+            let displayValue = axisValue(value)
+            let valueDescription = displayValue == 0
+                ? tr("notifications.component.none")
+                : color == .yellow
+                    ? tr("notifications.component.reminderValue", arguments: [String(displayValue)])
+                    : tr("notifications.component.secondReminderValue", arguments: [String(displayValue)])
+            slider(for: color)?.setAccessibilityLabel(label)
+            slider(for: color)?.setAccessibilityValue(valueDescription)
+            slider(for: color)?.setAccessibilityValueDescription(valueDescription)
+            return
+        }
         let label: String
         switch color {
         case .red: label = tr(.keyDashboardMenuPageColorRed)
@@ -1037,7 +1162,10 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func updatePopoverAnchor(for color: QuotaProgressColor, value: Int? = nil) {
         guard let rect = knobRect(for: color) else { dismissPopover(); return }
-        popoverLabel.stringValue = "\(axisValue(value ?? configurationStorage.boundary(after: color) ?? 0))%"
+        let displayValue = axisValue(value ?? configurationStorage.boundary(after: color) ?? 0)
+        popoverLabel.stringValue = allowsZeroBoundaries && displayValue == 0
+            ? tr("notifications.component.none")
+            : "\(displayValue)%"
         let labelSize = popoverLabel.fittingSize
         popover.contentSize = NSSize(width: ceil(labelSize.width) + 14, height: ceil(labelSize.height) + 10)
         if popover.isShown { popover.positioningRect = rect }

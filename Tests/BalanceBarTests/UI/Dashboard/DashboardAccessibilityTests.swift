@@ -4,6 +4,217 @@ import XCTest
 
 @MainActor
 final class DashboardAccessibilityTests: XCTestCase {
+    func testNotificationQuotaSliderAllowsZeroAndKeepsKeyboardStepsAtFivePercent() throws {
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        defer { slider.teardown() }
+        slider.allowsZeroBoundaries = true
+        slider.configuration = QuotaProgressColorConfiguration(
+            enabledColors: [.red, .yellow, .green],
+            redUpperBound: 0,
+            orangeUpperBound: 25,
+            yellowUpperBound: 0
+        )
+        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 78)
+        slider.layoutSubtreeIfNeeded()
+
+        let byColor = Dictionary(uniqueKeysWithValues: slider.debugThumbStates.map { ($0.color, $0) })
+        XCTAssertEqual(byColor[.red]?.value, 0)
+        XCTAssertEqual(byColor[.yellow]?.value, 0)
+        XCTAssertEqual(byColor[.red]?.maximumValue, 0)
+        XCTAssertEqual(byColor[.yellow]?.minimumValue, 0)
+
+        let yellowSlider = try XCTUnwrap(
+            zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders)
+                .first(where: { $0.0 == .yellow })?.1
+        )
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "\u{F703}",
+            charactersIgnoringModifiers: "\u{F703}",
+            isARepeat: false,
+            keyCode: 124
+        ))
+        yellowSlider.keyDown(with: event)
+        XCTAssertEqual(slider.configuration.yellowUpperBound, 5)
+        XCTAssertEqual(
+            yellowSlider.accessibilityValueDescription() as? String,
+            tr("notifications.component.reminderValue", arguments: ["5"])
+        )
+    }
+
+    func testNotificationQuotaCurrentMarkerUsesSliderPositionAndDoesNotHitTest() {
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        defer { slider.teardown() }
+        slider.allowsZeroBoundaries = true
+        slider.configuration = QuotaProgressColorConfiguration(
+            enabledColors: [.red, .yellow, .green],
+            redUpperBound: 40,
+            orangeUpperBound: 25,
+            yellowUpperBound: 50
+        )
+        slider.currentValueMarker = 40
+        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 78)
+        slider.layoutSubtreeIfNeeded()
+
+        XCTAssertEqual(slider.debugCurrentValueMarkerCenter, slider.debugRenderedColorBoundaryCenters[.red] ?? -1, accuracy: 1)
+        XCTAssertFalse(slider.debugCurrentValueMarkerReceivesEvents)
+        XCTAssertEqual(slider.intrinsicContentSize.height, 34 + slider.debugScaleRequiredHeight + 28, accuracy: 1)
+    }
+
+    func testNotificationBalancePopUpsExposePresetsValidationAndZeroSelection() {
+        let yuan = BalanceThresholdPopUps(unit: "CNY")
+        XCTAssertEqual(Array(yuan.firstMenuTitlesForTesting.prefix(5)), ["100 CNY", "50 CNY", "20 CNY", "10 CNY", "5 CNY"])
+
+        let dollars = BalanceThresholdPopUps(unit: "$")
+        dollars.apply(first: 7, second: 2, unit: "$")
+        XCTAssertTrue(dollars.firstMenuTitlesForTesting.contains("$7"))
+        XCTAssertTrue(dollars.firstMenuItemsForTesting.contains { $0.title == "$2" && !$0.isEnabled })
+        XCTAssertTrue(dollars.secondMenuItemsForTesting.contains { $0.title == "$10" && !$0.isEnabled })
+        XCTAssertEqual(dollars.customValidationMessageForTesting(nil, second: false), tr("notifications.component.invalidAmount"))
+        XCTAssertEqual(
+            dollars.customValidationMessageForTesting(2, second: false),
+            tr("notifications.component.firstMustExceedValue", arguments: ["$2"])
+        )
+        XCTAssertEqual(
+            dollars.customValidationMessageForTesting(7, second: true),
+            tr("notifications.component.secondMustBeLowerValue", arguments: ["$7"])
+        )
+        let invalidEditor = BalanceThresholdCustomPopoverController(
+            title: tr("notifications.component.firstTitle"),
+            unit: "$",
+            value: 0,
+            validate: { _ in tr("notifications.component.invalidAmount") }
+        )
+        invalidEditor.setInputForTesting("not a number")
+        XCTAssertEqual(invalidEditor.errorMessageForTesting, tr("notifications.component.invalidAmount"))
+        XCTAssertFalse(invalidEditor.isCompleteEnabledForTesting)
+        invalidEditor.setInputForTesting("3.141")
+        XCTAssertEqual(invalidEditor.errorMessageForTesting, tr("notifications.component.invalidAmount"))
+        XCTAssertFalse(invalidEditor.isCompleteEnabledForTesting)
+
+        var changes: [(Double, Double)] = []
+        dollars.onChange = { changes.append(($0, $1)) }
+        dollars.selectAmountForTesting(0, second: false)
+        XCTAssertFalse(dollars.isSecondEnabledForTesting)
+        XCTAssertEqual(dollars.secondTitleForTesting, "—")
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertEqual(changes.first?.0, 0)
+        XCTAssertEqual(changes.first?.1, 0)
+    }
+
+    func testNotificationRowsExposeAccessibleActionsAndKeepSwitchIndependent() throws {
+        let agent = NotificationAgentNavigationRow(agent: .claude, subtitle: "2 providers")
+        XCTAssertEqual(agent.accessibilityRole(), .button)
+        XCTAssertEqual(agent.accessibilityLabel(), "Claude, 2 providers")
+        XCTAssertTrue(agent.canBecomeKeyView)
+        var opened = false
+        agent.onOpen = { opened = true }
+        let returnEvent = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "\r",
+            charactersIgnoringModifiers: "\r",
+            isARepeat: false,
+            keyCode: 36
+        ))
+        agent.keyDown(with: returnEvent)
+        XCTAssertTrue(opened)
+        opened = false
+        let spaceEvent = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: " ",
+            charactersIgnoringModifiers: " ",
+            isARepeat: false,
+            keyCode: 49
+        ))
+        agent.keyDown(with: spaceEvent)
+        XCTAssertTrue(opened)
+
+        let provider = NotificationProviderDisclosureRow(providerName: "OpenAI", subtitle: "Primary", tag: "In use")
+        let disclosure = try XCTUnwrap(descendant(in: provider, as: NSButton.self))
+        let toggle = try XCTUnwrap(descendant(in: provider, as: NSSwitch.self))
+        provider.isOn = true
+        var toggledExpansion = false
+        provider.onToggleExpanded = { toggledExpansion = true }
+        disclosure.performClick(nil)
+        XCTAssertTrue(provider.isExpanded)
+        XCTAssertTrue(toggledExpansion)
+        let contentButton = NSButton(title: "Quota", target: nil, action: nil)
+        provider.contentView = contentButton
+        provider.isOn = false
+        XCTAssertFalse(contentButton.isEnabled)
+        XCTAssertEqual(provider.subviews.first?.alphaValue, 1, "the faded state belongs to the expanded content only")
+        var switchState: Bool?
+        provider.onSwitchChanged = { switchState = $0 }
+        toggle.state = .on
+        toggle.performClick(nil)
+        XCTAssertEqual(switchState, false)
+        XCTAssertTrue(provider.isExpanded)
+        XCTAssertEqual(toggle.accessibilityLabel(), tr("notifications.component.providerReminder", arguments: ["OpenAI"]))
+    }
+
+    func testNotificationPermissionBannerCallsItsAction() throws {
+        let banner = NotificationPermissionBanner(frame: NSRect(x: 0, y: 0, width: 460, height: 70))
+        let button = try XCTUnwrap(descendant(in: banner, as: NSButton.self))
+        XCTAssertEqual(button.title, tr("notifications.component.openSettings"))
+        var opened = false
+        banner.onAction = { opened = true }
+        button.performClick(nil)
+        XCTAssertTrue(opened)
+    }
+
+    func testNotificationComponentsRenderTogetherForReviewScreenshot() throws {
+        let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 420))
+        canvas.appearance = NSAppearance(named: .aqua)
+        canvas.wantsLayer = true
+        canvas.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        slider.allowsZeroBoundaries = true
+        slider.currentValueMarker = 42
+        slider.frame = NSRect(x: 24, y: 340, width: 512, height: 78)
+        let balances = BalanceThresholdPopUps(unit: "USD")
+        balances.apply(first: 5, second: 2, unit: "USD")
+        balances.frame = NSRect(x: 24, y: 300, width: 512, height: 32)
+        let agent = NotificationAgentNavigationRow(agent: .claude, subtitle: "2 providers")
+        agent.frame = NSRect(x: 24, y: 246, width: 512, height: 48)
+        let provider = NotificationProviderDisclosureRow(providerName: "Anthropic", subtitle: "Claude Pro", tag: "In use")
+        provider.isExpanded = true
+        provider.contentView = NSTextField(labelWithString: "Quota thresholds appear here")
+        provider.frame = NSRect(x: 24, y: 170, width: 512, height: 68)
+        let banner = NotificationPermissionBanner(frame: NSRect(x: 24, y: 78, width: 512, height: 78))
+        for component in [slider, balances, agent, provider, banner] as [NSView] {
+            canvas.addSubview(component)
+        }
+        let window = NSWindow(
+            contentRect: canvas.bounds,
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = canvas
+        canvas.layoutSubtreeIfNeeded()
+        canvas.displayIfNeeded()
+        let bitmap = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+        canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
+        let imageData = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        try imageData.write(to: URL(fileURLWithPath: "/tmp/BalanceBar-Issue761-components.png"), options: .atomic)
+        slider.teardown()
+    }
+
     func testStandardSwitchBindsTitleUIElementAndUsesDetailAsHelp() {
         let control = NSSwitch()
         let row = SettingsRowView(
