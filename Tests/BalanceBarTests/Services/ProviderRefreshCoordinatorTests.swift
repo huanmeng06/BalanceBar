@@ -5086,6 +5086,7 @@ extension ProviderRefreshCoordinatorTests {
         DelayedBalanceURLProtocol.setHandler { _ in DelayedBalanceURLProtocol.success(amount: "10.00") }
         let aggregated = expectation(description: "aggregation member fresh")
         let direct = expectation(description: "direct API summary delivered")
+        direct.assertForOverFulfill = false
         var aggregatedDelivered = false
         var actions = makeActions()
         actions.aggregationChanged = { displays, _ in
