@@ -335,6 +335,7 @@ final class DashboardNotificationPages: NSObject {
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 7
+        stack.setCustomSpacing(12, after: detail)
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 14, bottom: 16, right: 14)
         detail.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -28).isActive = true
         title.widthAnchor.constraint(lessThanOrEqualTo: detail.widthAnchor).isActive = true

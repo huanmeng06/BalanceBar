@@ -4,6 +4,91 @@ import XCTest
 
 @MainActor
 final class DashboardAccessibilityTests: XCTestCase {
+    func testNotificationProviderLayoutKeepsTitleAndSummaryAlignedWhenToggled() throws {
+        let provider = NotificationProviderDisclosureRow(providerName: "Claude Relay", subtitle: "5-hour 72%")
+        provider.contentView = NSView(frame: .zero)
+        provider.frame.size = NSSize(width: 550, height: 100)
+        provider.layoutSubtreeIfNeeded()
+        let labels = descendants(of: provider, as: NSTextField.self)
+        let title = try XCTUnwrap(labels.first { $0.stringValue == "Claude Relay" })
+        let subtitle = try XCTUnwrap(labels.first { $0.stringValue == "5-hour 72%" })
+        let toggle = try XCTUnwrap(descendant(in: provider, as: NSSwitch.self))
+        let disclosure = try XCTUnwrap(descendant(in: provider, as: NSButton.self))
+        let titleX = title.convert(title.bounds, to: provider).minX
+        XCTAssertEqual(titleX, subtitle.convert(subtitle.bounds, to: provider).minX, accuracy: 0.5)
+        XCTAssertEqual(disclosure.convert(disclosure.bounds, to: provider).minX, SettingsRowView.horizontalPadding, accuracy: 0.5)
+        XCTAssertEqual(provider.bounds.maxX - toggle.convert(toggle.bounds, to: provider).maxX,
+                       SettingsRowView.horizontalPadding, accuracy: 0.5)
+        XCTAssertEqual(toggle.controlSize, .small)
+        provider.isExpanded = true
+        provider.layoutSubtreeIfNeeded()
+        XCTAssertEqual(title.convert(title.bounds, to: provider).minX, titleX, accuracy: 0.5)
+        XCTAssertEqual(disclosure.frame.width, 16, accuracy: 0.5)
+    }
+
+    func testNotificationProviderAndParentDisabledTogetherDimResourceOnlyOnce() {
+        let provider = NotificationProviderDisclosureRow(providerName: "Claude Relay")
+        let resource = ResourceRuleRow(title: "Quota", kind: .quotaPercent, unit: nil)
+        provider.contentView = resource
+        provider.isExpanded = true
+        provider.isOn = false
+        provider.isEnabled = false
+        var opacity = resource.slider?.alphaValue ?? 1
+        var view: NSView? = resource
+        while let current = view {
+            opacity *= current.alphaValue
+            view = current.superview
+        }
+        XCTAssertEqual(opacity, 0.42, accuracy: 0.001)
+        XCTAssertEqual(resource.slider?.isEnabled, false)
+        provider.isEnabled = true
+        XCTAssertEqual(resource.slider?.isEnabled, false)
+        provider.isOn = true
+        XCTAssertEqual(resource.slider?.isEnabled, true)
+    }
+
+    func testGermanNotificationBalancePopupsFitAt800And1000Points() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        AppLanguage.selected = .german
+
+        for windowWidth: CGFloat in [800, 1000] {
+            let row = ResourceRuleRow(title: tr(.notificationBalance), kind: .balance, unit: "$")
+            row.apply(first: 5, second: 0, canRestore: false)
+            // Reserve the Dashboard sidebar and both document insets.
+            let contentWidth = windowWidth - 220 - 2 * DashboardScrollablePageViewController.documentHorizontalInset
+            let host = NSView(frame: NSRect(x: 0, y: 0, width: contentWidth, height: 120))
+            row.translatesAutoresizingMaskIntoConstraints = false
+            host.addSubview(row)
+            NSLayoutConstraint.activate([
+                row.topAnchor.constraint(equalTo: host.topAnchor),
+                row.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                row.trailingAnchor.constraint(equalTo: host.trailingAnchor)
+            ])
+            host.layoutSubtreeIfNeeded()
+            SettingsRowView.flushPendingWrappingHeightCommits(in: host)
+            host.layoutSubtreeIfNeeded()
+            let popups = descendants(of: row, as: NSPopUpButton.self)
+            XCTAssertEqual(popups.count, 2)
+            let content = popups.map { popup -> CGFloat in
+                let font = popup.font ?? .systemFont(ofSize: NSFont.systemFontSize)
+                return ceil((popup.title as NSString).size(withAttributes: [.font: font]).width)
+            }.max() ?? 0
+            for popup in popups {
+                XCTAssertGreaterThanOrEqual(popup.frame.width, content + 50)
+                XCTAssertLessThanOrEqual(popup.frame.width, max(76, content + 58))
+            }
+            XCTAssertEqual(popups[0].frame.width, popups[1].frame.width, accuracy: 0.5)
+            let accessory = try XCTUnwrap(row.heading.accessoryView)
+            XCTAssertEqual(accessory.convert(accessory.bounds, to: row).maxX,
+                           contentWidth - SettingsRowView.horizontalPadding, accuracy: 1)
+            XCTAssertEqual(row.frame.width, contentWidth, accuracy: 1)
+            let accessoryBounds = accessory.convert(accessory.bounds, to: row)
+            XCTAssertGreaterThanOrEqual(accessoryBounds.minX, SettingsRowView.horizontalPadding - 1)
+            XCTAssertFalse(accessoryBounds.intersects(row.heading.titleLabel.convert(row.heading.titleLabel.bounds, to: row)))
+        }
+    }
+
     func testNotificationSliderKeepsNativeHitGeometryAlignedAndPrefersYellowAtZero() throws {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         defer { slider.teardown() }

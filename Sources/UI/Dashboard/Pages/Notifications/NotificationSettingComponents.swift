@@ -17,6 +17,7 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelega
     private let secondLabel = NSTextField(labelWithString: "")
     private let popover = NSPopover()
     private let controls = NSStackView()
+    private var popupWidths: [NSLayoutConstraint] = []
     private var firstValue = 0.0
     private var secondValue = 0.0
     private var unit: String?
@@ -35,6 +36,11 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelega
         secondPopUp = DashboardSettingsComponents.makePopUpButton(
             items: [], selectedIndex: nil, target: self, action: #selector(selectionChanged(_:))
         )
+        for popup in [firstPopUp, secondPopUp] {
+            popup.setContentHuggingPriority(.required, for: .horizontal)
+            popupWidths.append(popup.widthAnchor.constraint(equalToConstant: 76))
+        }
+        NSLayoutConstraint.activate(popupWidths)
         firstPopUp.autoenablesItems = false
         secondPopUp.autoenablesItems = false
         firstLabel.stringValue = tr("notifications.component.alert")
@@ -72,7 +78,11 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelega
 
     required init?(coder: NSCoder) { nil }
 
-    override var intrinsicContentSize: NSSize { controls.fittingSize }
+    override var intrinsicContentSize: NSSize {
+        let width = firstLabel.intrinsicContentSize.width + secondLabel.intrinsicContentSize.width
+            + popupWidths.map(\.constant).reduce(0, +) + 14 + controls.spacing
+        return NSSize(width: width, height: max(firstPopUp.intrinsicContentSize.height, secondPopUp.intrinsicContentSize.height))
+    }
 
     func apply(first: Double, second: Double, unit: String?) {
         self.unit = unit
@@ -82,7 +92,14 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelega
         rebuild(secondPopUp, kind: 1)
         updatePopupEnabledStates()
         if firstValue == 0 { secondPopUp.title = "—" }
+        let width = max(76, [firstPopUp, secondPopUp].map(Self.closedPopupWidth).max() ?? 0)
+        popupWidths.forEach { $0.constant = width }
         invalidateIntrinsicContentSize()
+    }
+
+    private static func closedPopupWidth(_ popup: NSPopUpButton) -> CGFloat {
+        let font = popup.font ?? .systemFont(ofSize: NSFont.systemFontSize)
+        return ceil((popup.title as NSString).size(withAttributes: [.font: font]).width) + 54
     }
 
     func setProviderRowEnabled(_ enabled: Bool) {
@@ -385,10 +402,10 @@ final class NotificationAgentNavigationRow: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7)
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsRowView.horizontalPadding),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SettingsRowView.horizontalPadding),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: SettingsRowView.verticalPadding),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -SettingsRowView.verticalPadding)
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -434,8 +451,13 @@ final class NotificationAgentNavigationRow: NSView {
 }
 
 final class NotificationProviderDisclosureRow: NSView {
+    private static let disclosureSize: CGFloat = 16
+    private static let headerSpacing: CGFloat = 7
+    private static let titleInset = disclosureSize + headerSpacing
+
     private let disclosure = NSButton(title: "", target: nil, action: nil)
     private let providerLabel = NSTextField(wrappingLabelWithString: "")
+    private let subtitleLine = NSStackView()
     private let subtitleLabel = NSTextField(wrappingLabelWithString: "")
     private let toggle = NSSwitch()
     private let contentContainer = NSView()
@@ -447,6 +469,7 @@ final class NotificationProviderDisclosureRow: NSView {
     var subtitle: String = "" {
         didSet {
             subtitleLabel.stringValue = subtitle
+            subtitleLine.isHidden = subtitle.isEmpty
             subtitleLabel.isHidden = subtitle.isEmpty
             updateSubtitleColor()
         }
@@ -480,13 +503,18 @@ final class NotificationProviderDisclosureRow: NSView {
         self.subtitle = subtitle
         subtitleLabel.stringValue = subtitle
         subtitleLabel.font = .systemFont(ofSize: 11)
-        toggle.controlSize = .mini
+        toggle.controlSize = .small
         toggle.target = self
         toggle.action = #selector(switchChanged)
         toggle.setAccessibilityLabel(tr("notifications.component.providerReminder", arguments: [providerName]))
         disclosure.bezelStyle = .inline
         disclosure.isBordered = false
         disclosure.imagePosition = .imageOnly
+        disclosure.imageScaling = .scaleNone
+        NSLayoutConstraint.activate([
+            disclosure.widthAnchor.constraint(equalToConstant: Self.disclosureSize),
+            disclosure.heightAnchor.constraint(equalToConstant: Self.disclosureSize)
+        ])
         disclosure.target = self
         disclosure.action = #selector(toggleExpanded)
         disclosure.setAccessibilityElement(true)
@@ -495,24 +523,26 @@ final class NotificationProviderDisclosureRow: NSView {
         let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), toggle])
         titleLine.orientation = .horizontal
         titleLine.alignment = .centerY
-        titleLine.spacing = 7
+        titleLine.spacing = Self.headerSpacing
         subtitleLabel.isHidden = subtitle.isEmpty
-        let stack = NSStackView(views: [titleLine, subtitleLabel, contentContainer])
+        subtitleLine.addArrangedSubview(subtitleLabel)
+        subtitleLine.isHidden = subtitle.isEmpty
+        subtitleLine.edgeInsets.left = Self.titleInset
+        let stack = NSStackView(views: [titleLine, subtitleLine, contentContainer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 5
-        for row in [titleLine, contentContainer] {
+        for row in [titleLine, subtitleLine, contentContainer] {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
-        subtitleLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         headerLine = titleLine
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 7),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 5),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5)
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: SettingsRowView.horizontalPadding),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -SettingsRowView.horizontalPadding),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: SettingsRowView.verticalPadding),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -SettingsRowView.verticalPadding)
         ])
         updateOnState()
         updateExpandedState()
@@ -565,7 +595,7 @@ final class NotificationProviderDisclosureRow: NSView {
     }
     private func updateOnState() {
         toggle.state = isOn ? .on : .off
-        contentContainer.alphaValue = isOn ? 1 : 0.42
+        contentContainer.alphaValue = isEnabled && !isOn ? 0.42 : 1
         if isOn && isEnabled {
             restoreContentControlStates()
         } else {
@@ -580,7 +610,7 @@ final class NotificationProviderDisclosureRow: NSView {
         contentView.translatesAutoresizingMaskIntoConstraints = false
         contentContainer.addSubview(contentView)
         NSLayoutConstraint.activate([
-            contentView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor, constant: 22),
+            contentView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor, constant: Self.titleInset),
             contentView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
             contentView.topAnchor.constraint(equalTo: contentContainer.topAnchor),
             contentView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)

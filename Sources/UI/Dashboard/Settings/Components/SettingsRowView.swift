@@ -344,7 +344,7 @@ final class SettingsRowView: NSView {
         self.detailLabel = detailLabel ?? SettingsWrappingLabel(string: detail ?? "")
         self.titleAccessory = titleAccessory
         self.accessoryView = accessoryView
-        rowMinimumHeight = max(SettingsRowView.minimumHeight, minimumHeight)
+        rowMinimumHeight = max(0, minimumHeight)
         rowVerticalPadding = max(0, verticalPadding)
         self.forceDedicatedControlRow = forceDedicatedControlRow
         self.leadingAccessory = leadingAccessory

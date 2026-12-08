@@ -26,7 +26,9 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             slider = QuotaColorThresholdSlider(configuration: .default)
             slider?.allowsZeroBoundaries = true
             balanceMenu = nil
-            heading = SettingsRowView(title: title, accessoryView: restoreButton)
+            heading = SettingsRowView(
+                title: title, accessoryView: restoreButton, minimumHeight: 25, verticalPadding: 1
+            )
         } else {
             slider = nil
             let menu = BalanceThresholdPopUps(unit: unit)
@@ -173,8 +175,9 @@ private final class BalanceRuleAccessory: NSStackView, SettingsRowAccessoryLayou
         super.init(frame: .zero)
         addArrangedSubview(menu)
         addArrangedSubview(restore)
-        orientation = .horizontal
-        alignment = .centerY
+        // Start with the compact arrangement until SettingsRowView supplies a width.
+        orientation = .vertical
+        alignment = .trailing
         spacing = 10
     }
 
@@ -195,7 +198,7 @@ private final class BalanceRuleAccessory: NSStackView, SettingsRowAccessoryLayou
 
     func updateAvailableRowWidth(_ width: CGFloat) {
         let horizontalWidth = balanceControls.intrinsicContentSize.width + restore.intrinsicContentSize.width + spacing
-        let desired: NSUserInterfaceLayoutOrientation = width > 0 && width < horizontalWidth ? .vertical : .horizontal
+        let desired: NSUserInterfaceLayoutOrientation = width >= horizontalWidth ? .horizontal : .vertical
         guard desired != orientation else { return }
         orientation = desired
         alignment = desired == .horizontal ? .centerY : .trailing

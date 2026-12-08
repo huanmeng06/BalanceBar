@@ -22,7 +22,7 @@
 "notifications.agent_settings" = "Agent";
 "notifications.pause_none" = "Don’t pause";
 "notifications.pause_status" = "Paused · Resumes %1$@ (%2$@ left)";
-"notifications.reminder_rules" = "Default Rules";
+"notifications.reminder_rules" = "Default rules";
 "notifications.global_rules_hint" = "Percentages refer to remaining quota. Drag to 0 to turn off a reminder. Quotas without a custom Agent rule use these defaults.";
 "notifications.five_hour_reminder" = "5-hour quota";
 "notifications.seven_day_reminder" = "7-day quota";
@@ -39,7 +39,7 @@
 
 "notifications.component.alert" = "Alert";
 "notifications.component.secondAlert" = "Remind again";
-"notifications.component.none" = "Don't alert";
+"notifications.component.none" = "Don’t alert";
 "notifications.component.custom" = "Custom…";
 "notifications.component.secondMustBeLower" = "Second alert must be lower than alert";
 "notifications.component.firstMustExceed" = "Alert must be higher than second alert";
