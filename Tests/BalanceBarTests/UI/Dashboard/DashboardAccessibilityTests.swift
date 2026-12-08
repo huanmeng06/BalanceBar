@@ -152,6 +152,10 @@ final class DashboardAccessibilityTests: XCTestCase {
         invalidEditor.setInputForTesting("3.141")
         XCTAssertEqual(invalidEditor.errorMessageForTesting, tr("notifications.component.invalidAmount"))
         XCTAssertFalse(invalidEditor.isCompleteEnabledForTesting)
+        var escaped = false
+        invalidEditor.onCancel = { escaped = true }
+        XCTAssertTrue(invalidEditor.handleEscapeForTesting())
+        XCTAssertTrue(escaped)
         let hugeAmountEditor = BalanceThresholdCustomPopoverController(
             title: tr("notifications.component.firstTitle"),
             unit: "$",
@@ -185,8 +189,8 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(agent.accessibilityRole(), .button)
         XCTAssertEqual(agent.accessibilityLabel(), "Claude, 2 providers")
         XCTAssertTrue(agent.canBecomeKeyView)
-        var opened = false
-        agent.onOpen = { opened = true }
+        var openCount = 0
+        agent.onOpen = { openCount += 1 }
         let returnEvent = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -200,8 +204,7 @@ final class DashboardAccessibilityTests: XCTestCase {
             keyCode: 36
         ))
         agent.keyDown(with: returnEvent)
-        XCTAssertTrue(opened)
-        opened = false
+        XCTAssertEqual(openCount, 1)
         let spaceEvent = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -215,10 +218,10 @@ final class DashboardAccessibilityTests: XCTestCase {
             keyCode: 49
         ))
         agent.keyDown(with: spaceEvent)
-        XCTAssertTrue(opened)
-        opened = false
+        XCTAssertEqual(openCount, 2)
         XCTAssertTrue(agent.accessibilityPerformPress())
-        XCTAssertTrue(opened)
+        XCTAssertEqual(openCount, 3)
+        XCTAssertEqual(agent.focusRingType, .default)
 
         let provider = NotificationProviderDisclosureRow(providerName: "OpenAI", subtitle: "Primary", tag: "In use")
         let disclosure = try XCTUnwrap(descendant(in: provider, as: NSButton.self))
@@ -235,6 +238,13 @@ final class DashboardAccessibilityTests: XCTestCase {
         provider.isOn = false
         XCTAssertFalse(nestedBalances.isSecondEnabledForTesting)
         XCTAssertEqual(provider.subviews.first?.alphaValue, 1, "the faded state belongs to the expanded content only")
+        nestedBalances.apply(first: 5, second: 2, unit: "$")
+        XCTAssertFalse(nestedBalances.isSecondEnabledForTesting)
+        provider.isOn = true
+        XCTAssertTrue(nestedBalances.isSecondEnabledForTesting)
+        provider.isOn = false
+        nestedBalances.apply(first: 0, second: 0, unit: "$")
+        XCTAssertFalse(nestedBalances.isSecondEnabledForTesting)
         provider.isOn = true
         XCTAssertFalse(nestedBalances.isSecondEnabledForTesting)
         var switchState: Bool?

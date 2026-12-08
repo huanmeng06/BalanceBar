@@ -1,6 +1,10 @@
 import AppKit
 
-final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelegate {
+protocol NotificationProviderRowContent: AnyObject {
+    func setProviderRowEnabled(_ enabled: Bool)
+}
+
+final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelegate, NotificationProviderRowContent {
     private enum Choice: Equatable {
         case amount(Double)
         case custom
@@ -17,6 +21,7 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelega
     private var unit: String?
     private var customKind = 0
     private var customController: BalanceThresholdCustomPopoverController?
+    private var isProviderRowEnabled = true
 
     var onChange: ((Double, Double) -> Void)?
 
@@ -69,8 +74,18 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelega
         secondValue = firstValue == 0 ? 0 : max(0, second)
         rebuild(firstPopUp, kind: 0)
         rebuild(secondPopUp, kind: 1)
-        secondPopUp.isEnabled = firstValue > 0
+        updatePopupEnabledStates()
         if firstValue == 0 { secondPopUp.title = "—" }
+    }
+
+    func setProviderRowEnabled(_ enabled: Bool) {
+        isProviderRowEnabled = enabled
+        updatePopupEnabledStates()
+    }
+
+    private func updatePopupEnabledStates() {
+        firstPopUp.isEnabled = isProviderRowEnabled
+        secondPopUp.isEnabled = isProviderRowEnabled && firstValue > 0
     }
 
     private func rebuild(_ popup: NSPopUpButton, kind: Int) {
@@ -293,6 +308,9 @@ final class BalanceThresholdCustomPopoverController: NSViewController {
 
     var errorMessageForTesting: String { errorLabel.stringValue }
     var isCompleteEnabledForTesting: Bool { completeButton.isEnabled }
+    func handleEscapeForTesting() -> Bool {
+        control(field.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+    }
     func setInputForTesting(_ value: String) {
         _ = view
         field.field.stringValue = value
@@ -309,6 +327,12 @@ final class BalanceThresholdCustomPopoverController: NSViewController {
     @objc private func cancel() { onCancel?() }
 
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        onCancel?()
+        return true
+    }
 }
 
 extension BalanceThresholdCustomPopoverController: NSTextFieldDelegate {
@@ -349,12 +373,17 @@ final class NotificationAgentNavigationRow: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("\(agent.title), \(subtitle)")
+        focusRingType = .default
         wantsLayer = true
     }
 
     required init?(coder: NSCoder) { nil }
     override var acceptsFirstResponder: Bool { true }
     override var canBecomeKeyView: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds.insetBy(dx: -2, dy: -2) }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6).fill()
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
@@ -459,9 +488,10 @@ final class NotificationProviderDisclosureRow: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let superview else { return super.hitTest(point) }
         let localPoint = convert(point, from: superview)
+        guard let headerLine else { return super.hitTest(point) }
+        let headerFrame = headerLine.convert(headerLine.bounds, to: self)
         guard bounds.contains(localPoint),
-              let headerLine,
-              headerLine.frame.contains(localPoint) else {
+              headerFrame.contains(localPoint) else {
             return super.hitTest(point)
         }
         let hit = super.hitTest(point)
@@ -503,6 +533,10 @@ final class NotificationProviderDisclosureRow: NSView {
     private var contentControlEnabledStates: [ObjectIdentifier: (NSControl, Bool)] = [:]
 
     private func disableContentControls(in view: NSView) {
+        if let managedContent = view as? NotificationProviderRowContent {
+            managedContent.setProviderRowEnabled(false)
+            return
+        }
         for subview in view.subviews {
             if let control = subview as? NSControl {
                 let identifier = ObjectIdentifier(control)
@@ -516,8 +550,17 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 
     private func restoreContentControlStates() {
+        setProviderRowEnabled(true, in: contentContainer)
         for (_, state) in contentControlEnabledStates { state.0.isEnabled = state.1 }
         contentControlEnabledStates.removeAll()
+    }
+
+    private func setProviderRowEnabled(_ enabled: Bool, in view: NSView) {
+        if let managedContent = view as? NotificationProviderRowContent {
+            managedContent.setProviderRowEnabled(enabled)
+            return
+        }
+        for subview in view.subviews { setProviderRowEnabled(enabled, in: subview) }
     }
 }
 
