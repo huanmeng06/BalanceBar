@@ -1208,9 +1208,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                         adoptingLocalSettingsFrom: adoptionSource
                     )
                 },
-                notificationSamplesInvalidated: { [weak self] client, providerIDs in
+                notificationSamplesInvalidated: { [weak self] client, providerIDs, reason in
                     self?.notificationCoordinator.invalidateCurrentSamples(
-                        agent: Self.notificationAgent(for: client), providerIDs: providerIDs)
+                        agent: Self.notificationAgent(for: client), providerIDs: providerIDs, reason: reason)
                 },
                 notificationAccountScopeChanged: { [weak self] client, scope in
                     self?.notificationCoordinator.setCurrentAccountScope(scope, agent: Self.notificationAgent(for: client))

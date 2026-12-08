@@ -272,7 +272,7 @@ struct ProviderRefreshActions {
     var notificationSnapshot: ((AssistantClient, String, Snapshot) -> Void)? = nil
     /// The latest request for these providers failed; their last notification
     /// samples are no longer current until a real refresh succeeds.
-    var notificationSamplesInvalidated: ((AssistantClient, Set<String>) -> Void)? = nil
+    var notificationSamplesInvalidated: ((AssistantClient, Set<String>, String?) -> Void)? = nil
     /// The signed-in account (opaque identity) behind this client's official
     /// quota, reported on every observation so notifications never rely on
     /// this coordinator's resettable provider indices.
@@ -1208,7 +1208,10 @@ final class ProviderRefreshCoordinator {
                                   self.officialCredentialsAreCurrent(client: client, storedAccessToken: context.storedAccessToken,
                                       credentials: credentials) else { return }
                             guard case .success(let response) = result else {
-                                self.officialSampleUnavailable(client: client, providerID: source.id)
+                                if case .failure(let error) = result {
+                                    self.officialSampleUnavailable(client: client, providerID: source.id,
+                                                                   reason: Self.officialFailureReason(error, client: client))
+                                }
                                 if previousRevisions[source.id] != source.configurationRevision {
                                     self.removeQuickSwitchSummary(providerID: source.id, client: client)
                                 }
@@ -1262,7 +1265,10 @@ final class ProviderRefreshCoordinator {
                             client: client, providerID: source.id, revision: source.configurationRevision
                         ) != nil else { return }
                         guard case .success(let response) = result else {
-                            self.officialSampleUnavailable(client: client, providerID: source.id)
+                            if case .failure(let error) = result {
+                                self.officialSampleUnavailable(client: client, providerID: source.id,
+                                                               reason: Self.balanceFailurePresentation(error).reason)
+                            }
                             if previousRevisions[source.id] != source.configurationRevision {
                                 self.removeQuickSwitchSummary(providerID: source.id, client: client)
                             }
@@ -1434,7 +1440,7 @@ final class ProviderRefreshCoordinator {
         completion: ((Snapshot) -> Void)? = nil
     ) {
         func fail(_ reason: String, configurationError: Bool = false) {
-            officialSampleUnavailable(client: client, providerID: providerID)
+            officialSampleUnavailable(client: client, providerID: providerID, reason: reason)
             if let completion {
                 var snapshot = Snapshot.providerError(providerName, reason: reason, cachedBalance: nil)
                 snapshot.isBalanceConfigurationError = configurationError
@@ -1534,33 +1540,31 @@ final class ProviderRefreshCoordinator {
                             )
                         }
                     }
-                case .failure(.nonHTTPS):
+                case .failure(let error):
                     if requestIsCurrent {
-                        fail(tr(.keyProviderRefreshCoordinatorTheBalanceEndpointIsNotHttps), configurationError: true)
-                    }
-                case .failure(.transport(let error)):
-                    if requestIsCurrent {
-                        fail(Self.localizedBalanceNetworkErrorReason(error, language: AppLanguage.resolved))
-                    }
-                case .failure(.httpStatus(let code)):
-                    if requestIsCurrent {
-                        let authFailure = code == 401 || code == 403
-                        fail(Self.balanceHTTPErrorReason(code, language: AppLanguage.resolved),
-                            configurationError: authFailure)
-                    }
-                case .failure(.unsupportedFormat):
-                    if requestIsCurrent {
-                        fail(tr(.keyProviderRefreshCoordinatorUnrecognizedBalanceFormat), configurationError: true)
-                    }
-                case .failure(.invalidJSON):
-                    if requestIsCurrent {
-                        fail(tr(.keyProviderRefreshCoordinatorTheBalanceResponseCouldNotBeParsed))
+                        let presentation = Self.balanceFailurePresentation(error)
+                        fail(presentation.reason, configurationError: presentation.configurationError)
                     }
                 }
             }
             }
         ) else {
             return
+        }
+    }
+
+    private static func balanceFailurePresentation(_ error: BalanceAPIClientError) -> (reason: String, configurationError: Bool) {
+        switch error {
+        case .nonHTTPS:
+            return (tr(.keyProviderRefreshCoordinatorTheBalanceEndpointIsNotHttps), true)
+        case .transport(let error):
+            return (localizedBalanceNetworkErrorReason(error, language: AppLanguage.resolved), false)
+        case .httpStatus(let code):
+            return (balanceHTTPErrorReason(code, language: AppLanguage.resolved), code == 401 || code == 403)
+        case .unsupportedFormat:
+            return (tr(.keyProviderRefreshCoordinatorUnrecognizedBalanceFormat), true)
+        case .invalidJSON:
+            return (tr(.keyProviderRefreshCoordinatorTheBalanceResponseCouldNotBeParsed), false)
         }
     }
 
@@ -1766,7 +1770,9 @@ final class ProviderRefreshCoordinator {
                 level: .info, category: "refresh.summary")
             invalidateClaudeAccountData()
         }
-        if state.failure != nil { actions.notificationSamplesInvalidated?(.claude, claudeOfficialProviderIDs) }
+        if let failure = state.failure {
+            actions.notificationSamplesInvalidated?(.claude, claudeOfficialProviderIDs, Self.claudeFailureReason(failure))
+        }
         applyClaudeSummaries(state)
         guard let target = claudeStandardTarget else {
             guard let current = resolver.currentProvider(.claude),
@@ -1921,8 +1927,8 @@ final class ProviderRefreshCoordinator {
     /// One shared rule for every official quota and API balance failure
     /// (standard and quick-switch, any status): the stored notification sample is no longer
     /// current and must not be re-evaluated until a real refresh succeeds.
-    private func officialSampleUnavailable(client: AssistantClient, providerID: String) {
-        actions.notificationSamplesInvalidated?(client, [providerID])
+    private func officialSampleUnavailable(client: AssistantClient, providerID: String, reason: String? = nil) {
+        actions.notificationSamplesInvalidated?(client, [providerID], reason)
     }
 
     /// Replaces the visible and per-client cached snapshot with a placeholder.
@@ -1977,7 +1983,7 @@ final class ProviderRefreshCoordinator {
         func fail(providerID: String, providerName: String, reason: String, client: AssistantClient,
                   directCodex: Bool = false, recovery: CodexOfficialFailure? = nil, retryAt: Date? = nil,
                   isCurrentRequest: @escaping () -> Bool) {
-            if isValid(), isCurrentRequest() { officialSampleUnavailable(client: client, providerID: providerID) }
+            if isValid(), isCurrentRequest() { officialSampleUnavailable(client: client, providerID: providerID, reason: reason) }
             var error = Snapshot.officialQuotaError(providerName, reason: reason)
             error.officialRetryAt = retryAt
             // Every direct Codex error names its client, so a network or server error card
@@ -2135,7 +2141,7 @@ final class ProviderRefreshCoordinator {
                     else { retryAt = nil }
                     if direct, let kept = self.keptCodexOfficialSnapshot(providerID: providerID,
                         revision: configurationRevision, accountKey: accountKey, error: error) {
-                        if isValid(), isCurrentRequest() { self.officialSampleUnavailable(client: client, providerID: providerID) }
+                        if isValid(), isCurrentRequest() { self.officialSampleUnavailable(client: client, providerID: providerID, reason: reason) }
                         var stale = Self.staleOfficialSnapshot(kept, reason: reason, now: self.now())
                         stale.officialRetryAt = retryAt
                         stale.failureClient = .codex
