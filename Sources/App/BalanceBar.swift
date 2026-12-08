@@ -2669,7 +2669,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         for target in notificationCoordinator.monitoredNotificationTargets()
         where seen.insert(target.client).inserted {
             let localID = LocalOfficialProvider.id(for: target.client)
-            guard target.client != .grok, target.providerIDs.contains(localID) else {
+            let includesLocalOfficialID = target.providerIDs?.contains(localID) ?? true
+            guard target.client != .grok, includesLocalOfficialID else {
                 providerRefreshCoordinator.refreshQuickSwitchSummaries(
                     force: force, for: target.client, providerIDs: target.providerIDs,
                     configurationChanged: configurationChanged)
@@ -2681,11 +2682,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 if let restoredID = self.currentCCSwitchOfficialProviderID(for: target.client) {
                     self.notificationCoordinator.adoptLocalOfficialSettings(
                         agent: Self.notificationAgent(for: target.client), from: localID, to: restoredID)
-                    providerIDs = self.notificationCoordinator.monitoredNotificationTargets()
-                        .first { $0.client == target.client }?.providerIDs ?? []
-                    providerIDs.remove(localID)
+                    guard let refreshedTarget = self.notificationCoordinator.monitoredNotificationTargets()
+                        .first(where: { $0.client == target.client }) else { return }
+                    providerIDs = refreshedTarget.providerIDs
+                    providerIDs?.remove(localID)
                 }
-                guard !providerIDs.isEmpty else { return }
+                guard providerIDs?.isEmpty != true else { return }
                 self.providerRefreshCoordinator.refreshQuickSwitchSummaries(
                     force: force, for: target.client, providerIDs: providerIDs,
                     configurationChanged: configurationChanged)
