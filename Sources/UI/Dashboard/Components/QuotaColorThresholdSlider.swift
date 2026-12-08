@@ -490,8 +490,9 @@ final class QuotaColorThresholdSlider: NSControl {
     var allowsZeroBoundaries = false {
         didSet {
             guard oldValue != allowsZeroBoundaries else { return }
+            let previousColors = configurationStorage.enabledColors
             configurationStorage = normalizedConfiguration(configurationStorage)
-            refreshConfigurationPresentation(reconcile: false)
+            refreshConfigurationPresentation(reconcile: previousColors != configurationStorage.enabledColors)
         }
     }
 
@@ -850,12 +851,8 @@ final class QuotaColorThresholdSlider: NSControl {
     private func synchronizeBoundarySliders() {
         for (color, value) in activeBoundaries {
             guard let slider = slider(for: color) else { continue }
-            let range = boundaryRange(for: color)
-            let nativeRange = axis == .used
-                ? Double(100) - range.upperBound...Double(100) - range.lowerBound
-                : range
-            slider.minValue = nativeRange.lowerBound
-            slider.maxValue = nativeRange.upperBound
+            slider.minValue = 0
+            slider.maxValue = 100
             slider.doubleValue = Double(axisValue(value))
             lastSnappedValues[color] = value
             updateInteractionAccessibility(for: color, value: value)
@@ -955,6 +952,7 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func applyTrackedBoundaryChange(color: QuotaProgressColor, value: Double) {
         let old = configurationStorage.boundary(after: color) ?? 0
+        let previousSnappedValue = lastSnappedValues[color]
         let snappedValue = axisValue(QuotaThresholdSliderMath.snapped(value))
         let updated = settingBoundary(after: color, to: snappedValue)
         guard let actual = updated.boundary(after: color) else { return }
@@ -973,7 +971,8 @@ final class QuotaColorThresholdSlider: NSControl {
         updateTrackCoverGeometry()
         invalidateVisuals()
         commitTrackingVisuals()
-        if QuotaThresholdSliderMath.shouldEmitAlignmentHaptic(lastSnappedValue: lastSnappedValues[color], newValue: actual) {
+        if QuotaThresholdSliderMath.shouldEmitAlignmentHaptic(lastSnappedValue: previousSnappedValue, newValue: actual) {
+            debugLastAlignmentHapticValue = actual
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }
         lastSnappedValues[color] = actual
@@ -1021,6 +1020,8 @@ final class QuotaColorThresholdSlider: NSControl {
         // parent intentionally does not forward mouseDown itself.
         return slider
     }
+
+    private(set) var debugLastAlignmentHapticValue: Int?
 
     func applyRawThumbValueForTesting(_ value: Double, after color: QuotaProgressColor) {
         activeBoundaryColor = color
@@ -1116,12 +1117,22 @@ final class QuotaColorThresholdSlider: NSControl {
         activeBoundaries.compactMap { color, _ -> (QuotaProgressColor, CGFloat)? in
             guard let rect = knobRect(for: color), rect.insetBy(dx: -4, dy: -4).contains(point) else { return nil }
             return (color, abs(rect.midX - point.x))
-        }.min(by: { $0.1 < $1.1 })?.0
+        }.min { lhs, rhs in
+            if abs(lhs.1 - rhs.1) < 0.01, allowsZeroBoundaries {
+                return lhs.0 == .yellow
+            }
+            return lhs.1 < rhs.1
+        }?.0
     }
 
     private func nearestBoundary(to x: CGFloat) -> QuotaProgressColor? {
         activeBoundaries.min { lhs, rhs in
-            abs((knobRect(for: lhs.0)?.midX ?? 0) - x) < abs((knobRect(for: rhs.0)?.midX ?? 0) - x)
+            let leftDistance = abs((knobRect(for: lhs.0)?.midX ?? 0) - x)
+            let rightDistance = abs((knobRect(for: rhs.0)?.midX ?? 0) - x)
+            if abs(leftDistance - rightDistance) < 0.01, allowsZeroBoundaries {
+                return lhs.0 == .yellow
+            }
+            return leftDistance < rightDistance
         }?.0
     }
 

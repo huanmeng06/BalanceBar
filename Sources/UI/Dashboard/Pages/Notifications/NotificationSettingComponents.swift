@@ -1,6 +1,6 @@
 import AppKit
 
-final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
+final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     private enum Choice: Equatable {
         case amount(Double)
         case custom
@@ -29,6 +29,8 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
         secondPopUp = DashboardSettingsComponents.makePopUpButton(
             items: [], selectedIndex: nil, target: self, action: #selector(selectionChanged(_:))
         )
+        firstPopUp.autoenablesItems = false
+        secondPopUp.autoenablesItems = false
         firstLabel.stringValue = tr("notifications.component.alert")
         secondLabel.stringValue = tr("notifications.component.secondAlert")
         firstPopUp.setAccessibilityLabel(tr("notifications.component.alert"))
@@ -72,6 +74,8 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
     }
 
     private func rebuild(_ popup: NSPopUpButton, kind: Int) {
+        popup.autoenablesItems = false
+        popup.menu?.autoenablesItems = false
         let current = kind == 0 ? firstValue : secondValue
         popup.removeAllItems()
         let presets = (unit?.uppercased() == "¥" || unit?.uppercased() == "CNY" || unit?.uppercased() == "RMB")
@@ -100,6 +104,8 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
             popup.menu?.addItem(detail)
         }
         popup.selectItem(withTitle: current == 0 ? tr("notifications.component.none") : formatted(current, unit: unit))
+        popup.autoenablesItems = false
+        popup.menu?.autoenablesItems = false
     }
 
     @objc private func selectionChanged(_ sender: NSPopUpButton) {
@@ -117,6 +123,7 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
             onChange?(firstValue, secondValue)
         case .custom:
             customKind = isSecond ? 1 : 0
+            rebuild(sender, kind: customKind)
             showCustomPopover(from: sender)
         case .disabled:
             break
@@ -145,8 +152,13 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
         controller.onCancel = { [weak self] in self?.popover.performClose(nil) }
         customController = controller
         popover.contentViewController = controller
+        popover.delegate = self
         popover.behavior = .transient
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        apply(first: firstValue, second: secondValue, unit: unit)
     }
 
     private func validationError(for value: Double?) -> String? {
@@ -161,7 +173,14 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
     }
 
     private func formatted(_ value: Double, unit: String?) -> String {
-        let amount = value.rounded() == value ? String(Int(value)) : String(format: "%.2f", value)
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = value.rounded() == value ? 0 : 2
+        formatter.maximumFractionDigits = 2
+        let fallback = value.rounded() == value ? String(format: "%.0f", value) : String(format: "%.2f", value)
+        let amount = formatter.string(from: NSNumber(value: value)) ?? fallback
         let symbol = unit ?? "USD"
         return ["$", "€", "£", "¥"].contains(symbol) ? "\(symbol)\(amount)" : "\(amount) \(symbol)"
     }
@@ -170,6 +189,7 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
     var secondMenuItemsForTesting: [NSMenuItem] { secondPopUp.menu?.items ?? [] }
     var isSecondEnabledForTesting: Bool { secondPopUp.isEnabled }
     var secondTitleForTesting: String { secondPopUp.title }
+    var firstTitleForTesting: String { firstPopUp.title }
     var firstMenuTitlesForTesting: [String] { firstMenuItemsForTesting.map(\.title) }
     var secondMenuTitlesForTesting: [String] { secondMenuItemsForTesting.map(\.title) }
 
@@ -188,6 +208,17 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate {
         customKind = second ? 1 : 0
         return validationError(for: value)
     }
+
+    func formattedAmountForTesting(_ value: Double) -> String { formatted(value, unit: unit) }
+
+    func selectCustomForTesting(second: Bool) {
+        let popup = second ? secondPopUp : firstPopUp
+        let item = popup.menu?.items.first { ($0.representedObject as? Choice) == .custom }
+        popup.select(item)
+        selectionChanged(popup)
+    }
+
+    func closePopoverForTesting() { popover.performClose(nil) }
 }
 
 final class BalanceThresholdCustomPopoverController: NSViewController {
@@ -342,6 +373,11 @@ final class NotificationAgentNavigationRow: NSView {
         }
         onOpen?()
     }
+
+    override func accessibilityPerformPress() -> Bool {
+        onOpen?()
+        return true
+    }
 }
 
 final class NotificationProviderDisclosureRow: NSView {
@@ -355,10 +391,17 @@ final class NotificationProviderDisclosureRow: NSView {
     var onToggleExpanded: (() -> Void)?
     var onSwitchChanged: ((Bool) -> Void)?
     var contentView: NSView? { didSet { installContentView() } }
-    var subtitle: String = "" { didSet { subtitleLabel.stringValue = subtitle } }
+    var subtitle: String = "" {
+        didSet {
+            subtitleLabel.stringValue = subtitle
+            subtitleLabel.isHidden = subtitle.isEmpty
+            updateSubtitleColor()
+        }
+    }
     var isExpanded = false { didSet { updateExpandedState() } }
     var isOn = true { didSet { updateOnState() } }
     var subtitleUsesWarningColor = false { didSet { updateSubtitleColor() } }
+    var subtitleIsHiddenForTesting: Bool { subtitleLabel.isHidden }
 
     init(providerName: String, subtitle: String = "", tag: String? = nil) {
         super.init(frame: .zero)
@@ -395,6 +438,7 @@ final class NotificationProviderDisclosureRow: NSView {
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 5),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -5)
         ])
+        updateOnState()
         updateExpandedState()
     }
 
@@ -413,8 +457,11 @@ final class NotificationProviderDisclosureRow: NSView {
         toggleExpanded()
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let headerLine,
-              headerLine.bounds.contains(headerLine.convert(point, from: self)) else {
+        guard let superview else { return super.hitTest(point) }
+        let localPoint = convert(point, from: superview)
+        guard bounds.contains(localPoint),
+              let headerLine,
+              headerLine.frame.contains(localPoint) else {
             return super.hitTest(point)
         }
         let hit = super.hitTest(point)
@@ -432,10 +479,15 @@ final class NotificationProviderDisclosureRow: NSView {
     private func updateOnState() {
         toggle.state = isOn ? .on : .off
         contentContainer.alphaValue = isOn ? 1 : 0.42
-        setControlsEnabled(isOn, in: contentContainer)
+        if isOn {
+            restoreContentControlStates()
+        } else {
+            disableContentControls(in: contentContainer)
+        }
     }
     private func updateSubtitleColor() { subtitleLabel.textColor = subtitleUsesWarningColor ? .systemOrange : .secondaryLabelColor }
     private func installContentView() {
+        restoreContentControlStates()
         contentContainer.subviews.forEach { $0.removeFromSuperview() }
         guard let contentView else { return }
         contentView.translatesAutoresizingMaskIntoConstraints = false
@@ -448,11 +500,24 @@ final class NotificationProviderDisclosureRow: NSView {
         ])
         updateOnState()
     }
-    private func setControlsEnabled(_ enabled: Bool, in view: NSView) {
+    private var contentControlEnabledStates: [ObjectIdentifier: (NSControl, Bool)] = [:]
+
+    private func disableContentControls(in view: NSView) {
         for subview in view.subviews {
-            if let control = subview as? NSControl { control.isEnabled = enabled }
-            setControlsEnabled(enabled, in: subview)
+            if let control = subview as? NSControl {
+                let identifier = ObjectIdentifier(control)
+                if contentControlEnabledStates[identifier] == nil {
+                    contentControlEnabledStates[identifier] = (control, control.isEnabled)
+                }
+                control.isEnabled = false
+            }
+            disableContentControls(in: subview)
         }
+    }
+
+    private func restoreContentControlStates() {
+        for (_, state) in contentControlEnabledStates { state.0.isEnabled = state.1 }
+        contentControlEnabledStates.removeAll()
     }
 }
 
@@ -483,7 +548,7 @@ final class NotificationPermissionBanner: NSView {
         addSubview(stack)
         wantsLayer = true
         layer?.cornerRadius = 8
-        layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.28 : 0.12).cgColor
+        updateBackgroundColor()
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -494,6 +559,19 @@ final class NotificationPermissionBanner: NSView {
 
     required init?(coder: NSCoder) { nil }
     @objc private func performAction() { onAction?() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBackgroundColor()
+    }
+
+    private func updateBackgroundColor() {
+        let highContrastAppearances: [NSAppearance.Name] = [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ||
+            appearance.map { highContrastAppearances.contains($0.name) } == true ||
+            highContrastAppearances.contains(effectiveAppearance.name)
+        layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(highContrast ? 0.28 : 0.12).cgColor
+    }
 }
 
 extension BalanceNotificationAgent {

@@ -4,6 +4,56 @@ import XCTest
 
 @MainActor
 final class DashboardAccessibilityTests: XCTestCase {
+    func testNotificationSliderKeepsNativeHitGeometryAlignedAndPrefersYellowAtZero() throws {
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        defer { slider.teardown() }
+        slider.allowsZeroBoundaries = true
+        slider.configuration = QuotaProgressColorConfiguration(
+            enabledColors: [.red, .yellow, .green], redUpperBound: 10, orangeUpperBound: 25, yellowUpperBound: 30
+        )
+        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 78)
+        slider.layoutSubtreeIfNeeded()
+        let controls = Dictionary(uniqueKeysWithValues: zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders))
+        let states = Dictionary(uniqueKeysWithValues: slider.debugThumbStates.map { ($0.color, $0) })
+        XCTAssertEqual(controls[.red]?.minValue, 0)
+        XCTAssertEqual(controls[.red]?.maxValue, 100)
+        XCTAssertEqual(controls[.yellow]?.minValue, 0)
+        XCTAssertEqual(controls[.yellow]?.maxValue, 100)
+        XCTAssertEqual(states[.red]?.knobMidX ?? -1, slider.debugRenderedColorBoundaryCenters[.red] ?? -2, accuracy: 1)
+        XCTAssertEqual(states[.yellow]?.knobMidX ?? -1, slider.debugRenderedColorBoundaryCenters[.yellow] ?? -2, accuracy: 1)
+
+        slider.configuration = QuotaProgressColorConfiguration(
+            enabledColors: [.red, .yellow, .green], redUpperBound: 40, orangeUpperBound: 25, yellowUpperBound: 50
+        )
+        slider.applyRawThumbValueForTesting(35, after: .yellow)
+        XCTAssertEqual(slider.configuration.yellowUpperBound, 45, "yellow must stay at least five points above red")
+
+        slider.configuration = QuotaProgressColorConfiguration(
+            enabledColors: [.red, .yellow, .green], redUpperBound: 0, orangeUpperBound: 25, yellowUpperBound: 0
+        )
+        slider.layoutSubtreeIfNeeded()
+        let yellow = try XCTUnwrap(zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders).first { $0.0 == .yellow }?.1)
+        let center = try XCTUnwrap(slider.debugRenderedColorBoundaryCenters[.yellow])
+        XCTAssertTrue(slider.hitTest(NSPoint(x: center, y: slider.debugNativeTrackRect.midY)) === yellow)
+    }
+
+    func testNotificationModeToggleReconcilesColorThumbsAndKeepsMenuHaptics() {
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        defer { slider.teardown() }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 80), styleMask: .borderless, backing: .buffered, defer: false)
+        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 70)
+        window.contentView?.addSubview(slider)
+        XCTAssertEqual(slider.nativeSliderBoundaryColors, [.red, .orange, .yellow])
+        slider.allowsZeroBoundaries = true
+        XCTAssertEqual(slider.nativeSliderBoundaryColors, [.red, .yellow])
+
+        slider.allowsZeroBoundaries = false
+        slider.beginTrackingForTesting(.red)
+        slider.applyRawThumbValueForTesting(15, after: .red)
+        XCTAssertEqual(slider.debugLastAlignmentHapticValue, 15)
+        slider.finishTrackingForTesting(.red)
+    }
+
     func testNotificationQuotaSliderAllowsZeroAndKeepsKeyboardStepsAtFivePercent() throws {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         defer { slider.teardown() }
@@ -20,8 +70,9 @@ final class DashboardAccessibilityTests: XCTestCase {
         let byColor = Dictionary(uniqueKeysWithValues: slider.debugThumbStates.map { ($0.color, $0) })
         XCTAssertEqual(byColor[.red]?.value, 0)
         XCTAssertEqual(byColor[.yellow]?.value, 0)
-        XCTAssertEqual(byColor[.red]?.maximumValue, 0)
+        XCTAssertEqual(byColor[.red]?.maximumValue, 100)
         XCTAssertEqual(byColor[.yellow]?.minimumValue, 0)
+        XCTAssertEqual(byColor[.yellow]?.maximumValue, 100)
 
         let yellowSlider = try XCTUnwrap(
             zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders)
@@ -75,6 +126,11 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertTrue(dollars.firstMenuTitlesForTesting.contains("$7"))
         XCTAssertTrue(dollars.firstMenuItemsForTesting.contains { $0.title == "$2" && !$0.isEnabled })
         XCTAssertTrue(dollars.secondMenuItemsForTesting.contains { $0.title == "$10" && !$0.isEnabled })
+        dollars.firstMenuItemsForTesting.first { $0.title == "$2" }?.menu?.update()
+        dollars.secondMenuItemsForTesting.first { $0.title == "$10" }?.menu?.update()
+        XCTAssertFalse(dollars.firstMenuItemsForTesting.first { $0.title == "$2" }?.isEnabled ?? true)
+        XCTAssertFalse(dollars.secondMenuItemsForTesting.first { $0.title == "$10" }?.isEnabled ?? true)
+        XCTAssertFalse(dollars.firstMenuItemsForTesting.last?.isEnabled ?? true)
         XCTAssertEqual(dollars.customValidationMessageForTesting(nil, second: false), tr("notifications.component.invalidAmount"))
         XCTAssertEqual(
             dollars.customValidationMessageForTesting(2, second: false),
@@ -96,6 +152,23 @@ final class DashboardAccessibilityTests: XCTestCase {
         invalidEditor.setInputForTesting("3.141")
         XCTAssertEqual(invalidEditor.errorMessageForTesting, tr("notifications.component.invalidAmount"))
         XCTAssertFalse(invalidEditor.isCompleteEnabledForTesting)
+        let hugeAmountEditor = BalanceThresholdCustomPopoverController(
+            title: tr("notifications.component.firstTitle"),
+            unit: "$",
+            value: 0,
+            validate: { $0 == nil ? tr("notifications.component.invalidAmount") : nil }
+        )
+        hugeAmountEditor.setInputForTesting("10000000000000000000")
+        XCTAssertTrue(hugeAmountEditor.isCompleteEnabledForTesting)
+        XCTAssertFalse(dollars.formattedAmountForTesting(1e19).isEmpty)
+
+        let hostWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        dollars.frame = NSRect(x: 12, y: 30, width: 496, height: 32)
+        hostWindow.contentView?.addSubview(dollars)
+        hostWindow.contentView?.layoutSubtreeIfNeeded()
+        dollars.selectCustomForTesting(second: false)
+        dollars.closePopoverForTesting()
+        XCTAssertEqual(dollars.firstTitleForTesting, "$7")
 
         var changes: [(Double, Double)] = []
         dollars.onChange = { changes.append(($0, $1)) }
@@ -143,6 +216,9 @@ final class DashboardAccessibilityTests: XCTestCase {
         ))
         agent.keyDown(with: spaceEvent)
         XCTAssertTrue(opened)
+        opened = false
+        XCTAssertTrue(agent.accessibilityPerformPress())
+        XCTAssertTrue(opened)
 
         let provider = NotificationProviderDisclosureRow(providerName: "OpenAI", subtitle: "Primary", tag: "In use")
         let disclosure = try XCTUnwrap(descendant(in: provider, as: NSButton.self))
@@ -153,11 +229,14 @@ final class DashboardAccessibilityTests: XCTestCase {
         disclosure.performClick(nil)
         XCTAssertTrue(provider.isExpanded)
         XCTAssertTrue(toggledExpansion)
-        let contentButton = NSButton(title: "Quota", target: nil, action: nil)
-        provider.contentView = contentButton
+        let nestedBalances = BalanceThresholdPopUps(unit: "$")
+        nestedBalances.apply(first: 0, second: 0, unit: "$")
+        provider.contentView = nestedBalances
         provider.isOn = false
-        XCTAssertFalse(contentButton.isEnabled)
+        XCTAssertFalse(nestedBalances.isSecondEnabledForTesting)
         XCTAssertEqual(provider.subviews.first?.alphaValue, 1, "the faded state belongs to the expanded content only")
+        provider.isOn = true
+        XCTAssertFalse(nestedBalances.isSecondEnabledForTesting)
         var switchState: Bool?
         provider.onSwitchChanged = { switchState = $0 }
         toggle.state = .on
@@ -165,6 +244,31 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(switchState, false)
         XCTAssertTrue(provider.isExpanded)
         XCTAssertEqual(toggle.accessibilityLabel(), tr("notifications.component.providerReminder", arguments: ["OpenAI"]))
+
+        provider.subtitle = ""
+        XCTAssertTrue(provider.subtitleIsHiddenForTesting)
+        provider.subtitle = "Warning"
+        provider.subtitleUsesWarningColor = true
+        XCTAssertFalse(provider.subtitleIsHiddenForTesting)
+    }
+
+    func testProviderDisclosureHitTestingUsesParentCoordinatesAndPreservesContentHits() throws {
+        let parent = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 200))
+        let first = NotificationProviderDisclosureRow(providerName: "First")
+        let second = NotificationProviderDisclosureRow(providerName: "Second")
+        first.frame = NSRect(x: 0, y: 100, width: 360, height: 70)
+        second.frame = NSRect(x: 0, y: 10, width: 360, height: 70)
+        second.isExpanded = true
+        let contentButton = NSButton(title: "Open", target: nil, action: nil)
+        second.contentView = contentButton
+        parent.addSubview(first)
+        parent.addSubview(second)
+        parent.layoutSubtreeIfNeeded()
+        second.layoutSubtreeIfNeeded()
+
+        XCTAssertNil(second.hitTest(NSPoint(x: 20, y: 110)), "a point in the sibling row must not be claimed")
+        let contentPoint = contentButton.convert(NSPoint(x: contentButton.bounds.midX, y: contentButton.bounds.midY), to: parent)
+        XCTAssertTrue(second.hitTest(contentPoint) === contentButton)
     }
 
     func testNotificationPermissionBannerCallsItsAction() throws {
@@ -179,7 +283,6 @@ final class DashboardAccessibilityTests: XCTestCase {
 
     func testNotificationComponentsRenderTogetherForReviewScreenshot() throws {
         let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 420))
-        canvas.appearance = NSAppearance(named: .aqua)
         canvas.wantsLayer = true
         canvas.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         let slider = QuotaColorThresholdSlider(configuration: .default)
