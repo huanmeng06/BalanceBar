@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "El primer aviso debe ser superior al segundo";
 "notifications.component.firstTitle" = "Avisar si el saldo es inferior a";
 "notifications.component.secondTitle" = "Avisar de nuevo si el saldo es inferior a";
-"notifications.component.invalidAmount" = "Introduce un importe superior a 0";
+"notifications.component.invalidAmount" = "Introduce un importe no negativo con un máximo de dos decimales";
 "notifications.component.secondMustBeLowerValue" = "Debe ser inferior al primer aviso de %1$@";
 "notifications.component.firstMustExceedValue" = "Debe ser superior al segundo aviso de %1$@";
 "notifications.component.complete" = "Listo";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ actualizaciones fallidas";
 "notifications.provider_custom" = "Con reglas personalizadas";
 "notifications.provider_waiting" = "Esperando la primera actualización";
-"notifications.provider_stale" = "Falló la última actualización · Se conservan las reglas y los avisos se reanudarán al recuperarse";
-"notifications.no_resource_data" = "Aún no hay datos de cuota. Aparecerán al actualizar.";
+"notifications.provider_stale" = "Falló la última actualización";
+"notifications.no_resource_data" = "Aún no se han obtenido datos de este proveedor. Actualiza correctamente para configurar los avisos.";
 "notifications.follows_default" = "Sigue las reglas predeterminadas";
 "notifications.resource_custom" = "Personalizado";
 "notifications.follows_default_named" = "Sigue las reglas predeterminadas (%1$@)";
 "notifications.five_hour_short" = "5 horas";
 "notifications.seven_day_short" = "7 días";
-"notifications.current_balance" = "Saldo %1$@";
+"notifications.current_balance" = "Actual %1$@";
 "notifications.current_remaining_full" = "Restante %1$@";
 "notifications.quota_once" = "Avisar cuando quede menos de %1$@ de cuota";
 "notifications.quota_twice" = "Avisar por debajo de %1$@ de cuota restante y de nuevo por debajo de %2$@";

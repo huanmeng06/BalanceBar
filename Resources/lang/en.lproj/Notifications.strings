@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "Alert must be higher than second alert";
 "notifications.component.firstTitle" = "Alert when balance is below";
 "notifications.component.secondTitle" = "Second alert when balance is below";
-"notifications.component.invalidAmount" = "Enter an amount greater than 0";
+"notifications.component.invalidAmount" = "Enter a nonnegative amount with up to two decimal places";
 "notifications.component.secondMustBeLowerValue" = "Must be below the alert value of %1$@";
 "notifications.component.firstMustExceedValue" = "Must be above the second-alert value of %1$@";
 "notifications.component.complete" = "Done";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ refreshes failed";
 "notifications.provider_custom" = "Has custom rules";
 "notifications.provider_waiting" = "Waiting for the first refresh";
-"notifications.provider_stale" = "Last refresh failed · Rules are saved and reminders resume after recovery";
-"notifications.no_resource_data" = "No quota data yet. Data will appear after a refresh.";
+"notifications.provider_stale" = "Last refresh failed";
+"notifications.no_resource_data" = "No data has been fetched from this provider yet. Refresh successfully to set up reminders.";
 "notifications.follows_default" = "Follows defaults";
 "notifications.resource_custom" = "Customized";
 "notifications.follows_default_named" = "Follows defaults (%1$@)";
 "notifications.five_hour_short" = "5-hour";
 "notifications.seven_day_short" = "7-day";
-"notifications.current_balance" = "Balance %1$@";
+"notifications.current_balance" = "Current %1$@";
 "notifications.current_remaining_full" = "Remaining %1$@";
 "notifications.quota_once" = "Remind when remaining quota falls below %1$@";
 "notifications.quota_twice" = "Remind below %1$@ remaining and again below %2$@";

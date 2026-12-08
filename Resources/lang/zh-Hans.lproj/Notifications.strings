@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "要高于再次提醒";
 "notifications.component.firstTitle" = "提醒：余额低于";
 "notifications.component.secondTitle" = "再次提醒：余额低于";
-"notifications.component.invalidAmount" = "请输入大于 0 的金额";
+"notifications.component.invalidAmount" = "请输入非负金额，最多保留两位小数";
 "notifications.component.secondMustBeLowerValue" = "要低于「提醒」的 %1$@";
 "notifications.component.firstMustExceedValue" = "要高于「再次提醒」的 %1$@";
 "notifications.component.complete" = "完成";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ 个刷新失败";
 "notifications.provider_custom" = "有自定义";
 "notifications.provider_waiting" = "等待第一次刷新";
-"notifications.provider_stale" = "上次刷新失败 · 规则保留，恢复后继续提醒";
-"notifications.no_resource_data" = "还没有额度数据，刷新后显示";
+"notifications.provider_stale" = "上次刷新失败";
+"notifications.no_resource_data" = "还没有成功读到这个服务商的数据，刷新成功后才能设置提醒。";
 "notifications.follows_default" = "跟随默认";
 "notifications.resource_custom" = "已自定义";
 "notifications.follows_default_named" = "跟随默认（%1$@）";
 "notifications.five_hour_short" = "5 小时";
 "notifications.seven_day_short" = "7 日";
-"notifications.current_balance" = "余额 %1$@";
+"notifications.current_balance" = "当前 %1$@";
 "notifications.current_remaining_full" = "剩余 %1$@";
 "notifications.quota_once" = "剩余低于 %1$@ 时提醒";
 "notifications.quota_twice" = "剩余低于 %1$@ 时提醒，低于 %2$@ 再提醒一次";

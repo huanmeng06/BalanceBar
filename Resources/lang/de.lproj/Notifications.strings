@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "Der erste Hinweis muss über dem zweiten liegen";
 "notifications.component.firstTitle" = "Hinweis bei Kontostand unter";
 "notifications.component.secondTitle" = "Zweiter Hinweis bei Kontostand unter";
-"notifications.component.invalidAmount" = "Gib einen Betrag größer als 0 ein";
+"notifications.component.invalidAmount" = "Gib einen nicht negativen Betrag mit höchstens zwei Nachkommastellen ein";
 "notifications.component.secondMustBeLowerValue" = "Muss unter dem ersten Hinweiswert %1$@ liegen";
 "notifications.component.firstMustExceedValue" = "Muss über dem zweiten Hinweiswert %1$@ liegen";
 "notifications.component.complete" = "Fertig";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ Aktualisierungen fehlgeschlagen";
 "notifications.provider_custom" = "Eigene Regeln";
 "notifications.provider_waiting" = "Wartet auf die erste Aktualisierung";
-"notifications.provider_stale" = "Letzte Aktualisierung fehlgeschlagen · Regeln bleiben gespeichert und Erinnerungen werden danach fortgesetzt";
-"notifications.no_resource_data" = "Noch keine Kontingentdaten. Sie erscheinen nach einer Aktualisierung.";
+"notifications.provider_stale" = "Letzte Aktualisierung fehlgeschlagen";
+"notifications.no_resource_data" = "Daten konnten noch nie abgerufen werden. Nach einer erfolgreichen Aktualisierung lassen sich Erinnerungen einstellen.";
 "notifications.follows_default" = "Nach Standard";
 "notifications.resource_custom" = "Angepasst";
 "notifications.follows_default_named" = "Nach Standard (%1$@)";
 "notifications.five_hour_short" = "5 Stunden";
 "notifications.seven_day_short" = "7 Tage";
-"notifications.current_balance" = "Guthaben %1$@";
+"notifications.current_balance" = "Aktuell %1$@";
 "notifications.current_remaining_full" = "Verbleibend %1$@";
 "notifications.quota_once" = "Bei weniger als %1$@ Restkontingent erinnern";
 "notifications.quota_twice" = "Unter %1$@ Restkontingent erinnern, erneut unter %2$@";

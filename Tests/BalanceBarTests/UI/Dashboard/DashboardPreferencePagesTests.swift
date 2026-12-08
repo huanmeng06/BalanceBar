@@ -128,12 +128,73 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(master.sendAction(master.action, to: master.target))
         waitForNotificationUpdates(coordinator)
         XCTAssertFalse(coordinator.settings.globalEnabled)
+        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSSwitch }.first === master)
         let disabledAgents = descendants(of: page).compactMap { $0 as? NotificationAgentNavigationRow }
         XCTAssertEqual(disabledAgents.count, 3)
         XCTAssertTrue(disabledAgents.allSatisfy { !$0.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
         let disabledRules = descendants(of: page).compactMap { $0 as? ResourceRuleRow }
         XCTAssertEqual(disabledRules.count, 3)
         XCTAssertTrue(disabledRules.compactMap(\.slider).allSatisfy { !$0.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
+    }
+
+    func testNotificationSwitchesKeepTheirInstancesAndUpdateEditingImmediately() throws {
+        let (coordinator, pages) = try notificationPages(providers: [.init(id: "cloud", name: "Cloud", isCurrent: true)])
+        coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud")
+        let page = pages.make()
+        pages.showAgent(.claude)
+        let provider = try XCTUnwrap(notificationProviderRows(in: page).first)
+        let agentSwitch = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "agent:claude" })
+        let providerSwitch = try XCTUnwrap(descendants(of: provider).compactMap { $0 as? NSSwitch }.first)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
+        let slider = try XCTUnwrap(pages.resourceRowForTesting(key)?.slider)
+
+        agentSwitch.state = .off
+        XCTAssertTrue(agentSwitch.sendAction(agentSwitch.action, to: agentSwitch.target))
+        XCTAssertFalse(providerSwitch.isEnabled)
+        XCTAssertFalse(slider.isEnabled)
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(descendants(of: page).contains { $0 === agentSwitch })
+        agentSwitch.state = .on
+        XCTAssertTrue(agentSwitch.sendAction(agentSwitch.action, to: agentSwitch.target))
+        XCTAssertTrue(providerSwitch.isEnabled)
+        XCTAssertTrue(slider.isEnabled)
+        providerSwitch.state = .off
+        XCTAssertTrue(providerSwitch.sendAction(providerSwitch.action, to: providerSwitch.target))
+        XCTAssertFalse(slider.isEnabled)
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(descendants(of: page).contains { $0 === providerSwitch })
+        XCTAssertFalse(coordinator.settings.isProviderEnabled(.claude, providerID: "cloud"))
+    }
+
+    func testNotificationResourcesRemainEditableWhenFirstRefreshAfterRestartFails() throws {
+        let suite = "DashboardPreferencePagesTests.NotificationRestart.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func makeCoordinator() -> BalanceNotificationCoordinator {
+            BalanceNotificationCoordinator(defaults: defaults, client: DashboardNotificationTestClient())
+        }
+        let original = makeCoordinator()
+        original.setGlobalEnabled(true)
+        original.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud")
+        let restarted = makeCoordinator()
+        XCTAssertEqual(restarted.resourceDescriptors(agent: .claude, providerID: "cloud").count, 1)
+        XCTAssertNil(restarted.resourceDescriptors(agent: .claude, providerID: "cloud").first?.value)
+        restarted.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"])
+        let pages = DashboardNotificationPages(configuration: .init(
+            coordinator: restarted,
+            providerChoices: { _ in [.init(id: "cloud", name: "Cloud", isCurrent: true)] }
+        ))
+        pages.showAgent(.claude)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
+        let slider = try XCTUnwrap(pages.resourceRowForTesting(key)?.slider)
+        XCTAssertNil(slider.currentValueMarker)
+        XCTAssertTrue(slider.isEnabled)
+        slider.applyRawThumbValueForTesting(30, after: .yellow)
+        waitForNotificationUpdates(restarted)
+        XCTAssertEqual(makeCoordinator().settings.rule(for: key)?.firstThreshold, 30)
+
+        restarted.process(snapshot: .balance("Cloud", 2.81, "USD", nil, Date()), agent: .claude, providerID: "cloud")
+        XCTAssertEqual(makeCoordinator().resourceDescriptors(agent: .claude, providerID: "cloud").map(\.kind), [.balance])
     }
 
     func testNotificationAgentSortsProvidersAndRemembersKeyboardDisclosure() throws {
@@ -157,6 +218,65 @@ final class DashboardPreferencePagesTests: XCTestCase {
         pages.showRoot()
         pages.showAgent(.claude)
         XCTAssertEqual(notificationProviderRows(in: page).map(\.isExpanded), [true, true, false])
+    }
+
+    func testNotificationDisclosureKeepsHeaderFixedAsCardAndDocumentChangeHeight() throws {
+        let choices = (1...9).map { ProviderChoice(id: "cloud-\($0)", name: "Cloud \($0)", isCurrent: false) }
+        let (coordinator, pages) = try notificationPages(providers: choices)
+        coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud-1")
+        pages.showAgent(.claude)
+        let page = pages.make()
+        let scroll = DashboardScrollablePageViewController(wrapping: page)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 420),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.contentViewController = scroll
+        ApplicationWindowPresentation.presentInBackground(window)
+        defer { window.orderOut(nil) }
+        scroll.settleInitialLayout()
+        let row = try XCTUnwrap(notificationProviderRows(in: page).first)
+        let disclosure = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
+        let chevron = try XCTUnwrap(descendants(of: disclosure).compactMap { $0 as? NSImageView }.first)
+        let toggle = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSSwitch }.first)
+        let document = try XCTUnwrap(row.enclosingScrollView?.documentView)
+        func headerPosition() -> CGFloat {
+            let frame = toggle.convert(toggle.bounds, to: row)
+            return row.isFlipped ? frame.minY : row.bounds.maxY - frame.maxY
+        }
+        let header = headerPosition()
+        let collapsedHeight = row.bounds.height
+        let collapsedDocumentHeight = document.bounds.height
+        XCTAssertEqual(chevron.frameCenterRotation, 0, accuracy: 0.1)
+        let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && window.isVisible
+        for expanded in [true, false] {
+            let previousHeight = row.bounds.height
+            XCTAssertTrue(disclosure.sendAction(disclosure.action, to: disclosure.target))
+            var heights = [previousHeight]
+            var documentHeights = [document.bounds.height]
+            for _ in 0..<9 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                window.layoutIfNeeded()
+                heights.append(row.bounds.height)
+                documentHeights.append(document.bounds.height)
+                XCTAssertEqual(headerPosition(), header, accuracy: 1)
+            }
+            XCTAssertEqual(row.isExpanded, expanded)
+            XCTAssertEqual(chevron.frameCenterRotation, expanded ? 90 : 0, accuracy: 0.1)
+            let end = try XCTUnwrap(heights.last)
+            if animated {
+                XCTAssertTrue(heights.contains { $0 > min(previousHeight, end) + 2 && $0 < max(previousHeight, end) - 2 })
+            }
+            for series in [heights, documentHeights] {
+                XCTAssertTrue(zip(series, series.dropFirst()).allSatisfy { expanded ? $0 <= $1 + 1 : $0 >= $1 - 1 },
+                              "Height changed non-monotonically: \(series)")
+            }
+            if expanded {
+                XCTAssertGreaterThan(end, collapsedHeight + 20)
+                XCTAssertGreaterThan(document.bounds.height, collapsedDocumentHeight + 20)
+            } else {
+                XCTAssertEqual(end, collapsedHeight, accuracy: 1)
+                XCTAssertEqual(document.bounds.height, collapsedDocumentHeight, accuracy: 1)
+            }
+        }
     }
 
     func testNotificationSliderPersistsBothThresholdsAndRestoresInheritance() throws {
@@ -213,6 +333,11 @@ final class DashboardPreferencePagesTests: XCTestCase {
         })
 
         let snapshot = notificationSnapshot(remaining: 42)
+        coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"], reason: "Network unavailable")
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(descendants(of: provider).compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue.contains("Network unavailable")
+        })
         coordinator.process(snapshot: snapshot, agent: .claude, providerID: "cloud")
         waitForNotificationUpdates(coordinator)
         let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")

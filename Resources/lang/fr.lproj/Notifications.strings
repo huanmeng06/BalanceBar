@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "La première alerte doit être supérieure à la deuxième";
 "notifications.component.firstTitle" = "Alerter si le solde est inférieur à";
 "notifications.component.secondTitle" = "Deuxième alerte si le solde est inférieur à";
-"notifications.component.invalidAmount" = "Saisissez un montant supérieur à 0";
+"notifications.component.invalidAmount" = "Saisissez un montant positif ou nul avec au plus deux décimales";
 "notifications.component.secondMustBeLowerValue" = "Doit être inférieur à la première alerte de %1$@";
 "notifications.component.firstMustExceedValue" = "Doit être supérieur à la deuxième alerte de %1$@";
 "notifications.component.complete" = "Terminé";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ actualisations en échec";
 "notifications.provider_custom" = "Règles personnalisées";
 "notifications.provider_waiting" = "En attente de la première actualisation";
-"notifications.provider_stale" = "Échec de la dernière actualisation · Règles conservées, les rappels reprendront après rétablissement";
-"notifications.no_resource_data" = "Aucune donnée de quota. Les données s’afficheront après actualisation.";
+"notifications.provider_stale" = "Échec de la dernière actualisation";
+"notifications.no_resource_data" = "Aucune donnée de ce fournisseur n’a encore été récupérée. Actualisez avec succès pour configurer les rappels.";
 "notifications.follows_default" = "Suit les règles par défaut";
 "notifications.resource_custom" = "Personnalisé";
 "notifications.follows_default_named" = "Suit les règles par défaut (%1$@)";
 "notifications.five_hour_short" = "5 heures";
 "notifications.seven_day_short" = "7 jours";
-"notifications.current_balance" = "Solde %1$@";
+"notifications.current_balance" = "Actuel %1$@";
 "notifications.current_remaining_full" = "Reste %1$@";
 "notifications.quota_once" = "Rappel en dessous de %1$@ de quota restant";
 "notifications.quota_twice" = "Rappel sous %1$@ de quota restant, puis sous %2$@";

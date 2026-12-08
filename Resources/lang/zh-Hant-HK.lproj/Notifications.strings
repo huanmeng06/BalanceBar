@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "要高於再次提醒";
 "notifications.component.firstTitle" = "提醒：餘額低於";
 "notifications.component.secondTitle" = "再次提醒：餘額低於";
-"notifications.component.invalidAmount" = "請輸入大於 0 的金額";
+"notifications.component.invalidAmount" = "請輸入非負金額，最多保留兩位小數";
 "notifications.component.secondMustBeLowerValue" = "要低於「提醒」的 %1$@";
 "notifications.component.firstMustExceedValue" = "要高於「再次提醒」的 %1$@";
 "notifications.component.complete" = "完成";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ 個重新整理失敗";
 "notifications.provider_custom" = "有自訂";
 "notifications.provider_waiting" = "等待第一次重新整理";
-"notifications.provider_stale" = "上次重新整理失敗 · 規則保留，恢復後繼續提醒";
-"notifications.no_resource_data" = "還沒有額度數據，重新整理後顯示";
+"notifications.provider_stale" = "上次重新整理失敗";
+"notifications.no_resource_data" = "還沒有成功讀取這個服務商的數據，重新整理成功後才能設定提醒。";
 "notifications.follows_default" = "遵循預設";
 "notifications.resource_custom" = "已自訂";
 "notifications.follows_default_named" = "遵循預設（%1$@）";
 "notifications.five_hour_short" = "5 小時";
 "notifications.seven_day_short" = "7 日";
-"notifications.current_balance" = "餘額 %1$@";
+"notifications.current_balance" = "目前 %1$@";
 "notifications.current_remaining_full" = "剩餘 %1$@";
 "notifications.quota_once" = "剩餘低於 %1$@ 時提醒";
 "notifications.quota_twice" = "剩餘低於 %1$@ 時提醒，低於 %2$@ 再提醒一次";

@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "알림 값은 다시 알림 값보다 높아야 합니다";
 "notifications.component.firstTitle" = "잔액이 다음 값보다 낮으면 알림";
 "notifications.component.secondTitle" = "잔액이 다음 값보다 낮으면 다시 알림";
-"notifications.component.invalidAmount" = "0보다 큰 금액을 입력하세요";
+"notifications.component.invalidAmount" = "소수점 이하 두 자리까지 0 이상의 금액을 입력하세요";
 "notifications.component.secondMustBeLowerValue" = "알림 값 %1$@보다 낮아야 합니다";
 "notifications.component.firstMustExceedValue" = "다시 알림 값 %1$@보다 높아야 합니다";
 "notifications.component.complete" = "완료";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "새로고침 실패 %1$@개";
 "notifications.provider_custom" = "사용자 설정 규칙 있음";
 "notifications.provider_waiting" = "첫 새로고침 대기 중";
-"notifications.provider_stale" = "마지막 새로고침 실패 · 규칙은 유지되며 복구 후 알림이 재개됩니다";
-"notifications.no_resource_data" = "아직 할당량 데이터가 없습니다. 새로고침 후 표시됩니다.";
+"notifications.provider_stale" = "마지막 새로고침 실패";
+"notifications.no_resource_data" = "이 제공업체의 데이터를 아직 가져오지 못했습니다. 새로고침에 성공하면 알림을 설정할 수 있습니다.";
 "notifications.follows_default" = "기본값 따름";
 "notifications.resource_custom" = "사용자 설정";
 "notifications.follows_default_named" = "기본값 따름(%1$@)";
 "notifications.five_hour_short" = "5시간";
 "notifications.seven_day_short" = "7일";
-"notifications.current_balance" = "잔액 %1$@";
+"notifications.current_balance" = "현재 %1$@";
 "notifications.current_remaining_full" = "남음 %1$@";
 "notifications.quota_once" = "남은 할당량이 %1$@ 미만이면 알림";
 "notifications.quota_twice" = "남은 할당량이 %1$@ 미만이면 알림, %2$@ 미만이면 다시 알림";

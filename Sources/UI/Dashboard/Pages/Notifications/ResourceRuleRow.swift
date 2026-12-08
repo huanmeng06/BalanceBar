@@ -4,8 +4,9 @@ import QuartzCore
 final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     let heading: SettingsRowView
     let slider: QuotaColorThresholdSlider?
-    let balanceMenu: BalanceThresholdPopUps?
+    let balanceFields: BalanceThresholdFields?
     let restoreButton: NSButton
+    private let currentBalance = notificationLabel("")
     private let explanation = notificationLabel("", wraps: true)
     private let kind: BalanceNotificationResourceKind
     private let unit: String?
@@ -25,17 +26,16 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         if kind == .quotaPercent {
             slider = QuotaColorThresholdSlider(configuration: .default)
             slider?.allowsZeroBoundaries = true
-            balanceMenu = nil
+            balanceFields = nil
             heading = SettingsRowView(
                 title: title, accessoryView: restoreButton, minimumHeight: 25,
                 bottomPadding: 0, alignAccessoryWithTitle: true
             )
         } else {
             slider = nil
-            let menu = BalanceThresholdPopUps(unit: unit)
-            balanceMenu = menu
-            let accessory = BalanceRuleAccessory(menu: menu, restore: restoreButton)
-            heading = SettingsRowView(title: title, detail: "", accessoryView: accessory)
+            balanceFields = BalanceThresholdFields(unit: unit)
+            heading = SettingsRowView(title: title, titleAccessory: currentBalance, accessoryView: restoreButton,
+                                      minimumHeight: 25, bottomPadding: 4, alignAccessoryWithTitle: true)
         }
 
         super.init(frame: .zero)
@@ -62,7 +62,19 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
                 self?.change(first: Double(values.yellowUpperBound), second: Double(values.redUpperBound))
             }
         }
-        balanceMenu?.onChange = { [weak self] first, second in self?.change(first: first, second: second) }
+        if let balanceFields {
+            currentBalance.textColor = .secondaryLabelColor
+            currentBalance.font = .systemFont(ofSize: 11)
+            let body = NSStackView(views: [balanceFields])
+            body.orientation = .vertical
+            body.edgeInsets = NSEdgeInsets(top: 0, left: SettingsRowView.horizontalPadding,
+                                          bottom: SettingsRowView.verticalPadding, right: SettingsRowView.horizontalPadding)
+            addArrangedSubview(body)
+            body.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+            balanceFields.widthAnchor.constraint(equalTo: widthAnchor,
+                                                  constant: -2 * SettingsRowView.horizontalPadding).isActive = true
+        }
+        balanceFields?.onChange = { [weak self] first, second in self?.change(first: first, second: second) }
         restoreButton.target = self
         restoreButton.action = #selector(restore)
         restoreButton.setAccessibilityLabel("\(title), \(restoreButton.title)")
@@ -82,7 +94,9 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             if slider.currentValueMarker != marker { slider.currentValueMarker = marker }
         }
         guard pendingEdits == 0 else { return }
-        balanceMenu?.apply(first: first, second: second, unit: unit)
+        balanceFields?.apply(first: first, second: second, unit: unit)
+        currentBalance.stringValue = detail?.string ?? ""
+        if kind == .balance { heading.invalidateAfterContentChange() }
         currentDetail = detail
         setRestoreAvailable(canRestore)
         updateCopy(first: first, second: second)
@@ -97,7 +111,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         editingEnabled = enabled
         slider?.setEditingEnabled(enabled)
         slider?.alphaValue = 1
-        balanceMenu?.setProviderRowEnabled(enabled)
+        balanceFields?.setProviderRowEnabled(enabled)
         restoreButton.isEnabled = enabled && canRestore
     }
 
@@ -110,26 +124,15 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     @objc private func restore() { onRestore?() }
 
     private func updateCopy(first: Double, second: Double) {
-        let value: (Double) -> String = { [kind, unit] amount in
-            kind == .quotaPercent ? Self.percent(amount) : Self.balance(amount, unit: unit)
-        }
-        let summary: String
+        guard kind == .quotaPercent else { return }
         if first > 0 && second > 0 {
-            summary = tr(kind == .balance ? "notifications.balance_twice" : "notifications.quota_twice",
-                         arguments: [value(first), value(second)])
+            explanation.stringValue = tr("notifications.quota_twice", arguments: [Self.percent(first), Self.percent(second)])
         } else if first > 0 || second > 0 {
-            summary = tr(kind == .balance ? "notifications.balance_once" : "notifications.quota_once",
-                         arguments: [value(max(first, second))])
+            explanation.stringValue = tr("notifications.quota_once", arguments: [Self.percent(max(first, second))])
         } else {
-            summary = tr("notifications.component.none")
+            explanation.stringValue = tr("notifications.component.none")
         }
-        let detail = NSMutableAttributedString(attributedString: currentDetail ?? NSAttributedString(string: ""))
-        if kind == .balance {
-            if detail.length > 0 { detail.append(NSAttributedString(string: "\n")) }
-            detail.append(NSAttributedString(string: summary))
-        } else {
-            explanation.stringValue = summary
-        }
+        let detail = currentDetail ?? NSAttributedString(string: "")
         if heading.detailLabel.attributedStringValue != detail {
             if heading.detailLabel.stringValue != detail.string {
                 heading.updateDetail(detail.string)
@@ -162,47 +165,5 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             layer.backgroundColor = NSColor.clear.cgColor
             CATransaction.commit()
         }
-    }
-}
-
-
-private final class BalanceRuleAccessory: NSStackView, SettingsRowAccessoryLayout {
-    private let balanceControls: BalanceThresholdPopUps
-    private let restore: NSButton
-
-    init(menu: BalanceThresholdPopUps, restore: NSButton) {
-        self.balanceControls = menu
-        self.restore = restore
-        super.init(frame: .zero)
-        addArrangedSubview(menu)
-        addArrangedSubview(restore)
-        // Start with the compact arrangement until SettingsRowView supplies a width.
-        orientation = .vertical
-        alignment = .trailing
-        spacing = 10
-    }
-
-    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    let minimumInlineLabelWidth = SettingsRowView.minimumInlineLabelWidth
-
-    var naturalAccessoryWidth: CGFloat {
-        let widths = [balanceControls.intrinsicContentSize.width, restore.intrinsicContentSize.width]
-        return orientation == .horizontal ? widths.reduce(0, +) + spacing : widths.max() ?? 0
-    }
-
-    override var intrinsicContentSize: NSSize {
-        let heights = [balanceControls.intrinsicContentSize.height, restore.intrinsicContentSize.height]
-        let height = orientation == .horizontal ? heights.max() ?? 0 : heights.reduce(0, +) + spacing
-        return NSSize(width: naturalAccessoryWidth, height: height)
-    }
-
-    func updateAvailableRowWidth(_ width: CGFloat) {
-        let horizontalWidth = balanceControls.intrinsicContentSize.width + restore.intrinsicContentSize.width + spacing
-        let desired: NSUserInterfaceLayoutOrientation = width >= horizontalWidth ? .horizontal : .vertical
-        guard desired != orientation else { return }
-        orientation = desired
-        alignment = desired == .horizontal ? .centerY : .trailing
-        invalidateIntrinsicContentSize()
     }
 }

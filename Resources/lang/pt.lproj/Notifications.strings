@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "O primeiro aviso deve ser maior que o segundo";
 "notifications.component.firstTitle" = "Avisar quando o saldo for inferior a";
 "notifications.component.secondTitle" = "Avisar novamente quando o saldo for inferior a";
-"notifications.component.invalidAmount" = "Insira um valor maior que 0";
+"notifications.component.invalidAmount" = "Introduza um valor não negativo com até duas casas decimais";
 "notifications.component.secondMustBeLowerValue" = "Deve ser inferior ao primeiro aviso de %1$@";
 "notifications.component.firstMustExceedValue" = "Deve ser superior ao segundo aviso de %1$@";
 "notifications.component.complete" = "Concluir";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ atualizações falharam";
 "notifications.provider_custom" = "Com regras personalizadas";
 "notifications.provider_waiting" = "Aguardando a primeira atualização";
-"notifications.provider_stale" = "A última atualização falhou · As regras serão mantidas e os alertas voltarão após a recuperação";
-"notifications.no_resource_data" = "Ainda não há dados de cota. Eles aparecem após a atualização.";
+"notifications.provider_stale" = "A última atualização falhou";
+"notifications.no_resource_data" = "Ainda não foi possível obter dados deste provedor. Atualize com sucesso para configurar os alertas.";
 "notifications.follows_default" = "Segue as regras padrão";
 "notifications.resource_custom" = "Personalizado";
 "notifications.follows_default_named" = "Segue as regras padrão (%1$@)";
 "notifications.five_hour_short" = "5 horas";
 "notifications.seven_day_short" = "7 dias";
-"notifications.current_balance" = "Saldo %1$@";
+"notifications.current_balance" = "Atual %1$@";
 "notifications.current_remaining_full" = "Restante %1$@";
 "notifications.quota_once" = "Avisar quando a cota restante ficar abaixo de %1$@";
 "notifications.quota_twice" = "Avisar abaixo de %1$@ de cota restante e novamente abaixo de %2$@";

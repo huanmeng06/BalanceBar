@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "Первое уведомление должно быть выше повторного";
 "notifications.component.firstTitle" = "Уведомить, если баланс ниже";
 "notifications.component.secondTitle" = "Повторно уведомить, если баланс ниже";
-"notifications.component.invalidAmount" = "Введите сумму больше 0";
+"notifications.component.invalidAmount" = "Введите неотрицательную сумму с двумя или меньшим количеством знаков после запятой";
 "notifications.component.secondMustBeLowerValue" = "Должно быть ниже первого порога %1$@";
 "notifications.component.firstMustExceedValue" = "Должно быть выше второго порога %1$@";
 "notifications.component.complete" = "Готово";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "Ошибок обновления: %1$@";
 "notifications.provider_custom" = "Есть свои правила";
 "notifications.provider_waiting" = "Ожидание первого обновления";
-"notifications.provider_stale" = "Последнее обновление не удалось · Правила сохранены, напоминания возобновятся после восстановления";
-"notifications.no_resource_data" = "Данных о квотах пока нет. Они появятся после обновления.";
+"notifications.provider_stale" = "Последнее обновление не удалось";
+"notifications.no_resource_data" = "Данные от этого провайдера ещё не получены. Настроить напоминания можно после успешного обновления.";
 "notifications.follows_default" = "По умолчанию";
 "notifications.resource_custom" = "Изменено";
 "notifications.follows_default_named" = "По умолчанию (%1$@)";
 "notifications.five_hour_short" = "5 часов";
 "notifications.seven_day_short" = "7 дней";
-"notifications.current_balance" = "Баланс %1$@";
+"notifications.current_balance" = "Сейчас %1$@";
 "notifications.current_remaining_full" = "Остаток %1$@";
 "notifications.quota_once" = "Напомнить при остатке квоты ниже %1$@";
 "notifications.quota_twice" = "Напомнить при остатке ниже %1$@, затем ниже %2$@";

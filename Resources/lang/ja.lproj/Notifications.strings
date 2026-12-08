@@ -45,7 +45,7 @@
 "notifications.component.firstMustExceed" = "通知の値は再通知の値より大きくしてください";
 "notifications.component.firstTitle" = "残高が次の値を下回ったら通知";
 "notifications.component.secondTitle" = "残高が次の値を下回ったら再通知";
-"notifications.component.invalidAmount" = "0より大きい金額を入力してください";
+"notifications.component.invalidAmount" = "小数点以下2桁までの0以上の金額を入力してください";
 "notifications.component.secondMustBeLowerValue" = "通知の値 %1$@ より小さくしてください";
 "notifications.component.firstMustExceedValue" = "再通知の値 %1$@ より大きくしてください";
 "notifications.component.complete" = "完了";
@@ -80,14 +80,14 @@
 "notifications.agent_failed_count" = "%1$@ 件の更新に失敗";
 "notifications.provider_custom" = "カスタムルールあり";
 "notifications.provider_waiting" = "最初の更新を待機中";
-"notifications.provider_stale" = "前回の更新に失敗 · ルールは保持され、復旧すると通知が再開されます";
-"notifications.no_resource_data" = "クォータデータがありません。更新後に表示されます。";
+"notifications.provider_stale" = "前回の更新に失敗";
+"notifications.no_resource_data" = "このプロバイダーからまだデータを取得できていません。更新に成功すると通知を設定できます。";
 "notifications.follows_default" = "デフォルトに従う";
 "notifications.resource_custom" = "カスタム";
 "notifications.follows_default_named" = "デフォルトに従う（%1$@）";
 "notifications.five_hour_short" = "5 時間";
 "notifications.seven_day_short" = "7 日間";
-"notifications.current_balance" = "残高 %1$@";
+"notifications.current_balance" = "現在 %1$@";
 "notifications.current_remaining_full" = "残り %1$@";
 "notifications.quota_once" = "残りが %1$@ を下回ると通知";
 "notifications.quota_twice" = "残りが %1$@ を下回ると通知し、%2$@ を下回ると再通知";
