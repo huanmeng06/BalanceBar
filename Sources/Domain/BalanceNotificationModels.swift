@@ -457,6 +457,8 @@ struct BalanceNotificationSettings: Codable, Equatable {
 
         for index in resourceRules.indices {
             if !resourceRules[index].enabled {
+                // Preserve pending progress. Its next recovery check uses
+                // the standard hysteresis with a zero threshold as the base.
                 resourceRules[index].enabled = true
                 resourceRules[index].firstThreshold = 0
                 resourceRules[index].secondThreshold = 0

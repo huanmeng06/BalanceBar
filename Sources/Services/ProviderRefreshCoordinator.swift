@@ -1105,6 +1105,8 @@ final class ProviderRefreshCoordinator {
         }
     }
 
+    /// A nil provider filter covers all sources for the client, including the
+    /// local official Codex source when it is the resolved provider.
     func refreshQuickSwitchSummaries(
         force: Bool,
         for requestedClient: AssistantClient? = nil,
