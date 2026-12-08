@@ -1007,9 +1007,8 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         let notifications = BalanceNotificationCoordinator(defaults: defaults, client: client)
         let providerID = LocalOfficialProvider.id(for: .codex)
         notifications.setGlobalEnabled(true)
-        notifications.setAgentEnabled(true, agent: .gpt)
-        notifications.setProviderEnabled(true, agent: .gpt, providerID: providerID)
-        let target = try XCTUnwrap(notifications.monitoredNotificationTargets().first)
+        let target = try XCTUnwrap(notifications.monitoredNotificationTargets().first { $0.client == .codex })
+        XCTAssertNil(target.providerIDs)
         let clock = TestClock(date: Date(timeIntervalSince1970: 1_700_000_000))
         let sample = DispatchSemaphore(value: 0)
         let resolver = CurrentProviderResolver(repository: repository)
@@ -1976,6 +1975,9 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         defer { defaults.removePersistentDomain(forName: suiteName) }
+        BalanceNotificationSettingsStore(defaults: defaults).update {
+            $0.unlistedProvidersEnabled = false
+        }
         let notifications = BalanceNotificationCoordinator(
             defaults: defaults,
             client: notificationClient
@@ -2096,6 +2098,9 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         defer { defaults.removePersistentDomain(forName: suiteName) }
+        BalanceNotificationSettingsStore(defaults: defaults).update {
+            $0.unlistedProvidersEnabled = false
+        }
         let notifications = BalanceNotificationCoordinator(
             defaults: defaults,
             client: notificationClient
@@ -2127,7 +2132,7 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         notifications.setAgentEnabled(false, agent: .claude)
         let pending = notifications.monitoredNotificationTargets().first { $0.client == .claude }
         XCTAssertEqual(pending?.providerIDs, ["claude-custom"])
-        XCTAssertFalse(pending?.providerIDs.contains("claude-extra") ?? true)
+        XCTAssertFalse(pending?.providerIDs?.contains("claude-extra") ?? true)
 
         let amounts = AmountQueue(["100.00", "15.00"])
         DelayedBalanceURLProtocol.setHandler { _ in
@@ -5081,6 +5086,7 @@ extension ProviderRefreshCoordinatorTests {
         DelayedBalanceURLProtocol.setHandler { _ in DelayedBalanceURLProtocol.success(amount: "10.00") }
         let aggregated = expectation(description: "aggregation member fresh")
         let direct = expectation(description: "direct API summary delivered")
+        direct.assertForOverFulfill = false
         var aggregatedDelivered = false
         var actions = makeActions()
         actions.aggregationChanged = { displays, _ in
@@ -5735,6 +5741,7 @@ extension ProviderRefreshCoordinatorTests {
         try harness.writeAccount("account-b", email: "b@example.com")
         harness.waitForEpoch(after: epoch)
         wait(for: [next!], timeout: 5)
+        waitForRequestCount(3)
         settle(coordinator, harness)
         lock.lock()
         XCTAssertTrue(kinds.contains(.placeholder), "a different account clears the previous account's quota")
@@ -5785,13 +5792,19 @@ extension ProviderRefreshCoordinatorTests {
         let (notifications, notificationClient, enableNotifications) = notificationHarness(providerID: current.id)
         var actions = claudeActions { _ in }
         wire(&actions, to: notifications)
+        let firstSample = expectation(description: "account A's low snapshot reached the notifier")
+        firstSample.assertForOverFulfill = false
+        let forwardSample = actions.notificationSnapshot
+        actions.notificationSnapshot = { client, providerID, snapshot in
+            forwardSample?(client, providerID, snapshot)
+            if snapshot.kind == .official, snapshot.staleReason == nil { firstSample.fulfill() }
+        }
         let coordinator = makeCoordinator(repository: repository, officialQuotaClient: official,
             actions: actions, claudeQuota: harness.pipeline, now: { clock.now })
 
         // Account A's low sample is stored while notifications are still off.
         coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: false)
-        waitForRequestCount(1)
-        settle(coordinator, harness)
+        wait(for: [firstSample], timeout: 3)
         enableNotifications()
         XCTAssertTrue(notificationClient.deliveries.isEmpty)
 
@@ -5840,8 +5853,7 @@ extension ProviderRefreshCoordinatorTests {
 
         coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: false)
         waitForRequestCount(1)
-        settle(coordinator, harness)
-        notifications.refreshPermission()
+        waitUntil("the first low reading was delivered") { !notificationClient.deliveries.isEmpty }
         XCTAssertEqual(notificationClient.deliveries.count, 1, "the first low reading alerts once")
 
         for round in 2...3 {

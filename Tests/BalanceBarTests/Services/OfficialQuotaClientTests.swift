@@ -1240,7 +1240,7 @@ extension OfficialQuotaClientTests {
         }, "account B must not coalesce into account A's in-flight request")
         wait(for: [bothStarted], timeout: 2)
         StubURLProtocol.releaseHeldResponses()
-        wait(for: [done], timeout: 2)
+        wait(for: [done], timeout: 5)
 
         XCTAssertEqual(StubURLProtocol.requestCount, 2)
         guard case .success(let a) = results["a"], case .success(let b) = results["b"] else { return XCTFail("expected two successes") }

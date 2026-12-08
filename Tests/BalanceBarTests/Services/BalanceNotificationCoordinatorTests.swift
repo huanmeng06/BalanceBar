@@ -3,6 +3,166 @@ import XCTest
 @testable import BalanceBar
 
 extension BalanceNotificationCoordinatorTests {
+    private func legacyData(from settings: BalanceNotificationSettings) throws -> Data {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+        object.removeValue(forKey: "unlistedProvidersEnabled")
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    func testNewInstallGlobalSwitchDeliversWithoutAgentOrProviderOverrides() {
+        let suite = "BalanceNotificationCoordinatorTests.NewInstall.\(UUID().uuidString)"
+        let defaults = try! XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+
+        XCTAssertFalse(coordinator.settings.globalEnabled)
+        coordinator.setGlobalEnabled(true)
+        for agent in BalanceNotificationAgent.allCases {
+            XCTAssertTrue(coordinator.settings.isAgentEnabled(agent))
+            XCTAssertTrue(coordinator.settings.isProviderEnabled(agent, providerID: "unlisted"))
+            coordinator.process(snapshot: .balance("Provider", 4, "USD", nil, Date()),
+                agent: agent, providerID: "unlisted")
+        }
+
+        XCTAssertEqual(client.deliveries.count, BalanceNotificationAgent.allCases.count)
+    }
+
+    func testLegacyDisabledGlobalResetsAgentAndProviderSelections() throws {
+        var settings = BalanceNotificationSettings()
+        settings.agentEnabled[BalanceNotificationAgent.claude.rawValue] = false
+        settings.setProviderEnabled(false, for: .claude, providerID: "provider-a")
+        let migrated = try JSONDecoder().decode(BalanceNotificationSettings.self, from: legacyData(from: settings))
+
+        XCTAssertTrue(BalanceNotificationAgent.allCases.allSatisfy(migrated.isAgentEnabled))
+        XCTAssertTrue(migrated.providerPreferences.isEmpty)
+        XCTAssertTrue(migrated.unlistedProvidersEnabled)
+    }
+
+    func testLegacyEnabledGlobalPreservesListedProviderScope() throws {
+        let suite = "BalanceNotificationCoordinatorTests.LegacyScope.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var settings = BalanceNotificationSettings()
+        settings.globalEnabled = true
+        settings.setAgentEnabled(false, for: .gpt)
+        settings.setProviderEnabled(true, for: .claude, providerID: "provider-a")
+        settings.setProviderEnabled(true, for: .gpt, providerID: "provider-a")
+        defaults.set(try legacyData(from: settings), forKey: BalanceNotificationSettingsStore.storageKey)
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        let migrated = coordinator.settings
+
+        XCTAssertTrue(migrated.isAgentEnabled(.claude))
+        XCTAssertTrue(migrated.isProviderEnabled(.claude, providerID: "provider-a"))
+        XCTAssertFalse(migrated.isProviderEnabled(.claude, providerID: "provider-b"))
+        XCTAssertFalse(migrated.unlistedProvidersEnabled)
+        let sample = Snapshot.balance("Provider", 4, "USD", nil, Date())
+        coordinator.process(snapshot: sample, agent: .claude, providerID: "provider-b")
+        coordinator.process(snapshot: sample, agent: .gpt, providerID: "provider-a")
+        XCTAssertTrue(client.deliveries.isEmpty)
+        coordinator.process(snapshot: sample, agent: .claude, providerID: "provider-a")
+        XCTAssertEqual(client.deliveries.count, 1)
+    }
+
+    func testDisabledLegacyRuleMigratesToZeroThresholds() throws {
+        var settings = BalanceNotificationSettings()
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "provider-a", resourceID: "weekly")
+        settings.resourceRules = [.init(key: key, kind: .quotaPercent, enabled: false, firstThreshold: 20,
+            secondEnabled: true, secondThreshold: 5, recoveryEnabled: true, usesGlobalDefaults: true)]
+        let migrated = try JSONDecoder().decode(BalanceNotificationSettings.self, from: legacyData(from: settings))
+        let rule = try XCTUnwrap(migrated.rule(for: key))
+        let evaluation = BalanceNotificationThresholdEvaluator.evaluate(rule: rule, value: 4, resourceTitle: "Weekly")
+
+        XCTAssertTrue(rule.enabled)
+        XCTAssertEqual(rule.firstThreshold, 0)
+        XCTAssertEqual(rule.secondThreshold, 0)
+        XCTAssertFalse(rule.secondEnabled)
+        XCTAssertFalse(rule.usesGlobalDefaults)
+        XCTAssertTrue(rule.recoveryEnabled)
+        XCTAssertNil(evaluation.alert)
+    }
+
+    func testLegacySecondOnlyRuleMigratesAndAlertsAtMovedThreshold() throws {
+        var settings = BalanceNotificationSettings()
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "provider-a", resourceID: "weekly")
+        settings.resourceRules = [.init(key: key, kind: .quotaPercent, firstThreshold: 0,
+            secondEnabled: true, secondThreshold: 10)]
+        let migrated = try JSONDecoder().decode(BalanceNotificationSettings.self, from: legacyData(from: settings))
+        var rule = try XCTUnwrap(migrated.rule(for: key))
+
+        XCTAssertEqual(rule.firstThreshold, 10)
+        XCTAssertEqual(rule.secondThreshold, 0)
+        XCTAssertFalse(rule.secondEnabled)
+        let previous = BalanceNotificationThresholdEvaluator.evaluate(rule: rule, value: 15, resourceTitle: "Weekly")
+        XCTAssertNil(previous.alert)
+        rule = previous.rule
+        let evaluation = BalanceNotificationThresholdEvaluator.evaluate(rule: rule, value: 9, resourceTitle: "Weekly")
+        XCTAssertEqual(evaluation.alert?.stage, .first)
+        XCTAssertNil(BalanceNotificationThresholdEvaluator.evaluate(
+            rule: evaluation.rule, value: 8, resourceTitle: "Weekly").alert)
+    }
+
+    func testLegacyMigrationClearsInactiveSecondThresholdAndMovesGlobalSecondOnlyDefaults() throws {
+        var settings = BalanceNotificationSettings()
+        settings.setGlobalThresholds(for: "five-hour", first: 0, second: 10)
+        settings.setGlobalThresholds(for: "weekly", first: 0, second: 15)
+        settings.setGlobalThresholds(for: "balance", first: 0, second: 2.5)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "provider-a", resourceID: "weekly")
+        settings.resourceRules = [.init(key: key, kind: .quotaPercent, secondThreshold: 5, stage: .first, lastValue: 12)]
+
+        let migrated = try JSONDecoder().decode(BalanceNotificationSettings.self, from: legacyData(from: settings))
+        XCTAssertEqual(migrated.globalFiveHourFirstThreshold, 10)
+        XCTAssertEqual(migrated.globalSevenDayFirstThreshold, 15)
+        XCTAssertEqual(migrated.globalBalanceFirstThreshold, 2.5)
+        XCTAssertEqual(migrated.globalFiveHourSecondThreshold, 0)
+        XCTAssertEqual(migrated.globalSevenDaySecondThreshold, 0)
+        XCTAssertEqual(migrated.globalBalanceSecondThreshold, 0)
+        XCTAssertEqual(migrated.rule(for: key)?.secondThreshold, 0)
+        XCTAssertEqual(migrated.rule(for: key)?.stage, .first)
+        XCTAssertEqual(migrated.rule(for: key)?.lastValue, 12)
+    }
+
+    func testLegacyMigrationPersistsOnceAndKeepsLaterAgentChanges() throws {
+        let suite = "BalanceNotificationCoordinatorTests.Migration.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = try legacyData(from: BalanceNotificationSettings())
+        defaults.set(legacy, forKey: BalanceNotificationSettingsStore.storageKey)
+
+        let migrated = BalanceNotificationSettingsStore(defaults: defaults)
+        let saved = try XCTUnwrap(defaults.data(forKey: BalanceNotificationSettingsStore.storageKey))
+        let savedFields = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertEqual(savedFields["unlistedProvidersEnabled"] as? Bool, true)
+        migrated.update { $0.setAgentEnabled(false, for: .claude) }
+
+        XCTAssertFalse(BalanceNotificationSettingsStore(defaults: defaults).settings.isAgentEnabled(.claude))
+    }
+
+    func testMonitoredTargetsIncludeAllDefaultProvidersAndPreserveLegacyScope() throws {
+        let suite = "BalanceNotificationCoordinatorTests.MonitoredDefaults.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        coordinator.setGlobalEnabled(true)
+
+        let allTargets = coordinator.monitoredNotificationTargets()
+        XCTAssertEqual(Set(allTargets.map(\.client)), [.codex, .claude, .grok])
+        XCTAssertTrue(allTargets.allSatisfy { $0.providerIDs == nil })
+
+        coordinator.setAgentEnabled(false, agent: .claude)
+        XCTAssertNil(coordinator.monitoredNotificationTargets().first { $0.client == .claude })
+
+        var legacy = BalanceNotificationSettings()
+        legacy.globalEnabled = true
+        legacy.setProviderEnabled(true, for: .claude, providerID: "listed")
+        defaults.set(try legacyData(from: legacy), forKey: BalanceNotificationSettingsStore.storageKey)
+        let legacyCoordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        let legacyTarget = try XCTUnwrap(legacyCoordinator.monitoredNotificationTargets().first { $0.client == .claude })
+        XCTAssertEqual(legacyTarget.providerIDs, ["listed"])
+    }
+
     func testFirstRestoredClaudeSampleAdoptsSettingsBeforeCreatingAccountRule() throws {
         let suite = "BalanceNotificationCoordinatorTests.RestoredClaude.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -575,6 +735,9 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         let suiteName = "BalanceNotificationCoordinatorTests.Monitored.\(UUID().uuidString)"
         let defaults = try! XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
+        BalanceNotificationSettingsStore(defaults: defaults).update {
+            $0.unlistedProvidersEnabled = false
+        }
         let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
         XCTAssertEqual(coordinator.monitoredAssistantClients(), [])
 
@@ -605,6 +768,9 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         let suiteName = "BalanceNotificationCoordinatorTests.PendingRearm.\(UUID().uuidString)"
         let defaults = try! XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
+        BalanceNotificationSettingsStore(defaults: defaults).update {
+            $0.unlistedProvidersEnabled = false
+        }
         let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
         coordinator.setGlobalEnabled(true)
         coordinator.setAgentEnabled(true, agent: .claude)
@@ -657,7 +823,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         coordinator.setProviderEnabled(false, agent: .claude, providerID: "claude-1")
         let pending = coordinator.monitoredNotificationTargets().first { $0.client == .claude }
         XCTAssertEqual(pending?.providerIDs, ["claude-1"])
-        XCTAssertFalse(pending?.providerIDs.contains("claude-2") ?? true)
+        XCTAssertFalse(pending?.providerIDs?.contains("claude-2") ?? true)
 
         coordinator.process(snapshot: snapshot(100), agent: .claude, providerID: "claude-1")
         XCTAssertEqual(coordinator.settings.rule(for: weeklyKey)?.stage, .normal)
@@ -724,7 +890,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         coordinator.setAgentEnabled(false, agent: .claude)
         let pending = coordinator.monitoredNotificationTargets().first { $0.client == .claude }
         XCTAssertEqual(pending?.providerIDs, ["claude-1"])
-        XCTAssertFalse(pending?.providerIDs.contains("claude-2") ?? true)
+        XCTAssertFalse(pending?.providerIDs?.contains("claude-2") ?? true)
 
         coordinator.process(snapshot: snapshot(100), agent: .claude, providerID: "claude-1")
         XCTAssertEqual(coordinator.settings.rule(for: weeklyKey)?.stage, .normal)
