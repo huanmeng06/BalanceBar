@@ -877,11 +877,9 @@ final class QuotaColorThresholdSlider: NSControl {
         guard allowsZeroBoundaries else { return value.normalized() }
         var copy = value
         copy.enabledColors = [.red, .yellow, .green]
-        let snap: (Int) -> Int = { min(100, max(0, Int((Double($0) / 5).rounded()) * 5)) }
-        let rawRed = snap(value.redUpperBound)
-        let rawYellow = snap(value.yellowUpperBound)
-        copy.redUpperBound = min(rawRed, max(0, rawYellow == 0 ? 0 : rawYellow - 5))
-        copy.yellowUpperBound = min(100, max(copy.redUpperBound == 0 ? 0 : copy.redUpperBound + 5, rawYellow))
+        // Saved notification thresholds predate the five-point drag increments.
+        copy.yellowUpperBound = min(100, max(0, value.yellowUpperBound))
+        copy.redUpperBound = min(max(0, value.redUpperBound), max(0, copy.yellowUpperBound - 1))
         return copy
     }
 
@@ -889,9 +887,11 @@ final class QuotaColorThresholdSlider: NSControl {
         guard allowsZeroBoundaries else { return 0...100 }
         switch color {
         case .red:
-            return 0...Double(configurationStorage.yellowUpperBound == 0 ? 0 : configurationStorage.yellowUpperBound - 5)
+            let upper = max(0, (configurationStorage.yellowUpperBound - 1) / 5 * 5)
+            return 0...Double(upper)
         case .yellow:
-            return Double(configurationStorage.redUpperBound == 0 ? 0 : configurationStorage.redUpperBound + 5)...100
+            let lower = configurationStorage.redUpperBound == 0 ? 0 : (configurationStorage.redUpperBound / 5 + 1) * 5
+            return Double(lower)...100
         case .orange, .green:
             return 0...100
         }

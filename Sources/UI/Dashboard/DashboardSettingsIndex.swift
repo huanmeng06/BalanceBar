@@ -174,18 +174,19 @@ struct DashboardSettingsIndex {
             heading(.notificationPageTitle)
             row(.notificationQuotaReminders, .notificationGlobalDescription)
             row(.notificationPause, .notificationPauseDuration,
-                keywords: [.notificationPauseNone, .notificationPauseOneHour, .notificationPauseToday])
+                keywords: [.notificationPauseNone, .notificationPauseOneHour, .notificationPauseToday, .notificationResume])
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)
             heading(.notificationReminderRules)
             for key in [LocalizationKey.notificationFiveHour, .notificationSevenDay, .notificationBalance] {
-                row(key, keywords: [.notificationFirstReminder, .notificationSecondReminder])
+                row(key, keywords: [.notificationAlert, .notificationAlertAgain],
+                    extraKeywords: [tr(.keyCommonRestoreDefaults, language: context.language)])
             }
             add(LocalizationKey.notificationGlobalRulesHint.rawValue, localized(.notificationReminderRules), titleKey: .notificationReminderRules,
                 descriptions: [localized(.notificationGlobalRulesHint)], kind: .card(expandFor: []))
             heading(.notificationAgentSettings)
             for agent in BalanceNotificationAgent.dashboardCases {
-                add("notifications.agent.\(agent.rawValue)", agent.title, keywords: [localized(.notificationDetails)])
+                add("notifications.agent.\(agent.rawValue)", agent.title)
             }
         }
 

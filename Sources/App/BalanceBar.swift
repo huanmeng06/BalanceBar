@@ -657,7 +657,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                     }
                     return choices
                 },
-                displayTimeZone: { [weak self] in self?.preferences.effectiveDisplayTimeZone ?? .autoupdatingCurrent }
+                displayTimeZone: { [weak self] in self?.preferences.effectiveDisplayTimeZone ?? .autoupdatingCurrent },
+                openCCSwitch: { [weak self] in self?.openCCSwitch() }
             ),
             snapshotProviderID: { [weak self] in self?.snapshotProviderID },
             aggregationSnapshots: { [weak self] in

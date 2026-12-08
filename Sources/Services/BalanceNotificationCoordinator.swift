@@ -413,7 +413,7 @@ final class BalanceNotificationCoordinator {
 
     /// Changes only the source of one resource rule. Inherited rules continue
     /// to resolve from the shared Default Rules values; custom rules retain
-    /// their saved thresholds and can be edited on the Provider page.
+    /// their saved thresholds and can be edited on the Agent page.
     func setRuleUsesGlobalDefaults(
         _ usesGlobalDefaults: Bool,
         key: BalanceNotificationResourceKey,
@@ -435,17 +435,6 @@ final class BalanceNotificationCoordinator {
                 }
                 settings.upsert(rule)
             }
-        }
-    }
-
-    func setResourceEnabled(
-        _ enabled: Bool,
-        key: BalanceNotificationResourceKey,
-        kind: BalanceNotificationResourceKind,
-        unit: String?
-    ) {
-        updateRule(key: key, kind: kind, unit: unit) { rule in
-            rule.enabled = enabled
         }
     }
 
@@ -485,6 +474,16 @@ final class BalanceNotificationCoordinator {
         }
     }
 
+    func isProviderStale(agent: BalanceNotificationAgent, providerID: String) -> Bool {
+        onQueue { staleSampleKeys.contains(SnapshotKey(agent: agent, providerID: providerID)) }
+    }
+
+    private func markSampleStale(_ key: SnapshotKey) {
+        if staleSampleKeys.insert(key).inserted {
+            notifyResourceDescriptorsChanged(key.agent, providerID: key.providerID)
+        }
+    }
+
     /// Called from the existing render/quick-switch callbacks. No timer or
     /// provider request is owned here; one source snapshot is evaluated once.
     func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String) {
@@ -501,7 +500,7 @@ final class BalanceNotificationCoordinator {
         // Data kept on screen after a failed refresh must neither trigger an
         // alert nor replace the last real sample used for later evaluation.
         guard snapshot.staleReason == nil else {
-            onQueue { self.staleSampleKeys.insert(key) }
+            onQueue { self.markSampleStale(key) }
             return
         }
         onQueue {
@@ -513,8 +512,8 @@ final class BalanceNotificationCoordinator {
                 // persist an inherited rule even while the target is disabled.
                 self.adoptLocalOfficialSettings(agent: agent, from: localProviderID, to: providerID)
             }
-            self.staleSampleKeys.remove(key)
-            self.storeSnapshotOnQueue(snapshot, agent: agent, providerID: providerID)
+            let wasStale = self.staleSampleKeys.remove(key) != nil
+            self.storeSnapshotOnQueue(snapshot, agent: agent, providerID: providerID, wasStale: wasStale)
             self.processSnapshotOnQueue(snapshot, agent: agent, providerID: providerID)
         }
     }
@@ -525,7 +524,7 @@ final class BalanceNotificationCoordinator {
     func invalidateCurrentSamples(agent: BalanceNotificationAgent, providerIDs: Set<String>) {
         onQueue {
             for providerID in providerIDs {
-                self.staleSampleKeys.insert(SnapshotKey(agent: agent, providerID: providerID))
+                self.markSampleStale(SnapshotKey(agent: agent, providerID: providerID))
             }
         }
     }
@@ -548,7 +547,8 @@ final class BalanceNotificationCoordinator {
     private func storeSnapshotOnQueue(
         _ snapshot: Snapshot,
         agent: BalanceNotificationAgent,
-        providerID: String
+        providerID: String,
+        wasStale: Bool
     ) {
         let key = SnapshotKey(agent: agent, providerID: providerID)
         let previous = resourceDescriptors[key] ?? []
@@ -559,7 +559,7 @@ final class BalanceNotificationCoordinator {
             providerID: providerID
         )
         resourceDescriptors[key] = descriptors
-        if previous != descriptors {
+        if wasStale || previous != descriptors {
             notifyResourceDescriptorsChanged(agent, providerID: providerID)
         }
     }

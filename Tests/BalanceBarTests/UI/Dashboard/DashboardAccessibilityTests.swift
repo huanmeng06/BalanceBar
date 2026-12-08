@@ -98,6 +98,19 @@ final class DashboardAccessibilityTests: XCTestCase {
         )
     }
 
+    func testNotificationSliderPreservesSavedThresholdsBetweenDragSteps() {
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        slider.allowsZeroBoundaries = true
+        slider.configuration = QuotaProgressColorConfiguration(
+            enabledColors: [.red, .yellow, .green], redUpperBound: 17, orangeUpperBound: 0, yellowUpperBound: 18
+        )
+        XCTAssertEqual(slider.configuration.redUpperBound, 17)
+        XCTAssertEqual(slider.configuration.yellowUpperBound, 18)
+        slider.applyRawThumbValueForTesting(25, after: .yellow)
+        XCTAssertEqual(slider.configuration.redUpperBound, 17)
+        XCTAssertEqual(slider.configuration.yellowUpperBound, 25)
+    }
+
     func testNotificationQuotaCurrentMarkerUsesSliderPositionAndDoesNotHitTest() {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         defer { slider.teardown() }

@@ -183,8 +183,8 @@
     case notificationPause = "notifications.pause_notifications"
     case notificationPermission = "notifications.permission_state"
     case notificationReminderRules = "notifications.reminder_rules"
-    case notificationFirstReminder = "notifications.first_reminder"
-    case notificationSecondReminder = "notifications.second_reminder"
+    case notificationAlert = "notifications.component.alert"
+    case notificationAlertAgain = "notifications.component.secondAlert"
     case notificationFiveHour = "notifications.five_hour_reminder"
     case notificationSevenDay = "notifications.seven_day_reminder"
     case notificationBalance = "notifications.balance_reminder"
@@ -197,7 +197,7 @@
     case notificationPermissionDisabled = "notifications.permission_disabled"
     case notificationOpenSystemSettings = "notifications.open_system_settings"
     case notificationGlobalRulesHint = "notifications.global_rules_hint"
-    case notificationDetails = "notifications.details"
+    case notificationResume = "notifications.resume"
     case notificationSidebarTitle = "dashboard.components.notifications"
     case keyDashboardSearchNoResultsDetail = "dashboard.search.no_results_detail"
     case keyDashboardNavigationBack = "dashboard.navigation.back"
@@ -1021,12 +1021,12 @@
     var stringsTable: String {
         switch self {
         case .notificationSidebarTitle, .notificationPageTitle, .notificationQuotaReminders, .notificationPause,
-             .notificationPermission, .notificationReminderRules, .notificationFirstReminder,
-             .notificationSecondReminder, .notificationFiveHour, .notificationSevenDay,
+             .notificationPermission, .notificationReminderRules, .notificationAlert,
+             .notificationAlertAgain, .notificationFiveHour, .notificationSevenDay,
              .notificationBalance, .notificationAgentSettings, .notificationGlobalDescription,
              .notificationPauseDuration, .notificationPauseNone, .notificationPauseOneHour,
              .notificationPauseToday, .notificationPermissionDisabled, .notificationOpenSystemSettings,
-             .notificationGlobalRulesHint, .notificationDetails:
+             .notificationGlobalRulesHint, .notificationResume:
             return "Notifications"
         default:
             return "Localizable"

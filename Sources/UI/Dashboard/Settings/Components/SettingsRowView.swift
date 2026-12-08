@@ -253,7 +253,7 @@ protocol SettingsRowHeightInvalidating: AnyObject {
 }
 
 enum SettingsLayout {
-    /// Shared inset for settings-row accessories and ResourceRuleCard headers.
+    /// Shared inset for settings-row accessories and resource rule headers.
     static let rowHorizontalInset: CGFloat = 20
     /// NSTextField labels keep a few points of optical padding. Pull the
     /// trailing unit/value out so `%` / `USD` meet the control column.
