@@ -6,7 +6,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     let slider: QuotaColorThresholdSlider?
     let balanceMenu: BalanceThresholdPopUps?
     let restoreButton: NSButton
-    private let explanation = NSTextField(wrappingLabelWithString: "")
+    private let explanation = notificationLabel("", wraps: true)
     private let kind: BalanceNotificationResourceKind
     private let unit: String?
     private var currentDetail: NSAttributedString?
@@ -27,7 +27,8 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             slider?.allowsZeroBoundaries = true
             balanceMenu = nil
             heading = SettingsRowView(
-                title: title, accessoryView: restoreButton, minimumHeight: 25, verticalPadding: 1
+                title: title, accessoryView: restoreButton, minimumHeight: 25,
+                bottomPadding: 0, alignAccessoryWithTitle: true
             )
         } else {
             slider = nil
@@ -49,7 +50,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             body.orientation = .vertical
             body.alignment = .leading
             body.edgeInsets = NSEdgeInsets(top: 0, left: SettingsRowView.horizontalPadding,
-                                          bottom: 10, right: SettingsRowView.horizontalPadding)
+                                          bottom: SettingsRowView.verticalPadding, right: SettingsRowView.horizontalPadding)
             body.spacing = 5
             explanation.font = .systemFont(ofSize: 11)
             explanation.textColor = .secondaryLabelColor

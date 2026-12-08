@@ -73,6 +73,41 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertFalse(install.isEnabled)
     }
 
+    func testNotificationSlidersReceiveWindowHitTestingAndCopyIsNotSelectable() throws {
+        let (coordinator, pages) = try notificationPages(
+            permission: .denied,
+            providers: [ProviderChoice(id: "cloud", name: "Cloud", isCurrent: true)]
+        )
+        coordinator.process(snapshot: notificationSnapshot(remaining: 55), agent: .claude, providerID: "cloud")
+        let page = pages.make()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 850),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let content = try XCTUnwrap(window.contentView)
+        content.addSubview(page)
+        NSLayoutConstraint.activate([
+            page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            page.topAnchor.constraint(equalTo: content.topAnchor)
+        ])
+        for agent in [nil, BalanceNotificationAgent.claude] {
+            if let agent { pages.showAgent(agent) }
+            window.layoutIfNeeded()
+            SettingsRowView.flushPendingWrappingHeightCommits(in: content)
+            content.layoutSubtreeIfNeeded()
+            let sliders = descendants(of: page).compactMap { $0 as? QuotaColorThresholdSlider }
+            XCTAssertEqual(sliders.count, agent == nil ? 2 : 1)
+            for slider in sliders {
+                let track = slider.debugNativeTrackRect
+                let center = slider.convert(NSPoint(x: track.midX, y: track.midY), to: content.superview)
+                let hit = content.hitTest(center)
+                XCTAssertTrue(slider.nativeThumbSliders.contains { $0 === hit })
+            }
+            XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
+                !$0.isEditable && $0.isSelectable
+            })
+        }
+    }
+
     func testNotificationRootShowsOneMasterSwitchAndDisablesControlsWithoutHidingThem() throws {
         let (coordinator, pages) = try notificationPages(permission: .denied)
         let page = pages.make()
@@ -141,6 +176,13 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(edited.firstThreshold, 30)
         XCTAssertEqual(edited.secondThreshold, 10)
         XCTAssertFalse(edited.usesGlobalDefaults)
+        slider.applyRawThumbValueForTesting(5, after: .red)
+        slider.applyRawThumbValueForTesting(20, after: .yellow)
+        waitForNotificationUpdates(coordinator)
+        XCTAssertEqual(coordinator.settings.rule(for: key)?.usesGlobalDefaults, true)
+        XCTAssertFalse(row.restoreButton.isEnabled)
+        slider.applyRawThumbValueForTesting(30, after: .yellow)
+        waitForNotificationUpdates(coordinator)
         XCTAssertTrue(row.restoreButton.isEnabled)
         XCTAssertTrue(row.restoreButton.sendAction(row.restoreButton.action, to: row.restoreButton.target))
         waitForNotificationUpdates(coordinator)

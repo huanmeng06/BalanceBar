@@ -730,7 +730,9 @@ final class BalanceNotificationCoordinator {
     ) -> [BalanceNotificationResourceDescriptor] {
         switch snapshot.kind {
         case .official:
-            return snapshot.officialQuotaWindows.enumerated().map { index, window in
+            return snapshot.officialQuotaWindows.enumerated().compactMap { index, window in
+                if agent == .claude, let key = window.sourceKey,
+                   key == "seven_day_sonnet" || key == "seven_day_opus" { return nil }
                 let id: String
                 switch window.kind {
                 case .fiveHour: id = "five-hour"

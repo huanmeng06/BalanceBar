@@ -100,7 +100,6 @@ private final class QuotaThresholdTrackView: NSView {
 }
 
 private final class QuotaCurrentValueMarkerView: NSView {
-    var value = 0 { didSet { needsDisplay = true } }
     var centerX: CGFloat = 0 { didSet { needsDisplay = true } }
 
     override init(frame frameRect: NSRect) {
@@ -111,21 +110,8 @@ private final class QuotaCurrentValueMarkerView: NSView {
     required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        let title = tr("notifications.component.currentPercent", arguments: [String(value)]) as NSString
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11),
-            .foregroundColor: NSColor.secondaryLabelColor
-        ]
-        let textSize = title.size(withAttributes: attributes)
-        let x = min(max(2, centerX - textSize.width / 2), bounds.width - textSize.width - 2)
-        title.draw(at: NSPoint(x: x, y: 13), withAttributes: attributes)
-        let triangle = NSBezierPath()
-        triangle.move(to: NSPoint(x: centerX - 4, y: 10))
-        triangle.line(to: NSPoint(x: centerX + 4, y: 10))
-        triangle.line(to: NSPoint(x: centerX, y: 5))
-        triangle.close()
-        NSColor.secondaryLabelColor.setFill()
-        triangle.fill()
+        NSColor.labelColor.withAlphaComponent(0.55).setFill()
+        NSBezierPath(rect: NSRect(x: centerX - 1, y: 0, width: 2, height: bounds.height)).fill()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -507,7 +493,7 @@ final class QuotaColorThresholdSlider: NSControl {
             }
             currentValueMarkerView.isHidden = currentValueMarker == nil
             needsLayout = true
-            invalidateIntrinsicContentSize()
+            synchronizeBoundarySliders()
         }
     }
 
@@ -659,7 +645,7 @@ final class QuotaColorThresholdSlider: NSControl {
         addSubview(rightTrackCover)
         reconcilePassiveKnobViews()
         currentValueMarkerView.isHidden = true
-        addSubview(currentValueMarkerView, positioned: .above, relativeTo: scaleView)
+        addSubview(currentValueMarkerView, positioned: .above, relativeTo: trackView)
         scaleView.positionForValue = { [weak self] value in
             guard let self else { return nil }
             guard let center = self.stableKnobCenter(for: value) else { return nil }
@@ -709,7 +695,7 @@ final class QuotaColorThresholdSlider: NSControl {
     override var intrinsicContentSize: NSSize {
         NSSize(
             width: 300,
-            height: Self.sliderRegionHeight + scaleView.requiredHeight + (currentValueMarker == nil ? 0 : 28)
+            height: Self.sliderRegionHeight + scaleView.requiredHeight
         )
     }
 
@@ -720,7 +706,7 @@ final class QuotaColorThresholdSlider: NSControl {
         let height = min(Self.sliderRegionHeight, max(0, bounds.height))
         return NSRect(
             x: bounds.minX,
-            y: bounds.maxY - height - (currentValueMarker == nil ? 0 : 28),
+            y: bounds.maxY - height,
             width: bounds.width,
             height: height
         )
@@ -776,9 +762,9 @@ final class QuotaColorThresholdSlider: NSControl {
         for slider in boundarySliders.values { slider.frame = sliderFrame }
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
-        currentValueMarkerView.frame = NSRect(x: bounds.minX, y: sliderRegionFrame.maxY + 2, width: bounds.width, height: 26)
         if let currentValueMarker {
-            currentValueMarkerView.value = currentValueMarker
+            let track = stableNativeTrackRect
+            currentValueMarkerView.frame = NSRect(x: 0, y: track.minY - 3, width: bounds.width, height: track.height + 6)
             currentValueMarkerView.centerX = stableKnobCenter(for: axisValue(currentValueMarker)) ?? bounds.midX
         }
         layoutPassiveKnobViews()
@@ -1012,8 +998,9 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard isEnabled, bounds.contains(point),
-              let color = hitThumb(at: point) ?? nearestBoundary(to: point.x),
+        let local = superview.map { convert(point, from: $0) } ?? point
+        guard isEnabled, bounds.contains(local),
+              let color = hitThumb(at: local) ?? nearestBoundary(to: local.x),
               let slider = slider(for: color) else { return nil }
         // Return the exact persistent child so AppKit dispatches the original
         // NSEvent through that stock NSSlider's native tracking path. The
@@ -1145,9 +1132,12 @@ final class QuotaColorThresholdSlider: NSControl {
                 : color == .yellow
                     ? tr("notifications.component.reminderValue", arguments: [String(displayValue)])
                     : tr("notifications.component.secondReminderValue", arguments: [String(displayValue)])
+            let description = currentValueMarker.map {
+                "\(valueDescription) · \(tr("notifications.current_remaining_full", arguments: ["\(axisValue($0))%"]))"
+            } ?? valueDescription
             slider(for: color)?.setAccessibilityLabel(label)
-            slider(for: color)?.setAccessibilityValue(valueDescription)
-            slider(for: color)?.setAccessibilityValueDescription(valueDescription)
+            slider(for: color)?.setAccessibilityValue(description)
+            slider(for: color)?.setAccessibilityValueDescription(description)
             return
         }
         let label: String

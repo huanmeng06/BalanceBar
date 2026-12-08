@@ -190,7 +190,7 @@ final class DashboardNotificationPages: NSObject {
                 makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
                 makeGlobalRule(resourceID: "balance", title: .notificationBalance, kind: .balance, settings: settings)
             ],
-            footnote: tr(.notificationGlobalRulesHint)
+            footnoteLabel: notificationLabel(tr(.notificationGlobalRulesHint), wraps: true)
         )
         rules.footnoteLabel?.settingsSearchID = LocalizationKey.notificationGlobalRulesHint.rawValue
         rules.alphaValue = enabled ? 1 : 0.42
@@ -280,6 +280,7 @@ final class DashboardNotificationPages: NSObject {
 
         let header = DashboardSettingsComponents.makePageHeader(agent.title, subtitle: tr("notifications.agent_page_description"))
         let icon = DashboardRefreshPage.agentIconStrip(agent.iconResourceName.map { [$0] } ?? [], pointSize: 32)
+        header.arrangedSubviews.compactMap { $0 as? NSTextField }.forEach { $0.isSelectable = false }
         let titleLabel = header.arrangedSubviews[0]
         header.removeArrangedSubview(titleLabel)
         titleLabel.removeFromSuperview()
@@ -322,10 +323,10 @@ final class DashboardNotificationPages: NSObject {
     }
 
     private func makeEmptyState(_ agent: BalanceNotificationAgent) -> NSView {
-        let title = NSTextField(wrappingLabelWithString: tr("notifications.empty_title", arguments: [agent.title]))
+        let title = notificationLabel(tr("notifications.empty_title", arguments: [agent.title]), wraps: true)
         title.alignment = .center
         title.font = .systemFont(ofSize: 13, weight: .semibold)
-        let detail = NSTextField(wrappingLabelWithString: tr("notifications.empty_detail", arguments: [agent.title]))
+        let detail = notificationLabel(tr("notifications.empty_detail", arguments: [agent.title]), wraps: true)
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         let open = NSButton(title: tr(.keyDashboardGeneralAndRefreshPagesOpenCcSwitch), target: self, action: #selector(openCCSwitch))
@@ -426,11 +427,16 @@ final class DashboardNotificationPages: NSObject {
                 row.pendingEdits += 1
                 let coordinator = self.coordinator
                 coordinator.performAsync {
-                    coordinator.updateRule(key: key, kind: descriptor.kind, unit: descriptor.unit) { rule in
-                        rule.firstThreshold = first
-                        rule.secondThreshold = second
-                        rule.secondEnabled = second > 0
-                        rule.usesGlobalDefaults = false
+                    let defaults = coordinator.settings.globalThresholds(for: key, kind: descriptor.kind)
+                    if first == defaults.first && second == defaults.second {
+                        coordinator.setRuleUsesGlobalDefaults(true, key: key, kind: descriptor.kind, unit: descriptor.unit)
+                    } else {
+                        coordinator.updateRule(key: key, kind: descriptor.kind, unit: descriptor.unit) { rule in
+                            rule.firstThreshold = first
+                            rule.secondThreshold = second
+                            rule.secondEnabled = second > 0
+                            rule.usesGlobalDefaults = false
+                        }
                     }
                     DispatchQueue.main.async { [weak self, weak row] in
                         guard let row else { return }
@@ -452,7 +458,7 @@ final class DashboardNotificationPages: NSObject {
             }
             return row
         }
-        let waiting = NSTextField(wrappingLabelWithString: tr("notifications.no_resource_data"))
+        let waiting = notificationLabel(tr("notifications.no_resource_data"), wraps: true)
         waiting.textColor = .secondaryLabelColor
         waiting.font = .systemFont(ofSize: 12)
         let stack = NSStackView(views: views.isEmpty ? [waiting] : views)

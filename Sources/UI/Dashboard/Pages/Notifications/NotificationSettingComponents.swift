@@ -1,4 +1,11 @@
 import AppKit
+import QuartzCore
+
+func notificationLabel(_ text: String, wraps: Bool = false) -> NSTextField {
+    let label = wraps ? NSTextField(wrappingLabelWithString: text) : NSTextField(labelWithString: text)
+    label.isSelectable = false
+    return label
+}
 
 protocol NotificationProviderRowContent: AnyObject {
     func setProviderRowEnabled(_ enabled: Bool)
@@ -13,8 +20,8 @@ final class BalanceThresholdPopUps: NSView, NSTextFieldDelegate, NSPopoverDelega
 
     private var firstPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
     private var secondPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let firstLabel = NSTextField(labelWithString: "")
-    private let secondLabel = NSTextField(labelWithString: "")
+    private let firstLabel = notificationLabel("")
+    private let secondLabel = notificationLabel("")
     private let popover = NSPopover()
     private let controls = NSStackView()
     private var popupWidths: [NSLayoutConstraint] = []
@@ -270,7 +277,7 @@ final class BalanceThresholdCustomPopoverController: NSViewController {
         capacityTemplate: DashboardSettingsComponents.amountCapacityTemplate,
         delegate: self
     )
-    private let errorLabel = NSTextField(labelWithString: "")
+    private let errorLabel = notificationLabel("")
     private let completeButton = NSButton(title: tr("notifications.component.complete"), target: nil, action: nil)
     var onComplete: ((Double) -> Void)?
     var onCancel: (() -> Void)?
@@ -286,9 +293,9 @@ final class BalanceThresholdCustomPopoverController: NSViewController {
     required init?(coder: NSCoder) { nil }
 
     override func loadView() {
-        let title = NSTextField(labelWithString: titleText)
+        let title = notificationLabel(titleText)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
-        let unitLabel = NSTextField(labelWithString: unit ?? "USD")
+        let unitLabel = notificationLabel(unit ?? "USD")
         let cancelButton = NSButton(title: tr("notifications.component.cancel"), target: self, action: #selector(cancel))
         completeButton.target = self
         completeButton.action = #selector(finishCustomEntry)
@@ -364,8 +371,7 @@ extension BalanceThresholdCustomPopoverController: NSTextFieldDelegate {
 }
 
 final class NotificationAgentNavigationRow: NSView {
-    private var trackingArea: NSTrackingArea?
-    private let detail = NSTextField(wrappingLabelWithString: "")
+    private let detail = notificationLabel("", wraps: true)
     private let agentTitle: String
     var onOpen: (() -> Void)?
     var isEnabled = true {
@@ -382,7 +388,7 @@ final class NotificationAgentNavigationRow: NSView {
         super.init(frame: .zero)
         let icon = DashboardRefreshPage.agentIconStrip(agent.iconResourceName.map { [$0] } ?? [], pointSize: 20)
         icon.setAccessibilityElement(false)
-        let title = NSTextField(labelWithString: agent.title)
+        let title = notificationLabel(agent.title)
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         detail.stringValue = subtitle
         detail.font = .systemFont(ofSize: 11)
@@ -411,7 +417,6 @@ final class NotificationAgentNavigationRow: NSView {
         setAccessibilityRole(.button)
         setAccessibilityLabel("\(agent.title), \(subtitle)")
         focusRingType = .default
-        wantsLayer = true
     }
 
     required init?(coder: NSCoder) { nil }
@@ -421,18 +426,6 @@ final class NotificationAgentNavigationRow: NSView {
     override func drawFocusRingMask() {
         NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6).fill()
     }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        trackingArea = area
-    }
-    override func mouseEntered(with event: NSEvent) {
-        guard isEnabled else { return }
-        layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.08).cgColor
-    }
-    override func mouseExited(with event: NSEvent) { layer?.backgroundColor = NSColor.clear.cgColor }
     override func mouseDown(with event: NSEvent) { if isEnabled { onOpen?() } }
     override func keyDown(with event: NSEvent) {
         guard isEnabled, let characters = event.charactersIgnoringModifiers,
@@ -456,13 +449,17 @@ final class NotificationProviderDisclosureRow: NSView {
     private static let titleInset = disclosureSize + headerSpacing
 
     private let disclosure = NSButton(title: "", target: nil, action: nil)
-    private let providerLabel = NSTextField(wrappingLabelWithString: "")
+    private let chevron = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
+    private let providerLabel = notificationLabel("", wraps: true)
     private let subtitleLine = NSStackView()
-    private let subtitleLabel = NSTextField(wrappingLabelWithString: "")
+    private let subtitleLabel = notificationLabel("", wraps: true)
     private let toggle = NSSwitch()
     private let contentContainer = NSView()
+    private var collapsedHeight: NSLayoutConstraint?
+    private var expandedContentHeight: CGFloat = 0
+    private var contentOpacity: CGFloat { 1 }
+    private var shouldDimRow: Bool { !isEnabled || !isOn }
     private var headerLine: NSView?
-    private var trackingArea: NSTrackingArea?
     var onToggleExpanded: (() -> Void)?
     var onSwitchChanged: ((Bool) -> Void)?
     var contentView: NSView? { didSet { installContentView() } }
@@ -475,12 +472,17 @@ final class NotificationProviderDisclosureRow: NSView {
         }
     }
     var isExpanded = false { didSet { updateExpandedState() } }
-    var isOn = true { didSet { updateOnState() } }
+    var isOn = true {
+        didSet {
+            alphaValue = shouldDimRow ? 0.42 : 1
+            updateOnState()
+        }
+    }
     var isEnabled = true {
         didSet {
             disclosure.isEnabled = isEnabled
             toggle.isEnabled = isEnabled
-            alphaValue = isEnabled ? 1 : 0.42
+            alphaValue = shouldDimRow ? 0.42 : 1
             updateOnState()
         }
     }
@@ -515,15 +517,25 @@ final class NotificationProviderDisclosureRow: NSView {
             disclosure.widthAnchor.constraint(equalToConstant: Self.disclosureSize),
             disclosure.heightAnchor.constraint(equalToConstant: Self.disclosureSize)
         ])
+        chevron.frame = NSRect(x: 0, y: 0, width: Self.disclosureSize, height: Self.disclosureSize)
+        chevron.imageScaling = .scaleNone
+        chevron.setAccessibilityElement(false)
+        chevron.wantsLayer = true
+        disclosure.addSubview(chevron)
         disclosure.target = self
         disclosure.action = #selector(toggleExpanded)
         disclosure.setAccessibilityElement(true)
-        let tagLabel = SourceAudienceTagView(text: tag ?? "")
+        let tagLabel = SourceAudienceTagView(text: tag ?? "", height: 14, horizontalPadding: 5)
+        for orientation: NSLayoutConstraint.Orientation in [.horizontal, .vertical] {
+            tagLabel.setContentHuggingPriority(.required, for: orientation)
+            tagLabel.setContentCompressionResistancePriority(.required, for: orientation)
+        }
         tagLabel.isHidden = tag == nil
         let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), toggle])
         titleLine.orientation = .horizontal
         titleLine.alignment = .centerY
         titleLine.spacing = Self.headerSpacing
+        titleLine.heightAnchor.constraint(equalToConstant: 24).isActive = true
         subtitleLabel.isHidden = subtitle.isEmpty
         subtitleLine.addArrangedSubview(subtitleLabel)
         subtitleLine.isHidden = subtitle.isEmpty
@@ -532,6 +544,11 @@ final class NotificationProviderDisclosureRow: NSView {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 5
+        stack.distribution = .gravityAreas
+        stack.setHuggingPriority(.required, for: .vertical)
+        stack.detachesHiddenViews = true
+        contentContainer.clipsToBounds = true
+        collapsedHeight = contentContainer.heightAnchor.constraint(equalToConstant: 0)
         for row in [titleLine, subtitleLine, contentContainer] {
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
@@ -549,16 +566,6 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        trackingArea = area
-        wantsLayer = true
-    }
-    override func mouseEntered(with event: NSEvent) { layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.08).cgColor }
-    override func mouseExited(with event: NSEvent) { layer?.backgroundColor = NSColor.clear.cgColor }
     override func mouseDown(with event: NSEvent) {
         toggleExpanded()
     }
@@ -572,12 +579,36 @@ final class NotificationProviderDisclosureRow: NSView {
             return super.hitTest(point)
         }
         let hit = super.hitTest(point)
-        return hit === toggle || hit === disclosure ? hit : self
+        return hit === chevron ? disclosure : (hit === toggle || hit === disclosure ? hit : self)
     }
     @objc private func toggleExpanded() {
         guard isEnabled else { return }
-        isExpanded.toggle()
-        onToggleExpanded?()
+        guard let root = window?.contentView, window?.isVisible == true,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            isExpanded.toggle()
+            onToggleExpanded?()
+            return
+        }
+
+        root.layoutSubtreeIfNeeded()
+        let expanding = !isExpanded
+        if expanding {
+            collapsedHeight?.isActive = true
+            contentContainer.isHidden = false
+            contentContainer.alphaValue = 0
+            root.layoutSubtreeIfNeeded()
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            context.allowsImplicitAnimation = true
+            isExpanded = expanding
+            onToggleExpanded?()
+            root.layoutSubtreeIfNeeded()
+        } completionHandler: { [weak self] in
+            guard let self else { return }
+            if !isExpanded { contentContainer.isHidden = true }
+        }
     }
     @objc private func switchChanged() {
         guard isEnabled else { return }
@@ -586,16 +617,29 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 
     private func updateExpandedState() {
-        contentContainer.isHidden = !isExpanded
+        contentContainer.isHidden = false
+        collapsedHeight?.isActive = true
+        let animationEnabled = NSAnimationContext.current.allowsImplicitAnimation
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && window?.isVisible == true
+        let targetHeight = isExpanded ? expandedContentHeight : 0
+        if animationEnabled {
+            contentContainer.animator().alphaValue = isExpanded ? contentOpacity : 0
+            collapsedHeight?.animator().constant = targetHeight
+            chevron.animator().frameCenterRotation = isExpanded ? -90 : 0
+        } else {
+            collapsedHeight?.constant = targetHeight
+            contentContainer.alphaValue = isExpanded ? contentOpacity : 0
+            chevron.frameCenterRotation = isExpanded ? -90 : 0
+            contentContainer.isHidden = !isExpanded
+        }
         disclosure.setAccessibilityLabel(tr(isExpanded ? "notifications.component.collapseProvider" : "notifications.component.expandProvider", arguments: [providerLabel.stringValue]))
         disclosure.setAccessibilityExpanded(isExpanded)
-        disclosure.image = NSImage(systemSymbolName: isExpanded ? "chevron.down" : "chevron.right",
-                                   accessibilityDescription: nil)
         disclosure.state = isExpanded ? .on : .off
     }
     private func updateOnState() {
         toggle.state = isOn ? .on : .off
-        contentContainer.alphaValue = isEnabled && !isOn ? 0.42 : 1
+        contentContainer.alphaValue = isExpanded ? contentOpacity : 0
         if isOn && isEnabled {
             restoreContentControlStates()
         } else {
@@ -609,13 +653,20 @@ final class NotificationProviderDisclosureRow: NSView {
         guard let contentView else { return }
         contentView.translatesAutoresizingMaskIntoConstraints = false
         contentContainer.addSubview(contentView)
+        let bottom = contentView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
+        bottom.priority = .defaultHigh
         NSLayoutConstraint.activate([
             contentView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor, constant: Self.titleInset),
             contentView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
             contentView.topAnchor.constraint(equalTo: contentContainer.topAnchor),
-            contentView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
+            bottom
         ])
         updateOnState()
+        collapsedHeight?.isActive = false
+        expandedContentHeight = max(contentView.fittingSize.height, contentContainer.fittingSize.height)
+        collapsedHeight?.constant = 0
+        collapsedHeight?.isActive = true
+        updateExpandedState()
     }
     private var contentControlEnabledStates: [ObjectIdentifier: (NSControl, Bool)] = [:]
 
@@ -659,9 +710,9 @@ final class NotificationPermissionBanner: NSView {
         super.init(frame: frameRect)
         let icon = NSImageView(image: NSImage(systemSymbolName: "bell.slash", accessibilityDescription: nil) ?? NSImage())
         icon.contentTintColor = .systemOrange
-        let title = NSTextField(labelWithString: tr("notifications.component.permissionTitle"))
+        let title = notificationLabel(tr("notifications.component.permissionTitle"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
-        let detail = NSTextField(wrappingLabelWithString: tr("notifications.component.permissionBody"))
+        let detail = notificationLabel(tr("notifications.component.permissionBody"), wraps: true)
         detail.font = .systemFont(ofSize: 11)
         detail.textColor = .secondaryLabelColor
         let text = NSStackView(views: [title, detail])

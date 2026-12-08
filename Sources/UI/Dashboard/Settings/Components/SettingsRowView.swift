@@ -291,6 +291,8 @@ final class SettingsRowView: NSView {
 
     private let rowMinimumHeight: CGFloat
     private let rowVerticalPadding: CGFloat
+    private let rowBottomPadding: CGFloat
+    private let alignAccessoryWithTitle: Bool
     private let forceDedicatedControlRow: Bool
 
     let contentStack = NSStackView()
@@ -336,7 +338,9 @@ final class SettingsRowView: NSView {
         minimumHeight: CGFloat = SettingsRowView.minimumHeight,
         verticalPadding: CGFloat = SettingsRowView.verticalPadding,
         forceDedicatedControlRow: Bool = false,
-        leadingAccessory: NSView? = nil
+        leadingAccessory: NSView? = nil,
+        bottomPadding: CGFloat? = nil,
+        alignAccessoryWithTitle: Bool = false
     ) {
         ownsTitleLabel = titleLabel == nil
         ownsDetailLabel = detailLabel == nil
@@ -346,6 +350,8 @@ final class SettingsRowView: NSView {
         self.accessoryView = accessoryView
         rowMinimumHeight = max(0, minimumHeight)
         rowVerticalPadding = max(0, verticalPadding)
+        rowBottomPadding = max(0, bottomPadding ?? verticalPadding)
+        self.alignAccessoryWithTitle = alignAccessoryWithTitle
         self.forceDedicatedControlRow = forceDedicatedControlRow
         self.leadingAccessory = leadingAccessory
         super.init(frame: .zero)
@@ -604,7 +610,7 @@ final class SettingsRowView: NSView {
                 + DashboardSettingsComponents.settingsRowContentControlSpacing
                 + accessoryHeight
             : max(labelsHeight, accessoryHeight)
-        return max(rowMinimumHeight, contentHeight + rowVerticalPadding * 2)
+        return max(rowMinimumHeight, contentHeight + rowVerticalPadding + rowBottomPadding)
     }
 
     /// Returns true when the solved wrapping width changed in this layout.
@@ -875,7 +881,7 @@ final class SettingsRowView: NSView {
                 ),
                 labelsContainer.centerYAnchor.constraint(equalTo: contentStack.centerYAnchor),
                 accessory.trailingAnchor.constraint(equalTo: contentStack.trailingAnchor),
-                accessory.centerYAnchor.constraint(equalTo: contentStack.centerYAnchor),
+                accessory.centerYAnchor.constraint(equalTo: alignAccessoryWithTitle ? titleLabel.centerYAnchor : contentStack.centerYAnchor),
                 contentStack.heightAnchor.constraint(greaterThanOrEqualTo: labelsContainer.heightAnchor),
                 contentStack.heightAnchor.constraint(greaterThanOrEqualTo: accessory.heightAnchor)
             ]
@@ -935,12 +941,12 @@ final class SettingsRowView: NSView {
             ),
             contentStack.bottomAnchor.constraint(
                 lessThanOrEqualTo: bottomAnchor,
-                constant: -rowVerticalPadding
+                constant: -rowBottomPadding
             ),
             heightAnchor.constraint(greaterThanOrEqualToConstant: rowMinimumHeight),
             heightAnchor.constraint(
                 greaterThanOrEqualTo: contentStack.heightAnchor,
-                constant: rowVerticalPadding * 2
+                constant: rowVerticalPadding + rowBottomPadding
             ),
         ]
         NSLayoutConstraint.activate(constraints)

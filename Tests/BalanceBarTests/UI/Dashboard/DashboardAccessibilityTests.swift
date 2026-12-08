@@ -15,6 +15,9 @@ final class DashboardAccessibilityTests: XCTestCase {
         let toggle = try XCTUnwrap(descendant(in: provider, as: NSSwitch.self))
         let disclosure = try XCTUnwrap(descendant(in: provider, as: NSButton.self))
         let titleX = title.convert(title.bounds, to: provider).minX
+        let header = try XCTUnwrap(title.superview)
+        let headerFrame = header.frame
+        let toggleFrame = toggle.frame
         XCTAssertEqual(titleX, subtitle.convert(subtitle.bounds, to: provider).minX, accuracy: 0.5)
         XCTAssertEqual(disclosure.convert(disclosure.bounds, to: provider).minX, SettingsRowView.horizontalPadding, accuracy: 0.5)
         XCTAssertEqual(provider.bounds.maxX - toggle.convert(toggle.bounds, to: provider).maxX,
@@ -24,6 +27,18 @@ final class DashboardAccessibilityTests: XCTestCase {
         provider.layoutSubtreeIfNeeded()
         XCTAssertEqual(title.convert(title.bounds, to: provider).minX, titleX, accuracy: 0.5)
         XCTAssertEqual(disclosure.frame.width, 16, accuracy: 0.5)
+        XCTAssertEqual(header.frame, headerFrame)
+        XCTAssertEqual(toggle.frame, toggleFrame)
+    }
+
+    func testCollapsedNotificationProviderFitsOnlyHeaderAndSummary() {
+        let provider = NotificationProviderDisclosureRow(providerName: "Claude Relay", subtitle: "API balance ¥0.32 · Follows defaults")
+        provider.contentView = NSView(frame: .zero)
+        provider.isExpanded = false
+        provider.layoutSubtreeIfNeeded()
+        let header = provider.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews.first
+        XCTAssertLessThanOrEqual(provider.fittingSize.height,
+                                 (header?.fittingSize.height ?? 24) + provider.subviews.first!.fittingSize.height + 2 * SettingsRowView.verticalPadding + 8)
     }
 
     func testNotificationProviderAndParentDisabledTogetherDimResourceOnlyOnce() {
@@ -212,7 +227,11 @@ final class DashboardAccessibilityTests: XCTestCase {
 
         XCTAssertEqual(slider.debugCurrentValueMarkerCenter, slider.debugRenderedColorBoundaryCenters[.red] ?? -1, accuracy: 1)
         XCTAssertFalse(slider.debugCurrentValueMarkerReceivesEvents)
-        XCTAssertEqual(slider.intrinsicContentSize.height, 34 + slider.debugScaleRequiredHeight + 28, accuracy: 1)
+        XCTAssertTrue(
+            try XCTUnwrap(slider.nativeThumbSliders.first?.accessibilityValueDescription() as? String)
+                .contains(tr("notifications.current_remaining_full", arguments: ["40%"]))
+        )
+        XCTAssertEqual(slider.intrinsicContentSize.height, 34 + slider.debugScaleRequiredHeight, accuracy: 1)
     }
 
     func testNotificationBalancePopUpsExposePresetsValidationAndZeroSelection() {

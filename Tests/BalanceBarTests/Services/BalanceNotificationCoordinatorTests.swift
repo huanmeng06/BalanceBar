@@ -3,6 +3,27 @@ import XCTest
 @testable import BalanceBar
 
 extension BalanceNotificationCoordinatorTests {
+    func testClaudeModelWindowsRemainInSnapshotButAreExcludedFromAlerts() throws {
+        let suite = "BalanceNotificationCoordinatorTests.ClaudeModelWindows.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        coordinator.setGlobalEnabled(true)
+        let quota = try OfficialQuotaResponseParser.parse(object: [
+            "five_hour": ["utilization": 10],
+            "seven_day": ["utilization": 12],
+            "seven_day_sonnet": ["utilization": 99],
+            "seven_day_opus": ["utilization": 99]
+        ], client: .claude)
+        XCTAssertEqual(quota.windows.count, 4)
+        coordinator.process(snapshot: .official("Claude", 90, "Weekly", nil, Date(), windows: quota.windows),
+                            agent: .claude, providerID: "claude")
+        XCTAssertEqual(coordinator.resourceDescriptors(agent: .claude, providerID: "claude").map(\.key.resourceID),
+                       ["five-hour", "weekly"])
+        XCTAssertTrue(client.deliveries.isEmpty)
+    }
+
     private func legacyData(from settings: BalanceNotificationSettings) throws -> Data {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
         object.removeValue(forKey: "unlistedProvidersEnabled")
