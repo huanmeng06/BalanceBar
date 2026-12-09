@@ -247,6 +247,13 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(inputs.map(\.stringValue), ["7.00", "2.00"])
         XCTAssertTrue(labels.contains { $0.stringValue == "CNY" })
 
+        let steppers = descendants(of: fields, as: NSStepper.self)
+        XCTAssertEqual(steppers.count, 2)
+        XCTAssertEqual(steppers.map(\.controlSize), [.regular, .regular])
+        XCTAssertEqual(steppers.map(\.increment), [0.10, 0.10])
+        XCTAssertEqual(steppers.map(\.doubleValue), [7, 2])
+        XCTAssertTrue(descendants(of: fields, as: NSButton.self).isEmpty)
+
         var changes: [[Double]] = []
         fields.onChange = { changes.append([$0, $1]) }
         fields.enterForTesting("2", second: false)
@@ -263,8 +270,15 @@ final class DashboardAccessibilityTests: XCTestCase {
         fields.stepForTesting(second: false, up: false)
         XCTAssertEqual(changes, [[7, 2.15], [7, 2.25], [6.90, 2.25]])
         XCTAssertEqual(fields.errorForTesting, "")
+        fields.apply(first: 2.30, second: 2.25, unit: "CNY")
+        fields.stepForTesting(second: true, up: true)
+        fields.stepForTesting(second: false, up: false)
+        XCTAssertEqual(changes.count, 3)
+        XCTAssertEqual(steppers.map(\.doubleValue), [2.30, 2.25])
+        XCTAssertEqual(fields.errorForTesting, "")
         fields.enterForTesting("0", second: false)
         XCTAssertEqual(changes.last, [0, 0])
+        XCTAssertFalse(steppers.last?.isEnabled ?? true)
         XCTAssertFalse(fields.isSecondEnabledForTesting)
         XCTAssertEqual(inputs.last?.stringValue, "")
     }
@@ -340,6 +354,8 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertTrue(provider.isExpanded)
         XCTAssertEqual(toggle.accessibilityLabel(), tr("notifications.component.providerReminder", arguments: ["OpenAI"]))
 
+        // The page clears the status while an enabled provider is expanded,
+        // and can still supply an Off subtitle when the switch is disabled.
         provider.subtitle = ""
         XCTAssertTrue(provider.subtitleIsHiddenForTesting)
         provider.subtitle = "Warning"

@@ -16,7 +16,7 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     private var fields: [NSTextField] = []
     private var labels: [NSTextField] = []
     private var editorWidths: [NSLayoutConstraint] = []
-    private var buttons: [[NSButton]] = []
+    private var steppers: [NSStepper] = []
     private var units: [NSTextField] = []
     private let error = notificationLabel("", wraps: true)
     private var editingEnabled = true
@@ -44,22 +44,26 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
             label.setContentHuggingPriority(.defaultLow, for: .horizontal)
             labels.append(label)
             let currency = notificationLabel("")
-            let steps = [-1, 1].map { direction in
-                let button = NSButton(title: direction < 0 ? "−" : "+", target: self, action: #selector(step(_:)))
-                button.controlSize = .small
-                button.tag = index * 2 + (direction > 0 ? 1 : 0)
-                button.setAccessibilityLabel("\(title), \(direction < 0 ? "−" : "+")0.10")
-                return button
-            }
+            let stepper = NSStepper()
+            stepper.controlSize = .regular
+            stepper.minValue = 0
+            stepper.maxValue = Double.greatestFiniteMagnitude
+            stepper.increment = 0.10
+            stepper.valueWraps = false
+            stepper.tag = index
+            stepper.target = self
+            stepper.action = #selector(step(_:))
+            stepper.setAccessibilityLabel(title)
             let editor = DashboardSettingsComponents.makeNumericTextField(
-                capacityTemplate: "0000.00", trailingViews: [currency] + steps, delegate: self
+                capacityTemplate: "0000.00", trailingViews: [stepper, currency], delegate: self
             )
+            editor.setCustomSpacing(2, after: editor.field)
             let editorWidth = editor.widthAnchor.constraint(equalToConstant: 0)
             editorWidths.append(editorWidth)
             editor.field.tag = index
             editor.field.setAccessibilityLabel(title)
             fields.append(editor.field)
-            buttons.append(steps)
+            steppers.append(stepper)
             units.append(currency)
 
             let line = NSView()
@@ -135,8 +139,8 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
         for index in fields.indices {
             units[index].stringValue = currency
             let editorWidth = fields[index].constraints.first { $0.firstAttribute == .width }?.constant ?? 0
-            let trailing = [units[index] as NSControl] + buttons[index]
-            editorWidths[index].constant = editorWidth + trailing.reduce(0) { $0 + ceil($1.intrinsicContentSize.width) } + 18
+            editorWidths[index].constant = editorWidth + ceil(steppers[index].intrinsicContentSize.width)
+                + ceil(units[index].intrinsicContentSize.width) + 8
             editorWidths[index].isActive = true
         }
         updateControls()
@@ -155,20 +159,19 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
                 field.stringValue = index == 1 && values[0] == 0 ? "" : String(format: "%.2f", values[index])
             }
             if field.isEnabled != available { field.isEnabled = available }
-            for (offset, button) in buttons[index].enumerated() {
-                let next = steppedValue(index, direction: offset == 0 ? -1 : 1)
-                button.isEnabled = available && next != values[index] && validationError(next, at: index) == nil
-            }
+            steppers[index].isEnabled = available
+            steppers[index].doubleValue = values[index]
         }
     }
 
-    private func steppedValue(_ index: Int, direction: Double) -> Double {
-        (max(0, values[index] + direction * 0.10) * 100).rounded() / 100
-    }
-
-    @objc private func step(_ sender: NSButton) {
-        let index = sender.tag / 2
-        commit(steppedValue(index, direction: sender.tag.isMultiple(of: 2) ? -1 : 1), at: index)
+    @objc private func step(_ sender: NSStepper) {
+        let index = sender.tag
+        let value = (sender.doubleValue * 100).rounded() / 100
+        guard fields[index].isEnabled, value != values[index], validationError(value, at: index) == nil else {
+            sender.doubleValue = values[index]
+            return
+        }
+        commit(value, at: index)
     }
 
     private func amount(from input: String) -> Double? {
@@ -238,7 +241,52 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     }
 
     func stepForTesting(second: Bool, up: Bool) {
-        buttons[second ? 1 : 0][up ? 1 : 0].performClick(nil)
+        let stepper = steppers[second ? 1 : 0]
+        guard stepper.isEnabled else { return }
+        stepper.doubleValue = max(stepper.minValue, stepper.doubleValue + (up ? stepper.increment : -stepper.increment))
+        stepper.sendAction(stepper.action, to: stepper.target)
+    }
+}
+
+final class NotificationProviderMessages: NSStackView {
+    static let spacing: CGFloat = 7
+    private let failure = notificationLabel("", wraps: true)
+    private let showsWaiting: Bool
+
+    init(showsWaiting: Bool) {
+        self.showsWaiting = showsWaiting
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = Self.spacing
+        edgeInsets.left = SettingsRowView.horizontalPadding
+        detachesHiddenViews = true
+        if showsWaiting { addMessage(notificationLabel(tr("notifications.no_resource_data"), wraps: true), color: .secondaryLabelColor) }
+        addMessage(failure, color: .systemOrange)
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func addMessage(_ label: NSTextField, color: NSColor) {
+        label.textColor = color
+        label.font = .systemFont(ofSize: 12)
+        addArrangedSubview(label)
+        label.widthAnchor.constraint(equalTo: widthAnchor, constant: -SettingsRowView.horizontalPadding).isActive = true
+    }
+
+    func setFailure(_ reason: String?) {
+        failure.stringValue = reason ?? ""
+        failure.isHidden = reason == nil
+        isHidden = !showsWaiting && reason == nil
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width - SettingsRowView.horizontalPadding
+        guard width > 0 else { return }
+        for case let label as NSTextField in arrangedSubviews where abs(label.preferredMaxLayoutWidth - width) > 0.5 {
+            label.preferredMaxLayoutWidth = width
+        }
     }
 }
 

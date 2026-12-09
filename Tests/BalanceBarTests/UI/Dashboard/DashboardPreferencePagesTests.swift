@@ -128,6 +128,9 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(master.sendAction(master.action, to: master.target))
         waitForNotificationUpdates(coordinator)
         XCTAssertFalse(coordinator.settings.globalEnabled)
+        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue == tr(.notificationGlobalDescription)
+        })
         XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSSwitch }.first === master)
         let disabledAgents = descendants(of: page).compactMap { $0 as? NotificationAgentNavigationRow }
         XCTAssertEqual(disabledAgents.count, 3)
@@ -327,17 +330,34 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(opened)
         pages.showAgent(.claude)
         let provider = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first)
+        let disclosure = try XCTUnwrap(descendants(of: provider).compactMap { $0 as? NSButton }.first)
+        func toggleDisclosure() {
+            XCTAssertTrue(disclosure.sendAction(disclosure.action, to: disclosure.target))
+        }
+        func visibleLabel(_ text: String) -> NSTextField? {
+            descendants(of: provider).compactMap { $0 as? NSTextField }.first {
+                $0.stringValue == text && !$0.isHiddenOrHasHiddenAncestor
+            }
+        }
+        let waitingText = tr("notifications.no_resource_data")
+        let failedText = tr("notifications.provider_stale")
+        XCTAssertTrue(provider.subtitleIsHiddenForTesting)
+        XCTAssertNotNil(visibleLabel(waitingText))
+        toggleDisclosure()
         XCTAssertEqual(provider.subtitle, tr("notifications.provider_waiting"))
-        XCTAssertTrue(descendants(of: provider).compactMap { $0 as? NSTextField }.contains {
-            $0.stringValue == tr("notifications.no_resource_data")
-        })
+        XCTAssertFalse(provider.subtitleIsHiddenForTesting)
+        XCTAssertNil(visibleLabel(waitingText))
 
         let snapshot = notificationSnapshot(remaining: 42)
         coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"], reason: "Network unavailable")
         waitForNotificationUpdates(coordinator)
-        XCTAssertTrue(descendants(of: provider).compactMap { $0 as? NSTextField }.contains {
-            $0.stringValue.contains("Network unavailable")
-        })
+        XCTAssertEqual(provider.subtitle, failedText)
+        XCTAssertTrue(provider.subtitleUsesWarningColor)
+        toggleDisclosure()
+        XCTAssertTrue(provider.subtitleIsHiddenForTesting)
+        XCTAssertNotNil(visibleLabel(waitingText))
+        XCTAssertEqual(visibleLabel("Network unavailable")?.textColor, .systemOrange)
+
         coordinator.process(snapshot: snapshot, agent: .claude, providerID: "cloud")
         waitForNotificationUpdates(coordinator)
         let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
@@ -345,7 +365,13 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(row.slider?.currentValueMarker, 42)
         coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"])
         waitForNotificationUpdates(coordinator)
-        XCTAssertEqual(provider.subtitle, tr("notifications.provider_stale"))
+        XCTAssertTrue(provider.subtitleIsHiddenForTesting)
+        XCTAssertEqual(visibleLabel(failedText)?.textColor, .systemOrange)
+        XCTAssertNil(visibleLabel(waitingText))
+        toggleDisclosure()
+        XCTAssertEqual(provider.subtitle, failedText)
+        XCTAssertTrue(provider.subtitleUsesWarningColor)
+        toggleDisclosure()
         XCTAssertNil(row.slider?.currentValueMarker)
         XCTAssertEqual(row.slider?.isEnabled, true)
 
