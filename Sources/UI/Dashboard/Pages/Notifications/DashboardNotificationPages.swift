@@ -443,7 +443,8 @@ final class DashboardNotificationPages: NSObject {
         resourceRows = resourceRows.filter { $0.key.providerID != providerID }
         let views: [NSView] = descriptors.map { descriptor in
             let key = descriptor.key
-            let row = ResourceRuleRow(title: resourceTitle(descriptor), kind: descriptor.kind, unit: descriptor.unit)
+            let row = ResourceRuleRow(title: resourceTitle(descriptor), kind: descriptor.kind, unit: descriptor.unit,
+                                      isInsideProviderCard: true)
             resourceRows[key] = row
             applyResource(descriptor, to: row, settings: settings)
             row.onChange = { [weak self, weak row] first, second in

@@ -31,6 +31,60 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(toggle.frame, toggleFrame)
     }
 
+    func testNotificationProviderTypographyFitsLongNamesAndWrappedSummary() throws {
+        let name = "Claude Team · Platform Operations (platform-operations@example.com)"
+        let summary = "Last refresh failed · " + String(repeating: "The service is temporarily unavailable. ", count: 4)
+        let row = NotificationProviderDisclosureRow(providerName: name, subtitle: summary, tag: "In use")
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 512, height: 300))
+        row.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: host.topAnchor),
+            row.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: host.trailingAnchor)
+        ])
+        for _ in 0..<3 { host.layoutSubtreeIfNeeded() }
+        let labels = descendants(of: row, as: NSTextField.self)
+        let title = try XCTUnwrap(labels.first { $0.stringValue == name })
+        let subtitle = try XCTUnwrap(labels.first { $0.stringValue == summary })
+        let tag = try XCTUnwrap(descendant(in: row, as: SourceAudienceTagView.self))
+        let toggle = try XCTUnwrap(descendant(in: row, as: NSSwitch.self))
+        XCTAssertEqual(title.font?.pointSize, 14)
+        XCTAssertEqual(subtitle.font?.pointSize, 12)
+        XCTAssertGreaterThan(title.frame.height, 24)
+        XCTAssertGreaterThan(subtitle.frame.height, 24)
+        XCTAssertLessThan(title.convert(title.bounds, to: row).maxX, tag.convert(tag.bounds, to: row).minX)
+        XCTAssertLessThan(tag.convert(tag.bounds, to: row).maxX, toggle.convert(toggle.bounds, to: row).minX)
+        for label in [title, subtitle] {
+            let cell = try XCTUnwrap(label.cell)
+            let required = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.bounds.width, height: 1000))
+            XCTAssertGreaterThanOrEqual(label.bounds.height + 1, required.height)
+            XCTAssertTrue(row.bounds.contains(label.convert(label.bounds, to: row)))
+        }
+        row.accentSubtitleSuffix("temporarily unavailable.")
+        XCTAssertEqual((subtitle.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 12)
+    }
+
+    func testNotificationResourceTypographyUsesItsPlacement() throws {
+        for isInsideProviderCard in [false, true] {
+            let quota = ResourceRuleRow(title: "5-hour quota", kind: .quotaPercent, unit: nil,
+                                        isInsideProviderCard: isInsideProviderCard)
+            let balance = ResourceRuleRow(title: "API balance", kind: .balance, unit: "USD",
+                                          isInsideProviderCard: isInsideProviderCard)
+            quota.apply(first: 20, second: 0, canRestore: false)
+            balance.apply(first: 5, second: 0, detail: NSAttributedString(string: "Current $1.49"), canRestore: false)
+            for row in [quota, balance] {
+                XCTAssertEqual(row.heading.titleLabel.font?.pointSize, isInsideProviderCard ? 13 : 14)
+            }
+            let explanation = try XCTUnwrap(descendants(of: quota, as: NSTextField.self).first {
+                $0.stringValue == tr("notifications.quota_once", arguments: ["20%"])
+            })
+            let current = try XCTUnwrap(balance.heading.titleAccessory as? NSTextField)
+            XCTAssertEqual(explanation.font?.pointSize, 12)
+            XCTAssertEqual(current.font?.pointSize, 12)
+        }
+    }
+
     func testCollapsedNotificationProviderFitsOnlyHeaderAndSummary() {
         let provider = NotificationProviderDisclosureRow(providerName: "Claude Relay", subtitle: "API balance ¥0.32 · Follows defaults")
         provider.contentView = NSView(frame: .zero)

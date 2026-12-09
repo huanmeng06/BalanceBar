@@ -340,7 +340,8 @@ final class SettingsRowView: NSView {
         forceDedicatedControlRow: Bool = false,
         leadingAccessory: NSView? = nil,
         bottomPadding: CGFloat? = nil,
-        alignAccessoryWithTitle: Bool = false
+        alignAccessoryWithTitle: Bool = false,
+        titleFont: NSFont = .systemFont(ofSize: 14, weight: .semibold)
     ) {
         ownsTitleLabel = titleLabel == nil
         ownsDetailLabel = detailLabel == nil
@@ -358,6 +359,7 @@ final class SettingsRowView: NSView {
         settingsSearchID = searchID?.rawValue
         configure(
             title: title,
+            titleFont: titleFont,
             detail: detail,
             titleAccessory: titleAccessory,
             accessoryView: accessoryView
@@ -773,6 +775,7 @@ final class SettingsRowView: NSView {
 
     private func configure(
         title: String,
+        titleFont: NSFont,
         detail: String?,
         titleAccessory: NSView?,
         accessoryView: NSView?
@@ -788,7 +791,7 @@ final class SettingsRowView: NSView {
         configureLabel(
             titleLabel,
             text: title,
-            font: .systemFont(ofSize: 14, weight: .semibold),
+            font: titleFont,
             color: .labelColor,
             overwriteContent: ownsTitleLabel
         )

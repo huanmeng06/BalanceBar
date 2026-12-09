@@ -18,24 +18,26 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     var onChange: ((Double, Double) -> Void)?
     var onRestore: (() -> Void)?
 
-    init(title: String, searchID: LocalizationKey? = nil, kind: BalanceNotificationResourceKind, unit: String?) {
+    init(title: String, searchID: LocalizationKey? = nil, kind: BalanceNotificationResourceKind, unit: String?,
+         isInsideProviderCard: Bool = false) {
         self.kind = kind
         self.unit = unit
         restoreButton = NSButton(title: DashboardSettingsFormattedCopy.restoreDefaultsTitle(), target: nil, action: nil)
         DashboardMenuPage.configureQuotaColorResetButton(restoreButton)
+        let titleFont = NSFont.systemFont(ofSize: isInsideProviderCard ? 13 : 14, weight: .semibold)
         if kind == .quotaPercent {
             slider = QuotaColorThresholdSlider(configuration: .default)
             slider?.allowsZeroBoundaries = true
             balanceFields = nil
             heading = SettingsRowView(
                 title: title, accessoryView: restoreButton, minimumHeight: 25,
-                bottomPadding: 0, alignAccessoryWithTitle: true
+                bottomPadding: 0, alignAccessoryWithTitle: true, titleFont: titleFont
             )
         } else {
             slider = nil
             balanceFields = BalanceThresholdFields(unit: unit)
             heading = SettingsRowView(title: title, titleAccessory: currentBalance, accessoryView: restoreButton,
-                                      minimumHeight: 25, bottomPadding: 4, alignAccessoryWithTitle: true)
+                                      minimumHeight: 25, bottomPadding: 4, alignAccessoryWithTitle: true, titleFont: titleFont)
         }
 
         super.init(frame: .zero)
@@ -52,7 +54,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             body.edgeInsets = NSEdgeInsets(top: 0, left: SettingsRowView.horizontalPadding,
                                           bottom: SettingsRowView.verticalPadding, right: SettingsRowView.horizontalPadding)
             body.spacing = 5
-            explanation.font = .systemFont(ofSize: 11)
+            explanation.font = .systemFont(ofSize: 12)
             explanation.textColor = .secondaryLabelColor
             addArrangedSubview(body)
             body.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
@@ -64,7 +66,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         }
         if let balanceFields {
             currentBalance.textColor = .secondaryLabelColor
-            currentBalance.font = .systemFont(ofSize: 11)
+            currentBalance.font = .systemFont(ofSize: 12)
             let body = NSStackView(views: [balanceFields])
             body.orientation = .vertical
             body.edgeInsets = NSEdgeInsets(top: 0, left: SettingsRowView.horizontalPadding,

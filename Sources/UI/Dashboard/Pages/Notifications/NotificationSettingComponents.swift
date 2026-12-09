@@ -409,7 +409,9 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 
     func accentSubtitleSuffix(_ suffix: String) {
-        let copy = NSMutableAttributedString(string: subtitle)
+        let copy = NSMutableAttributedString(string: subtitle, attributes: [
+            .font: subtitleLabel.font ?? NSFont.systemFont(ofSize: 12)
+        ])
         let range = (subtitle as NSString).range(of: suffix, options: .backwards)
         guard range.location != NSNotFound else { return }
         copy.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: range)
@@ -433,11 +435,11 @@ final class NotificationProviderDisclosureRow: NSView {
     init(providerName: String, subtitle: String = "", tag: String? = nil) {
         super.init(frame: .zero)
         providerLabel.stringValue = providerName
-        providerLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        providerLabel.font = .systemFont(ofSize: 14, weight: .semibold)
         providerLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         self.subtitle = subtitle
         subtitleLabel.stringValue = subtitle
-        subtitleLabel.font = .systemFont(ofSize: 11)
+        subtitleLabel.font = .systemFont(ofSize: 12)
         toggle.controlSize = .small
         toggle.target = self
         toggle.action = #selector(switchChanged)
@@ -466,9 +468,10 @@ final class NotificationProviderDisclosureRow: NSView {
         tagLabel.isHidden = tag == nil
         let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), toggle])
         titleLine.orientation = .horizontal
+        titleLine.distribution = .fill
         titleLine.alignment = .centerY
         titleLine.spacing = Self.headerSpacing
-        titleLine.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        titleLine.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
         subtitleLabel.isHidden = subtitle.isEmpty
         subtitleLine.addArrangedSubview(subtitleLabel)
         subtitleLine.isHidden = subtitle.isEmpty
@@ -613,9 +616,18 @@ final class NotificationProviderDisclosureRow: NSView {
 
     override func layout() {
         super.layout()
-        let width = max(0, bounds.width - 2 * SettingsRowView.horizontalPadding - Self.titleInset)
-        if width > 0, abs(subtitleLabel.preferredMaxLayoutWidth - width) > 0.5 {
-            subtitleLabel.preferredMaxLayoutWidth = width
+        let nameWidth = providerLabel.bounds.width
+        let subtitleWidth = max(0, bounds.width - 2 * SettingsRowView.horizontalPadding - Self.titleInset)
+        guard (nameWidth > 1 && abs(providerLabel.preferredMaxLayoutWidth - nameWidth) > 0.5)
+            || (subtitleWidth > 1 && abs(subtitleLabel.preferredMaxLayoutWidth - subtitleWidth) > 0.5) else { return }
+        // NSTextField invalidates its intrinsic size when the wrap width changes.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let widths = [providerLabel.bounds.width, max(0, bounds.width - 2 * SettingsRowView.horizontalPadding - Self.titleInset)]
+            for (label, width) in zip([providerLabel, subtitleLabel], widths)
+                where width > 1 && abs(label.preferredMaxLayoutWidth - width) > 0.5 {
+                label.preferredMaxLayoutWidth = width
+            }
         }
     }
 
