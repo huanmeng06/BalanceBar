@@ -440,6 +440,35 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertTrue(second.hitTest(contentPoint) === contentButton)
     }
 
+    func testProviderContentClickCommitsBalanceWithoutCollapsing() throws {
+        let provider = NotificationProviderDisclosureRow(providerName: "Claude Relay")
+        let amounts = BalanceThresholdFields(unit: "USD")
+        amounts.apply(first: 5, second: 0, unit: "USD")
+        provider.contentView = amounts
+        provider.isExpanded = true
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 450, height: 180),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = provider
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+        let input = try XCTUnwrap(descendants(of: amounts, as: NSTextField.self).filter(\.isEditable).last)
+        XCTAssertTrue(window.makeFirstResponder(input))
+        let editor = try XCTUnwrap(input.currentEditor())
+        editor.string = "0.10"
+        var saved: [Double]?
+        amounts.onChange = { saved = [$0, $1] }
+        let point = amounts.convert(NSPoint(x: amounts.bounds.midX, y: amounts.bounds.midY), to: nil)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+
+        // A descendant without its own mouse handler forwards the event here.
+        provider.mouseDown(with: event)
+
+        XCTAssertTrue(provider.isExpanded)
+        XCTAssertNil(input.currentEditor())
+        XCTAssertEqual(saved, [5, 0.10])
+    }
+
     func testNotificationPermissionBannerCallsItsAction() throws {
         let banner = NotificationPermissionBanner(frame: NSRect(x: 0, y: 0, width: 460, height: 70))
         let button = try XCTUnwrap(descendant(in: banner, as: NSButton.self))
