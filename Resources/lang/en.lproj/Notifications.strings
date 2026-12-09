@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "Using default rules";
 
 "notifications.permission_state" = "System notifications are off";
-"notifications.agent_page_description" = "Set reminders for each provider. Quotas without custom rules use the default rules.";
+"notifications.agent_page_description" = "Quotas without custom rules use the defaults on the Notifications page.";
 "notifications.restore_default_rules_title" = "Restore default rules";
 "notifications.restore_default_rules_detail" = "Custom rules for all providers will be removed.";
 "notifications.restore_default_rules_message" = "Restore default rules for %1$@?";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "Restore…";
 "notifications.empty_title" = "No %1$@ providers";
 "notifications.empty_detail" = "Providers you add in CC Switch appear here.";
+"notifications.component.offPlaceholder" = "Off";
+"notifications.providers_all_on" = "Turn all on";
+"notifications.providers_all_off" = "Turn all off";

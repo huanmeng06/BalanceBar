@@ -9,14 +9,15 @@ struct DashboardNotificationPageConfiguration {
 
 final class DashboardNotificationPages: NSObject {
     var onNavigateRoute: ((String) -> Void)?
+    var onAgentTitleChanged: ((String?) -> Void)?
 
     private let configuration: DashboardNotificationPageConfiguration
     private var coordinator: BalanceNotificationCoordinator { configuration.coordinator }
     private let container = NSView()
     private var applyScopeEnabled: ((Bool) -> Void)?
+    private weak var providerBulkButton: NSButton?
     private weak var permissionBanner: NotificationPermissionBanner?
     private var providerPresentation: [String: (descriptors: [BalanceNotificationResourceDescriptor], stale: Bool, custom: Bool)] = [:]
-    private var providerMessages: [String: NotificationProviderMessages] = [:]
     private var currentPage: NSView?
     private var agent: BalanceNotificationAgent?
     private var expandedProviders: Set<String> = []
@@ -53,6 +54,7 @@ final class DashboardNotificationPages: NSObject {
 
     func showRoot() {
         agent = nil
+        onAgentTitleChanged?(nil)
         rebuild()
         container.scrollToVisible(NSRect(x: 0, y: container.isFlipped ? 0 : container.bounds.maxY - 1, width: 1, height: 1))
     }
@@ -74,6 +76,7 @@ final class DashboardNotificationPages: NSObject {
 
     func showAgent(_ agent: BalanceNotificationAgent) {
         self.agent = agent
+        onAgentTitleChanged?(agent.title)
         rebuild()
         container.layoutSubtreeIfNeeded()
         container.scrollToVisible(NSRect(x: 0, y: container.isFlipped ? 0 : container.bounds.maxY - 1, width: 1, height: 1))
@@ -117,7 +120,7 @@ final class DashboardNotificationPages: NSObject {
         guard parts.count != 5 || resource != nil else { return true }
         setExpanded(true, agent: agent, providerID: providerID)
         provider.isExpanded = true
-        updateProviderSubtitle(provider, providerID: providerID)
+        updateProviderSubtitle(provider, agent: agent, providerID: providerID)
         let target = resource.map { $0 as NSView } ?? provider
         container.layoutSubtreeIfNeeded()
         target.scrollToVisible(target.bounds)
@@ -138,9 +141,9 @@ final class DashboardNotificationPages: NSObject {
         pauseMenu = nil
         resumeButton = nil
         applyScopeEnabled = nil
+        providerBulkButton = nil
         permissionBanner = nil
         providerPresentation.removeAll()
-        providerMessages.removeAll()
         agentRows.removeAll()
         providerRows.removeAll()
         resourceRows.removeAll()
@@ -313,12 +316,29 @@ final class DashboardNotificationPages: NSObject {
         }
         let heading = tr("notifications.provider_rules")
         let empty = providers.isEmpty ? makeEmptyState(agent) : nil
-        if let empty { sections.append(SettingsSectionView(title: heading, contentViews: [empty])) }
-        for (index, provider) in providers.enumerated() {
-            let row = makeProviderRow(agent: agent, provider: provider, settings: settings)
-            let section = SettingsSectionView(title: index == 0 ? heading : "", contentViews: [row])
-            section.usesIntrinsicHeight = false
-            sections.append(section)
+        var providerRowsForPage: [NotificationProviderDisclosureRow] = []
+        var bulkButton: NSButton?
+        if let empty {
+            sections.append(SettingsSectionView(title: heading, contentViews: [empty]))
+        } else {
+            let button = NSButton(title: "", target: self, action: #selector(toggleAllProviders))
+            DashboardMenuPage.configureQuotaColorResetButton(button)
+            button.controlSize = .small
+            button.setAccessibilityLabel(tr("notifications.providers_all_off"))
+            bulkButton = button
+            providerBulkButton = button
+            for (index, providerChoice) in providers.enumerated() {
+                let row = makeProviderRow(agent: agent, provider: providerChoice, settings: settings)
+                providerRowsForPage.append(row)
+                let section = SettingsSectionView(
+                    title: index == 0 ? heading : "",
+                    contentViews: [row],
+                    headerAccessory: index == 0 ? button : nil
+                )
+                section.usesIntrinsicHeight = false
+                sections.append(section)
+            }
+            updateBulkProviderButton(button, rows: providerRowsForPage)
         }
 
         let restore = NSButton(title: tr("notifications.restore_all_button"), target: self, action: #selector(restoreAll))
@@ -333,6 +353,7 @@ final class DashboardNotificationPages: NSObject {
         applyScopeEnabled = { [weak self] enabled in
             let editable = enabled && settings.globalEnabled
             self?.providerRows.values.forEach { $0.isEnabled = editable }
+            bulkButton?.isEnabled = editable
             empty?.alphaValue = editable ? 1 : 0.42
             empty?.arrangedSubviews.compactMap { $0 as? NSButton }.forEach { $0.isEnabled = editable }
             restore.isEnabled = editable
@@ -377,21 +398,47 @@ final class DashboardNotificationPages: NSObject {
         row.isEnabled = settings.globalEnabled && settings.isAgentEnabled(agent)
         updateProviderPresentation(agent: agent, providerID: id, settings: settings)
         installResources(in: row, agent: agent, providerID: id, settings: settings)
-        updateProviderSubtitle(row, providerID: id)
+        updateProviderSubtitle(row, agent: agent, providerID: id)
         row.onToggleExpanded = { [weak self, weak row] in
             guard let self, let row else { return }
             setExpanded(row.isExpanded, agent: agent, providerID: id)
-            updateProviderSubtitle(row, providerID: id)
+            updateProviderSubtitle(row, agent: agent, providerID: id)
             DashboardKeyViewLoop.invalidate(row.window)
         }
         row.onSwitchChanged = { [weak self, weak row] enabled in
             guard let self, let row else { return }
-            updateProviderSubtitle(row, providerID: id)
+            updateProviderSubtitle(row, agent: agent, providerID: id)
             let coordinator = self.coordinator
             coordinator.performAsync { coordinator.setProviderEnabled(enabled, agent: agent, providerID: id) }
+            updateBulkProviderButton(providerBulkButton, rows: Array(providerRows.values))
             DashboardKeyViewLoop.invalidate(row.window)
         }
         return row
+    }
+
+    @objc private func toggleAllProviders() {
+        guard let agent, let button = providerBulkButton, button.isEnabled else { return }
+        let rows = Array(providerRows.values)
+        guard !rows.isEmpty else { return }
+        let enable = !rows.contains { $0.isOn }
+        for (id, row) in providerRows {
+            row.isOn = enable
+            updateProviderSubtitle(row, agent: agent, providerID: id)
+        }
+        updateBulkProviderButton(button, rows: rows)
+        let coordinator = self.coordinator
+        let providerIDs = Array(providerRows.keys)
+        coordinator.performAsync {
+            coordinator.setProvidersEnabled(enable, agent: agent, providerIDs: providerIDs)
+        }
+        DashboardKeyViewLoop.invalidate(button.window)
+    }
+
+    private func updateBulkProviderButton(_ button: NSButton?, rows: [NotificationProviderDisclosureRow]) {
+        guard let button else { return }
+        let enabled = rows.contains { $0.isOn }
+        button.title = tr(enabled ? "notifications.providers_all_off" : "notifications.providers_all_on")
+        button.setAccessibilityLabel(button.title)
     }
 
     private func setExpanded(_ expanded: Bool, agent: BalanceNotificationAgent, providerID: String) {
@@ -407,15 +454,16 @@ final class DashboardNotificationPages: NSObject {
         )
     }
 
-    private func updateProviderSubtitle(_ row: NotificationProviderDisclosureRow, providerID: String) {
+    private func updateProviderSubtitle(_ row: NotificationProviderDisclosureRow, agent: BalanceNotificationAgent,
+                                        providerID: String) {
         guard let (descriptors, stale, custom) = providerPresentation[providerID] else { return }
         row.subtitleUsesWarningColor = row.isOn && stale
         if !row.isOn {
             row.subtitle = tr("notifications.scope_off")
-        } else if row.isExpanded {
+        } else if row.isExpanded && !stale {
             row.subtitle = ""
         } else if stale {
-            row.subtitle = tr("notifications.provider_stale")
+            row.subtitle = providerFailureReason(agent: agent, providerID: providerID)
         } else if descriptors.isEmpty {
             row.subtitle = tr("notifications.provider_waiting")
         } else {
@@ -485,8 +533,6 @@ final class DashboardNotificationPages: NSObject {
             return row
         }
         let messages = NotificationProviderMessages(showsWaiting: views.isEmpty)
-        providerMessages[providerID] = messages
-        updateFailureLabel(agent: agent, providerID: providerID)
         let stack = NSStackView(views: [messages] + views)
         stack.spacing = NotificationProviderMessages.spacing
         stack.detachesHiddenViews = true
@@ -514,22 +560,16 @@ final class DashboardNotificationPages: NSObject {
             for descriptor in descriptors {
                 if let row = resourceRows[descriptor.key] { applyResource(descriptor, to: row, settings: settings) }
             }
-            updateFailureLabel(agent: agent, providerID: providerID)
         } else {
             installResources(in: provider, agent: agent, providerID: providerID, settings: settings)
         }
-        updateProviderSubtitle(provider, providerID: providerID)
+        updateProviderSubtitle(provider, agent: agent, providerID: providerID)
         restoreAllSection?.isHidden = !settings.hasCustomRules(for: agent)
     }
 
-    private func updateFailureLabel(agent: BalanceNotificationAgent, providerID: String) {
-        guard let messages = providerMessages[providerID] else { return }
-        guard providerPresentation[providerID]?.stale == true else {
-            messages.setFailure(nil)
-            return
-        }
+    private func providerFailureReason(agent: BalanceNotificationAgent, providerID: String) -> String {
         let reason = coordinator.refreshFailureReason(agent: agent, providerID: providerID)
-        messages.setFailure(reason.flatMap { $0.isEmpty ? nil : $0 } ?? tr("notifications.provider_stale"))
+        return reason.flatMap { $0.isEmpty ? nil : $0 } ?? tr("notifications.provider_stale")
     }
 
     private func applyResource(_ descriptor: BalanceNotificationResourceDescriptor, to row: ResourceRuleRow, settings: BalanceNotificationSettings) {

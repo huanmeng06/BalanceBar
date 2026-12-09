@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "Usando regras padrão";
 
 "notifications.permission_state" = "As notificações do sistema estão desativadas";
-"notifications.agent_page_description" = "Configure avisos para cada provedor. Cotas sem regras personalizadas usam as regras padrão.";
+"notifications.agent_page_description" = "As cotas sem regras personalizadas usam as regras padrão da página Notificações.";
 "notifications.restore_default_rules_title" = "Restaurar regras padrão";
 "notifications.restore_default_rules_detail" = "As regras personalizadas de todos os provedores serão removidas.";
 "notifications.restore_default_rules_message" = "Restaurar as regras padrão de %1$@?";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "Restaurar…";
 "notifications.empty_title" = "Nenhum provedor de %1$@";
 "notifications.empty_detail" = "Os provedores adicionados no CC Switch aparecem aqui.";
+"notifications.component.offPlaceholder" = "Desativado";
+"notifications.providers_all_on" = "Ativar tudo";
+"notifications.providers_all_off" = "Desativar tudo";

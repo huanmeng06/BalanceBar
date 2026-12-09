@@ -299,7 +299,7 @@ final class DashboardAccessibilityTests: XCTestCase {
         let labels = textFields(in: fields)
         let inputs = labels.filter(\.isEditable)
         XCTAssertEqual(inputs.map(\.stringValue), ["7.00", "2.00"])
-        XCTAssertTrue(labels.contains { $0.stringValue == "CNY" })
+        XCTAssertTrue(labels.contains { $0.stringValue == "¥" })
 
         let steppers = descendants(of: fields, as: NSStepper.self)
         XCTAssertEqual(steppers.count, 2)
@@ -335,6 +335,10 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertFalse(steppers.last?.isEnabled ?? true)
         XCTAssertFalse(fields.isSecondEnabledForTesting)
         XCTAssertEqual(inputs.last?.stringValue, "")
+        XCTAssertEqual(inputs.first?.stringValue, "")
+        XCTAssertEqual(inputs.map(\.placeholderString), [tr("notifications.component.offPlaceholder"),
+                                                            tr("notifications.component.offPlaceholder")])
+        XCTAssertFalse(labels.contains { $0.stringValue == "¥" })
     }
 
     func testNotificationRowsExposeAccessibleActionsAndKeepSwitchIndependent() throws {

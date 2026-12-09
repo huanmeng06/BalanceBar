@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "Действуют правила по умолчанию";
 
 "notifications.permission_state" = "Системные уведомления выключены";
-"notifications.agent_page_description" = "Настройте напоминания для каждого провайдера. Для квот без собственных правил действуют правила по умолчанию.";
+"notifications.agent_page_description" = "Для квот без собственных правил используются значения по умолчанию на странице уведомлений.";
 "notifications.restore_default_rules_title" = "Восстановить правила по умолчанию";
 "notifications.restore_default_rules_detail" = "Собственные правила всех провайдеров будут удалены.";
 "notifications.restore_default_rules_message" = "Восстановить правила по умолчанию для %1$@?";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "Восстановить…";
 "notifications.empty_title" = "Нет провайдеров %1$@";
 "notifications.empty_detail" = "Здесь появятся провайдеры, добавленные в CC Switch.";
+"notifications.component.offPlaceholder" = "Выкл.";
+"notifications.providers_all_on" = "Включить все";
+"notifications.providers_all_off" = "Выключить все";

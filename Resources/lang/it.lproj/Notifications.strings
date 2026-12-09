@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "Usa le regole predefinite";
 
 "notifications.permission_state" = "Le notifiche di sistema sono disattivate";
-"notifications.agent_page_description" = "Imposta i promemoria per ogni provider. Le quote senza regole personalizzate usano quelle predefinite.";
+"notifications.agent_page_description" = "Le quote senza regole personalizzate usano le regole predefinite di Notifiche.";
 "notifications.restore_default_rules_title" = "Ripristina le regole predefinite";
 "notifications.restore_default_rules_detail" = "Le regole personalizzate di tutti i provider verranno rimosse.";
 "notifications.restore_default_rules_message" = "Ripristinare le regole predefinite di %1$@?";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "Ripristina…";
 "notifications.empty_title" = "Nessun provider %1$@";
 "notifications.empty_detail" = "I provider aggiunti in CC Switch vengono visualizzati qui.";
+"notifications.component.offPlaceholder" = "Disattivato";
+"notifications.providers_all_on" = "Attiva tutto";
+"notifications.providers_all_off" = "Disattiva tutto";

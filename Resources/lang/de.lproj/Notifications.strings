@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "Standardregeln aktiv";
 
 "notifications.permission_state" = "Systemmitteilungen sind deaktiviert";
-"notifications.agent_page_description" = "Lege Hinweise für jeden Anbieter fest. Für Kontingente ohne eigene Regel gelten die Standardregeln.";
+"notifications.agent_page_description" = "Kontingente ohne eigene Regeln verwenden die Standardregeln der Mitteilungen.";
 "notifications.restore_default_rules_title" = "Standardregeln wiederherstellen";
 "notifications.restore_default_rules_detail" = "Die eigenen Regeln aller Anbieter werden entfernt.";
 "notifications.restore_default_rules_message" = "Standardregeln für %1$@ wiederherstellen?";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "Wiederherstellen…";
 "notifications.empty_title" = "Keine %1$@-Anbieter";
 "notifications.empty_detail" = "In CC Switch hinzugefügte Anbieter erscheinen hier.";
+"notifications.component.offPlaceholder" = "Aus";
+"notifications.providers_all_on" = "Alle aktivieren";
+"notifications.providers_all_off" = "Alle deaktivieren";

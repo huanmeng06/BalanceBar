@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "Règles par défaut utilisées";
 
 "notifications.permission_state" = "Les notifications système sont désactivées";
-"notifications.agent_page_description" = "Configurez les rappels de chaque fournisseur. Les quotas sans règle personnalisée suivent les règles par défaut.";
+"notifications.agent_page_description" = "Les quotas sans règle personnalisée utilisent les règles par défaut de Notifications.";
 "notifications.restore_default_rules_title" = "Rétablir les règles par défaut";
 "notifications.restore_default_rules_detail" = "Les règles personnalisées de tous les fournisseurs seront supprimées.";
 "notifications.restore_default_rules_message" = "Rétablir les règles par défaut de %1$@ ?";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "Rétablir…";
 "notifications.empty_title" = "Aucun fournisseur %1$@";
 "notifications.empty_detail" = "Les fournisseurs ajoutés dans CC Switch apparaissent ici.";
+"notifications.component.offPlaceholder" = "Désactivé";
+"notifications.providers_all_on" = "Tout activer";
+"notifications.providers_all_off" = "Tout désactiver";

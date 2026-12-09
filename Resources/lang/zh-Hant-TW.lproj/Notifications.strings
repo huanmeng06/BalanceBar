@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "使用預設規則";
 
 "notifications.permission_state" = "系統通知已關閉";
-"notifications.agent_page_description" = "按供應商設定提醒。未自訂的配額使用預設規則。";
+"notifications.agent_page_description" = "未自訂的配額使用通知首頁的預設規則。";
 "notifications.restore_default_rules_title" = "恢復預設規則";
 "notifications.restore_default_rules_detail" = "所有供應商的自訂設定都會被移除。";
 "notifications.restore_default_rules_message" = "要恢復 %1$@ 的預設規則嗎？";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "恢復…";
 "notifications.empty_title" = "沒有 %1$@ 供應商";
 "notifications.empty_detail" = "在 CC Switch 加入的供應商會顯示在這裡。";
+"notifications.component.offPlaceholder" = "關閉";
+"notifications.providers_all_on" = "全部開啟";
+"notifications.providers_all_off" = "全部關閉";

@@ -308,6 +308,16 @@ final class BalanceNotificationCoordinator {
         }
     }
 
+    func setProvidersEnabled(_ enabled: Bool, agent: BalanceNotificationAgent, providerIDs: [String]) {
+        onQueue {
+            self.store.update { settings in
+                for providerID in providerIDs {
+                    settings.setProviderEnabled(enabled, for: agent, providerID: providerID)
+                }
+            }
+        }
+    }
+
     /// Updates one shared window rule. Existing Agent/resource overrides remain
     /// untouched; inherited rules immediately follow the new values.
     func updateGlobalRule(

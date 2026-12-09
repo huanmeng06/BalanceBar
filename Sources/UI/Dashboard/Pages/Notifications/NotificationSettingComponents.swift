@@ -15,9 +15,9 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     private var values = [0.0, 0.0]
     private var fields: [NSTextField] = []
     private var labels: [NSTextField] = []
-    private var editorWidths: [NSLayoutConstraint] = []
+    private var editors: [DashboardSettingsComponents.CompactNumericFieldAccessory] = []
     private var steppers: [NSStepper] = []
-    private var units: [NSTextField] = []
+    private var currencyPrefixes: [NSTextField] = []
     private let error = notificationLabel("", wraps: true)
     private var editingEnabled = true
     private var unit: String?
@@ -44,6 +44,10 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
             label.setContentHuggingPriority(.defaultLow, for: .horizontal)
             labels.append(label)
             let currency = notificationLabel("")
+            currency.font = .systemFont(ofSize: NSFont.systemFontSize)
+            currency.textColor = .secondaryLabelColor
+            currency.setAccessibilityElement(false)
+            currencyPrefixes.append(currency)
             let stepper = NSStepper()
             stepper.controlSize = .regular
             stepper.minValue = 0
@@ -55,16 +59,21 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
             stepper.action = #selector(step(_:))
             stepper.setAccessibilityLabel(title)
             let editor = DashboardSettingsComponents.makeNumericTextField(
-                capacityTemplate: "0000.00", trailingViews: [stepper, currency], delegate: self
+                capacityTemplate: "0000.00", trailingViews: [stepper], delegate: self
             )
+            editor.addSubview(currency)
+            currency.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                currency.leadingAnchor.constraint(equalTo: editor.field.leadingAnchor, constant: 7),
+                currency.centerYAnchor.constraint(equalTo: editor.field.centerYAnchor)
+            ])
             editor.setCustomSpacing(2, after: editor.field)
-            let editorWidth = editor.widthAnchor.constraint(equalToConstant: 0)
-            editorWidths.append(editorWidth)
+            editors.append(editor)
             editor.field.tag = index
+            editor.field.placeholderString = tr("notifications.component.offPlaceholder")
             editor.field.setAccessibilityLabel(title)
             fields.append(editor.field)
             steppers.append(stepper)
-            units.append(currency)
 
             let line = NSView()
             for view in [label as NSView, editor] {
@@ -92,6 +101,7 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
                 divider.widthAnchor.constraint(equalTo: line.widthAnchor).isActive = true
             }
         }
+        editors[0].leadingAnchor.constraint(equalTo: editors[1].leadingAnchor).isActive = true
         addArrangedSubview(group)
         addArrangedSubview(error)
         group.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
@@ -130,20 +140,24 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     func apply(first: Double, second: Double, unit: String?) {
         self.unit = unit
         values = [first, first > 0 ? second : 0]
-        let currency: String
-        switch unit?.uppercased() {
-        case nil, "", "$", "USD": currency = "USD"
-        case "¥", "RMB", "CNY": currency = "CNY"
-        default: currency = unit ?? ""
+        let symbol = ResourceRuleRow.balanceSymbol(for: unit)
+        let widths = zip(editors, currencyPrefixes).map { editor, currency -> CGFloat in
+            let field = editor.field
+            let font = field.font ?? .systemFont(ofSize: NSFont.systemFontSize)
+            let baseWidth = DashboardSettingsComponents.compactNumericWidth(
+                for: field, capacityTemplate: editor.capacityTemplate
+            )
+            let symbolWidth = ceil(symbol.size(withAttributes: [.font: currency.font ?? font]).width)
+            let placeholderWidth = ceil((field.placeholderString ?? "").size(withAttributes: [.font: font]).width)
+            return max(baseWidth + symbolWidth + 10, placeholderWidth + 20)
         }
-        for index in fields.indices {
-            units[index].stringValue = currency
-            let editorWidth = fields[index].constraints.first { $0.firstAttribute == .width }?.constant ?? 0
-            editorWidths[index].constant = editorWidth + ceil(steppers[index].intrinsicContentSize.width)
-                + ceil(units[index].intrinsicContentSize.width) + 8
-            editorWidths[index].isActive = true
-        }
+        let fieldWidth = widths.max() ?? 1
+        editors.forEach { $0.setFieldWidth(fieldWidth) }
         updateControls()
+    }
+
+    private func formattedInput(_ value: Double) -> String {
+        value > 0 ? String(format: "%.2f", value) : ""
     }
 
     func setProviderRowEnabled(_ enabled: Bool) {
@@ -156,8 +170,10 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
             let available = editingEnabled && (index == 0 || values[0] > 0)
             let field = fields[index]
             if field.currentEditor() == nil {
-                field.stringValue = index == 1 && values[0] == 0 ? "" : String(format: "%.2f", values[index])
+                field.stringValue = formattedInput(values[index])
             }
+            currencyPrefixes[index].stringValue = field.stringValue.isEmpty
+                ? "" : ResourceRuleRow.balanceSymbol(for: unit)
             if field.isEnabled != available { field.isEnabled = available }
             steppers[index].isEnabled = available
             steppers[index].doubleValue = values[index]
@@ -176,6 +192,7 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
 
     private func amount(from input: String) -> Double? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        if text.isEmpty { return 0 }
         let parts = text.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count <= 2, text.contains(where: { $0.isASCII && $0.isNumber }),
               parts.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
@@ -216,18 +233,24 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
 
     func controlTextDidChange(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
-        showError(validationError(amount(from: field.currentEditor()?.string ?? field.stringValue), at: field.tag))
+        let input = field.currentEditor()?.string ?? field.stringValue
+        currencyPrefixes[field.tag].stringValue = input.isEmpty ? "" : ResourceRuleRow.balanceSymbol(for: unit)
+        showError(validationError(amount(from: input), at: field.tag))
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
         commit(amount(from: field.stringValue), at: field.tag)
-        field.stringValue = String(format: "%.2f", values[field.tag])
+        field.stringValue = formattedInput(values[field.tag])
+        currencyPrefixes[field.tag].stringValue = field.stringValue.isEmpty ? "" : ResourceRuleRow.balanceSymbol(for: unit)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        textView.string = String(format: "%.2f", values[control.tag])
+        textView.string = formattedInput(values[control.tag])
+        fields[control.tag].stringValue = formattedInput(values[control.tag])
+        currencyPrefixes[control.tag].stringValue = fields[control.tag].stringValue.isEmpty
+            ? "" : ResourceRuleRow.balanceSymbol(for: unit)
         showError(nil)
         return true
     }
@@ -250,35 +273,26 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
 
 final class NotificationProviderMessages: NSStackView {
     static let spacing: CGFloat = 7
-    private let failure = notificationLabel("", wraps: true)
-    private let showsWaiting: Bool
 
     init(showsWaiting: Bool) {
-        self.showsWaiting = showsWaiting
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
         spacing = Self.spacing
         edgeInsets.left = SettingsRowView.horizontalPadding
         detachesHiddenViews = true
-        if showsWaiting { addMessage(notificationLabel(tr("notifications.no_resource_data"), wraps: true), color: .secondaryLabelColor) }
-        addMessage(failure, color: .systemOrange)
+        if showsWaiting {
+            let waiting = notificationLabel(tr("notifications.no_resource_data"), wraps: true)
+            waiting.textColor = .secondaryLabelColor
+            waiting.font = .systemFont(ofSize: 12)
+            addArrangedSubview(waiting)
+            waiting.widthAnchor.constraint(equalTo: widthAnchor, constant: -SettingsRowView.horizontalPadding).isActive = true
+        } else {
+            isHidden = true
+        }
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    private func addMessage(_ label: NSTextField, color: NSColor) {
-        label.textColor = color
-        label.font = .systemFont(ofSize: 12)
-        addArrangedSubview(label)
-        label.widthAnchor.constraint(equalTo: widthAnchor, constant: -SettingsRowView.horizontalPadding).isActive = true
-    }
-
-    func setFailure(_ reason: String?) {
-        failure.stringValue = reason ?? ""
-        failure.isHidden = reason == nil
-        isHidden = !showsWaiting && reason == nil
-    }
 
     override func layout() {
         super.layout()
@@ -363,6 +377,12 @@ final class NotificationAgentNavigationRow: NSView {
     }
 }
 
+private final class NotificationProviderContentContainer: NSView {
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(nil)
+    }
+}
+
 final class NotificationProviderDisclosureRow: NSView {
     private static let disclosureSize: CGFloat = 16
     private static let headerSpacing: CGFloat = 7
@@ -374,7 +394,7 @@ final class NotificationProviderDisclosureRow: NSView {
     private let subtitleLine = NSStackView()
     private let subtitleLabel = notificationLabel("", wraps: true)
     private let toggle = NSSwitch()
-    private let contentContainer = NSView()
+    private let contentContainer = NotificationProviderContentContainer()
     private var clipHeight: NSLayoutConstraint!
     private var contentBottom: NSLayoutConstraint?
     private var disclosureTimer: Timer?
@@ -510,7 +530,13 @@ final class NotificationProviderDisclosureRow: NSView {
 
     required init?(coder: NSCoder) { nil }
     override func mouseDown(with event: NSEvent) {
-        toggleExpanded()
+        guard let headerLine else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if headerLine.convert(headerLine.bounds, to: self).contains(point) {
+            toggleExpanded()
+        } else {
+            window?.makeFirstResponder(nil)
+        }
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let superview else { return super.hitTest(point) }
@@ -533,6 +559,10 @@ final class NotificationProviderDisclosureRow: NSView {
             defersSubtitle = false
             isExpanded.toggle()
             onToggleExpanded?()
+            if isExpanded {
+                self.window?.layoutIfNeeded()
+                keepExpandedContentVisible()
+            }
             return
         }
 
@@ -568,9 +598,30 @@ final class NotificationProviderDisclosureRow: NSView {
             self.chevron.frameCenterRotation = previousAngle + ((self.isExpanded ? 90 : 0) - previousAngle) * fraction
             if progress == 1 { self.finishDisclosure() }
             window?.layoutIfNeeded()
+            if self.isExpanded { self.keepExpandedContentVisible() }
         }
         disclosureTimer = timer
         RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func keepExpandedContentVisible() {
+        guard let scrollView = enclosingScrollView, let document = scrollView.documentView else { return }
+        let clip = scrollView.contentView
+        let card = convert(bounds, to: document)
+        let visible = scrollView.documentVisibleRect
+        let top = document.isFlipped ? card.minY - visible.minY : card.maxY - visible.maxY
+        let bottom = document.isFlipped ? card.maxY - visible.maxY : card.minY - visible.minY
+        let delta: CGFloat
+        if card.height > visible.height {
+            delta = top
+        } else if document.isFlipped ? bottom > 0 : bottom < 0 {
+            delta = bottom
+        } else {
+            return
+        }
+        guard abs(delta) > 0.5 else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + delta))
+        scrollView.reflectScrolledClipView(clip)
     }
 
     private var visibleSubtitleHeight: CGFloat {

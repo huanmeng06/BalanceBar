@@ -340,7 +340,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             }
         }
         let waitingText = tr("notifications.no_resource_data")
-        let failedText = tr("notifications.provider_stale")
+        let failedText = "Network unavailable"
         XCTAssertTrue(provider.subtitleIsHiddenForTesting)
         XCTAssertNotNil(visibleLabel(waitingText))
         toggleDisclosure()
@@ -354,9 +354,10 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(provider.subtitle, failedText)
         XCTAssertTrue(provider.subtitleUsesWarningColor)
         toggleDisclosure()
-        XCTAssertTrue(provider.subtitleIsHiddenForTesting)
+        XCTAssertFalse(provider.subtitleIsHiddenForTesting)
+        XCTAssertEqual(provider.subtitle, failedText)
         XCTAssertNotNil(visibleLabel(waitingText))
-        XCTAssertEqual(visibleLabel("Network unavailable")?.textColor, .systemOrange)
+        XCTAssertEqual(visibleLabel(failedText)?.textColor, .systemOrange)
 
         coordinator.process(snapshot: snapshot, agent: .claude, providerID: "cloud")
         waitForNotificationUpdates(coordinator)
@@ -365,11 +366,12 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(row.slider?.currentValueMarker, 42)
         coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"])
         waitForNotificationUpdates(coordinator)
-        XCTAssertTrue(provider.subtitleIsHiddenForTesting)
-        XCTAssertEqual(visibleLabel(failedText)?.textColor, .systemOrange)
+        XCTAssertFalse(provider.subtitleIsHiddenForTesting)
+        XCTAssertEqual(provider.subtitle, tr("notifications.provider_stale"))
+        XCTAssertEqual(visibleLabel(tr("notifications.provider_stale"))?.textColor, .systemOrange)
         XCTAssertNil(visibleLabel(waitingText))
         toggleDisclosure()
-        XCTAssertEqual(provider.subtitle, failedText)
+        XCTAssertEqual(provider.subtitle, tr("notifications.provider_stale"))
         XCTAssertTrue(provider.subtitleUsesWarningColor)
         toggleDisclosure()
         XCTAssertNil(row.slider?.currentValueMarker)

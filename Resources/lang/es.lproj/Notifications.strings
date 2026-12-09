@@ -28,7 +28,7 @@
 "notifications.agent_follows_global" = "Usa las reglas predeterminadas";
 
 "notifications.permission_state" = "Las notificaciones del sistema están desactivadas";
-"notifications.agent_page_description" = "Configura avisos por proveedor. Las cuotas sin reglas personalizadas usan las reglas predeterminadas.";
+"notifications.agent_page_description" = "Las cuotas sin reglas personalizadas usan las reglas predeterminadas de Notificaciones.";
 "notifications.restore_default_rules_title" = "Restaurar reglas predeterminadas";
 "notifications.restore_default_rules_detail" = "Se eliminarán las reglas personalizadas de todos los proveedores.";
 "notifications.restore_default_rules_message" = "¿Restaurar las reglas predeterminadas de %1$@?";
@@ -82,3 +82,6 @@
 "notifications.restore_all_button" = "Restaurar…";
 "notifications.empty_title" = "No hay proveedores de %1$@";
 "notifications.empty_detail" = "Los proveedores que añadas en CC Switch aparecen aquí.";
+"notifications.component.offPlaceholder" = "Desactivado";
+"notifications.providers_all_on" = "Activar todo";
+"notifications.providers_all_off" = "Desactivar todo";
