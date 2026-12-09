@@ -228,8 +228,8 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         actions.notificationSnapshot = { client, id, snapshot in
             forwardSample?(client, id, snapshot); lock.lock(); samples += 1; lock.unlock()
         }
-        actions.notificationSamplesInvalidated = { client, ids in
-            forwardInvalidation?(client, ids); lock.lock(); invalidations += 1; lock.unlock()
+        actions.notificationSamplesInvalidated = { client, ids, reason in
+            forwardInvalidation?(client, ids, reason); lock.lock(); invalidations += 1; lock.unlock()
         }
         func count(_ value: () -> Int) -> Int { lock.lock(); defer { lock.unlock() }; return value() }
         let coordinator = makeCoordinator(repository: repository, officialQuotaClient: OfficialQuotaClient(),
@@ -4971,7 +4971,7 @@ extension ProviderRefreshCoordinatorTests {
         actions.notificationSnapshot = { client, providerID, snapshot in
             notifications.process(snapshot: snapshot, agent: client == .claude ? .claude : .gpt, providerID: providerID)
         }
-        actions.notificationSamplesInvalidated = { client, ids in
+        actions.notificationSamplesInvalidated = { client, ids, _ in
             notifications.invalidateCurrentSamples(agent: client == .claude ? .claude : .gpt, providerIDs: ids)
         }
         actions.notificationAccountScopeChanged = { client, scope in
@@ -5653,7 +5653,7 @@ extension ProviderRefreshCoordinatorTests {
             if snapshot.kind == .official, (snapshot.staleReason != nil) == awaitStale { next?.fulfill(); next = nil }
         }
         actions.notificationSnapshot = { _, _, snapshot in lock.lock(); notified.append(snapshot); lock.unlock() }
-        actions.notificationSamplesInvalidated = { _, ids in lock.lock(); invalidated.append(ids); lock.unlock() }
+        actions.notificationSamplesInvalidated = { _, ids, _ in lock.lock(); invalidated.append(ids); lock.unlock() }
         let coordinator = makeCoordinator(repository: repository, officialQuotaClient: official,
             actions: actions, claudeQuota: harness.pipeline, now: { clock.now })
 

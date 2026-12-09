@@ -344,7 +344,8 @@ enum OfficialQuotaResponseParser {
             daysText: tier.daysText,
             reset: ResponseParsingSupport.resetDescription(resetRaw, now: now) ?? idleLength,
             durationSeconds: tier.duration,
-            resetAt: resetAt
+            resetAt: resetAt,
+            sourceKey: tier.key
         )
     }
 

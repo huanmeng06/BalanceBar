@@ -73,828 +73,368 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertFalse(install.isEnabled)
     }
 
-    func testNotificationRootEditsDefaultRulesDirectlyAndKeepsSettingsWhenPermissionIsDenied() throws {
-        let suiteName = "DashboardPreferencePagesTests.NotificationRoot.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let coordinator = BalanceNotificationCoordinator(
-            defaults: defaults,
-            client: DashboardNotificationTestClient(status: .denied)
+    func testNotificationSlidersReceiveWindowHitTestingAndCopyIsNotSelectable() throws {
+        let (coordinator, pages) = try notificationPages(
+            permission: .denied,
+            providers: [ProviderChoice(id: "cloud", name: "Cloud", isCurrent: true)]
         )
-        coordinator.setGlobalEnabled(true)
-        let pages = DashboardNotificationPages(configuration: .init(
-            coordinator: coordinator,
-            providerChoices: { _ in [] }
-        ))
+        coordinator.process(snapshot: notificationSnapshot(remaining: 55), agent: .claude, providerID: "cloud")
         let page = pages.make()
-
-        let globalSwitch = try XCTUnwrap(
-            descendants(of: page).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "notification-global" }
-        )
-        XCTAssertEqual(globalSwitch.state, .on)
-        XCTAssertFalse(globalSwitch.isHidden)
-        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
-            $0.stringValue == tr("notifications.permission_state")
-        })
-        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSButton }.contains {
-            $0.title == tr("notifications.open_system_settings")
-        })
-
-        let defaultSection = try XCTUnwrap(
-            descendants(of: page).compactMap { $0 as? SettingsSectionView }
-                .first { $0.headingLabel.stringValue == tr("notifications.reminder_rules") }
-        )
-        let defaultRows = defaultSection.contentViews.compactMap { $0 as? SettingsRowView }
-        XCTAssertEqual(defaultRows.count, 3)
-        let accessory = try XCTUnwrap(defaultRows[0].accessoryView as? NSStackView)
-        XCTAssertEqual(accessory.arrangedSubviews.count, 2)
-        (accessory as? SettingsRowAccessoryLayout)?.updateAvailableRowWidth(100)
-        XCTAssertEqual(accessory.orientation, .vertical)
-        let firstField = try XCTUnwrap(
-            descendants(of: page).compactMap { $0 as? NSTextField }
-                .first { $0.identifier?.rawValue == "global-rule:five-hour:first" }
-        )
-        XCTAssertTrue(firstField.isEditable)
-        let secondField = try XCTUnwrap(
-            descendants(of: page).compactMap { $0 as? NSTextField }
-                .first { $0.identifier?.rawValue == "global-rule:five-hour:second" }
-        )
-        XCTAssertTrue(secondField.isEditable)
-        XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSButton }.contains {
-            $0.identifier?.rawValue.hasPrefix("default-rule-edit:") == true
-                || $0.identifier?.rawValue == "default-rules-done"
-        })
-        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
-            $0.stringValue == tr("notifications.global_rules_hint")
-        })
-        let defaultHint = try XCTUnwrap(
-            descendants(of: page).compactMap { $0 as? NSTextField }
-                .first { $0.identifier?.rawValue == "global-rules-hint" }
-        )
-        XCTAssertEqual(defaultHint.font?.pointSize ?? 0, SettingsLayout.secondaryFont.pointSize, accuracy: 0.01)
-        XCTAssertEqual(defaultHint.maximumNumberOfLines, 0)
-        XCTAssertEqual(defaultHint.lineBreakMode, .byWordWrapping)
-        page.frame = NSRect(x: 0, y: 0, width: 720, height: 640)
-        page.layoutSubtreeIfNeeded()
-        assertLeadingMinX(
-            of: defaultSection.headingLabel,
-            matches: defaultHint,
-            in: page
-        )
-        XCTAssertEqual(firstField.placeholderString, tr("notifications.no_reminder"))
-        XCTAssertEqual(secondField.placeholderString, tr("notifications.no_reminder"))
-        XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSSwitch }.contains {
-            $0.identifier?.rawValue.hasPrefix("global-second:") == true
-        })
-
-        firstField.stringValue = "55"
-        firstField.delegate?.controlTextDidEndEditing?(
-            Notification(name: NSControl.textDidEndEditingNotification, object: firstField)
-        )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(coordinator.settings.globalFiveHourFirstThreshold, 55)
-        secondField.stringValue = "0"
-        secondField.delegate?.controlTextDidEndEditing?(
-            Notification(name: NSControl.textDidEndEditingNotification, object: secondField)
-        )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(coordinator.settings.globalFiveHourSecondThreshold, 0)
-        XCTAssertEqual(secondField.stringValue, "")
-        firstField.stringValue = ""
-        firstField.delegate?.controlTextDidEndEditing?(
-            Notification(name: NSControl.textDidEndEditingNotification, object: firstField)
-        )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(coordinator.settings.globalFiveHourFirstThreshold, 0)
-        XCTAssertEqual(firstField.stringValue, "")
-        secondField.stringValue = "5"
-        secondField.delegate?.controlTextDidEndEditing?(
-            Notification(name: NSControl.textDidEndEditingNotification, object: secondField)
-        )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(coordinator.settings.globalFiveHourFirstThreshold, 0)
-        XCTAssertEqual(coordinator.settings.globalFiveHourSecondThreshold, 5)
-        firstField.stringValue = "20"
-        firstField.delegate?.controlTextDidEndEditing?(
-            Notification(name: NSControl.textDidEndEditingNotification, object: firstField)
-        )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(coordinator.settings.globalFiveHourFirstThreshold, 20)
-        XCTAssertEqual(firstField.stringValue, "20")
-        XCTAssertEqual(coordinator.settings.globalFiveHourSecondThreshold, 5)
-        firstField.stringValue = "3"
-        firstField.delegate?.controlTextDidEndEditing?(
-            Notification(name: NSControl.textDidEndEditingNotification, object: firstField)
-        )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(coordinator.settings.globalFiveHourFirstThreshold, 3)
-        XCTAssertEqual(coordinator.settings.globalFiveHourSecondThreshold, 2)
-        XCTAssertEqual(firstField.stringValue, "3")
-        XCTAssertEqual(secondField.stringValue, "2")
-        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSSwitch }.contains {
-            $0.identifier?.rawValue == "notification-global"
-        })
-    }
-
-    func testProviderPageRebuildsWhenSnapshotArrivesAfterOpen() throws {
-        let suiteName = "DashboardPreferencePagesTests.NotificationSnapshotArrival.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let coordinator = BalanceNotificationCoordinator(
-            defaults: defaults,
-            client: DashboardNotificationTestClient()
-        )
-        coordinator.setProviderEnabled(true, agent: .gpt, providerID: "openai")
-        let pages = DashboardNotificationPages(configuration: .init(
-            coordinator: coordinator,
-            providerChoices: { agent in
-                agent == .gpt ? [ProviderChoice(id: "openai", name: "OpenAI Official", isCurrent: true)] : []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 850),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let content = try XCTUnwrap(window.contentView)
+        content.addSubview(page)
+        NSLayoutConstraint.activate([
+            page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            page.topAnchor.constraint(equalTo: content.topAnchor)
+        ])
+        for agent in [nil, BalanceNotificationAgent.claude] {
+            if let agent { pages.showAgent(agent) }
+            window.layoutIfNeeded()
+            SettingsRowView.flushPendingWrappingHeightCommits(in: content)
+            content.layoutSubtreeIfNeeded()
+            let sliders = descendants(of: page).compactMap { $0 as? QuotaColorThresholdSlider }
+            XCTAssertEqual(sliders.count, agent == nil ? 2 : 1)
+            for slider in sliders {
+                let track = slider.debugNativeTrackRect
+                let center = slider.convert(NSPoint(x: track.midX, y: track.midY), to: content.superview)
+                let hit = content.hitTest(center)
+                XCTAssertTrue(slider.nativeThumbSliders.contains { $0 === hit })
             }
-        ))
-        let page = pages.make()
-        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/gpt/openai"))
-        let fiveHourKey = BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "five-hour")
-        XCTAssertNil(pages.resourceCardForTesting(fiveHourKey))
-        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
-            $0.stringValue == tr("notifications.no_providers")
-        })
-
-        coordinator.process(
-            snapshot: Snapshot.official(
-                "Provider", 10, "Weekly", nil, Date(),
-                windows: [
-                    OfficialQuotaWindow(kind: .fiveHour, remaining: 18, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
-                    OfficialQuotaWindow(kind: .sevenDay, remaining: 70, label: "7d", daysText: "7d", reset: nil, durationSeconds: nil)
-                ]
-            ),
-            agent: .gpt,
-            providerID: "openai"
-        )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertNotNil(pages.resourceCardForTesting(fiveHourKey))
-        XCTAssertNotNil(pages.resourceCardForTesting(
-            BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "weekly")
-        ))
-        XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
-            $0.stringValue == tr("notifications.no_providers")
-        })
-    }
-
-    func testProviderPageUpdatesCurrentRemainingWithoutRebuildingEditors() throws {
-        let suiteName = "DashboardPreferencePagesTests.NotificationCurrentValue.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let coordinator = BalanceNotificationCoordinator(
-            defaults: defaults,
-            client: DashboardNotificationTestClient()
-        )
-        coordinator.setProviderEnabled(true, agent: .gpt, providerID: "openai")
-        let pages = DashboardNotificationPages(configuration: .init(
-            coordinator: coordinator,
-            providerChoices: { agent in
-                agent == .gpt ? [ProviderChoice(id: "openai", name: "OpenAI Official", isCurrent: true)] : []
-            }
-        ))
-        _ = pages.make()
-        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/gpt/openai"))
-
-        func snapshot(fiveHour: Double, weekly: Double?) -> Snapshot {
-            var windows = [
-                OfficialQuotaWindow(
-                    kind: .fiveHour,
-                    remaining: fiveHour,
-                    label: "5h",
-                    daysText: "5h",
-                    reset: nil,
-                    durationSeconds: nil
-                )
-            ]
-            if let weekly {
-                windows.append(
-                    OfficialQuotaWindow(
-                        kind: .sevenDay,
-                        remaining: weekly,
-                        label: "7d",
-                        daysText: "7d",
-                        reset: nil,
-                        durationSeconds: nil
-                    )
-                )
-            }
-            return Snapshot.official("Provider", fiveHour, "Weekly", nil, Date(), windows: windows)
+            XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
+                !$0.isEditable && $0.isSelectable
+            })
         }
-
-        coordinator.process(snapshot: snapshot(fiveHour: 80, weekly: nil), agent: .gpt, providerID: "openai")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        let fiveHourKey = BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "five-hour")
-        let weeklyKey = BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "weekly")
-        let fiveHourCard = try XCTUnwrap(pages.resourceCardForTesting(fiveHourKey))
-        XCTAssertNil(pages.resourceCardForTesting(weeklyKey))
-        XCTAssertEqual(
-            fiveHourCard.currentLabelForTesting.stringValue,
-            tr("notifications.current_remaining", arguments: ["80"])
-        )
-        fiveHourCard.firstFieldForTesting.stringValue = "55"
-
-        coordinator.process(snapshot: snapshot(fiveHour: 62, weekly: nil), agent: .gpt, providerID: "openai")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertTrue(pages.resourceCardForTesting(fiveHourKey) === fiveHourCard)
-        XCTAssertEqual(
-            fiveHourCard.currentLabelForTesting.stringValue,
-            tr("notifications.current_remaining", arguments: ["62"])
-        )
-        XCTAssertEqual(fiveHourCard.firstFieldForTesting.stringValue, "55")
-        XCTAssertNil(pages.resourceCardForTesting(weeklyKey))
-
-        coordinator.process(snapshot: snapshot(fiveHour: 41, weekly: 70), agent: .gpt, providerID: "openai")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertNotNil(pages.resourceCardForTesting(weeklyKey))
-        XCTAssertEqual(
-            pages.resourceCardForTesting(fiveHourKey)?.currentLabelForTesting.stringValue,
-            tr("notifications.current_remaining", arguments: ["41"])
-        )
-        XCTAssertEqual(
-            pages.resourceCardForTesting(weeklyKey)?.currentLabelForTesting.stringValue,
-            tr("notifications.current_remaining", arguments: ["70"])
-        )
     }
 
-    func testNotificationResourceRowsExposeInheritanceAndIndependentVisibility() throws {
-        let suiteName = "DashboardPreferencePagesTests.NotificationResourceRows.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let coordinator = BalanceNotificationCoordinator(
-            defaults: defaults,
-            client: DashboardNotificationTestClient()
-        )
-        coordinator.process(
-            snapshot: Snapshot.official(
-                "Provider", 10, "Weekly", nil, Date(),
-                windows: [
-                    OfficialQuotaWindow(kind: .fiveHour, remaining: 18, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
-                    OfficialQuotaWindow(kind: .sevenDay, remaining: 70, label: "7d", daysText: "7d", reset: nil, durationSeconds: nil)
-                ]
-            ),
-            agent: .gpt,
-            providerID: "openai"
-        )
-        let weeklyKey = BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "weekly")
-        coordinator.setProviderEnabled(true, agent: .gpt, providerID: "openai")
-        coordinator.setResourceEnabled(false, key: weeklyKey, kind: .quotaPercent, unit: "%")
-
-        let pages = DashboardNotificationPages(configuration: .init(
-            coordinator: coordinator,
-            providerChoices: { agent in
-                agent == .gpt ? [ProviderChoice(id: "openai", name: "OpenAI Official", isCurrent: true)] : []
-            }
-        ))
+    func testNotificationRootShowsOneMasterSwitchAndDisablesControlsWithoutHidingThem() throws {
+        let (coordinator, pages) = try notificationPages(permission: .denied)
         let page = pages.make()
-        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/gpt/openai"))
-        let fiveHourKey = BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "five-hour")
-        let fiveHourCard = try XCTUnwrap(pages.resourceCardForTesting(fiveHourKey))
-        let weeklyCard = try XCTUnwrap(pages.resourceCardForTesting(weeklyKey))
-        XCTAssertEqual(fiveHourCard.titleForTesting, tr("notifications.five_hour_quota"))
-        XCTAssertEqual(weeklyCard.titleForTesting, tr("notifications.seven_day_quota"))
-        XCTAssertFalse(fiveHourCard.sectionHiddenForTesting)
-        XCTAssertTrue(weeklyCard.sectionHiddenForTesting)
-        XCTAssertTrue(weeklyCard.footerHiddenForTesting)
+        let master = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSSwitch }.first)
+        XCTAssertEqual(master.identifier?.rawValue, "notification-global")
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationPermissionBanner }.count, 1)
+        let agents = descendants(of: page).compactMap { $0 as? NotificationAgentNavigationRow }
+        XCTAssertEqual(agents.count, 3)
+        XCTAssertTrue(agents.allSatisfy(\.isEnabled))
+        let rules = descendants(of: page).compactMap { $0 as? ResourceRuleRow }
+        XCTAssertEqual(rules.count, 3)
+        XCTAssertEqual(rules.compactMap(\.slider).count, 2)
+        XCTAssertTrue(rules.allSatisfy { !$0.restoreButton.isEnabled })
+        let pause = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationPause.rawValue))
+        XCTAssertFalse(pause.isHiddenOrHasHiddenAncestor)
 
-        let providerMaster = try XCTUnwrap(
-            descendants(of: page).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "provider:gpt:openai" }
-        )
-        let fiveHourSwitch = fiveHourCard.resourceSwitchForTesting
-        let weeklySwitch = weeklyCard.resourceSwitchForTesting
-        XCTAssertEqual(fiveHourSwitch.state, .on)
-        XCTAssertEqual(weeklySwitch.state, .off)
-        providerMaster.state = .off
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(providerMaster.action), to: providerMaster.target, from: providerMaster))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(fiveHourSwitch.state, .on)
-        XCTAssertEqual(weeklySwitch.state, .off)
-        XCTAssertEqual(pages.providerChildStackHiddenForTesting, true)
-        XCTAssertTrue(isEffectivelyHidden(fiveHourCard))
-        XCTAssertTrue(isEffectivelyHidden(weeklyCard))
-        XCTAssertFalse(coordinator.settings.isProviderEnabled(.gpt, providerID: "openai"))
-        XCTAssertEqual(
-            coordinator.settings.rule(for: weeklyKey)?.enabled,
-            false
-        )
-
-        providerMaster.state = .on
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(providerMaster.action), to: providerMaster.target, from: providerMaster))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(fiveHourSwitch.state, .on)
-        XCTAssertEqual(weeklySwitch.state, .off)
-        XCTAssertEqual(pages.providerChildStackHiddenForTesting, false)
-        XCTAssertFalse(isEffectivelyHidden(fiveHourCard))
-        XCTAssertFalse(isEffectivelyHidden(weeklyCard))
-        XCTAssertFalse(fiveHourCard.sectionHiddenForTesting)
-        XCTAssertTrue(weeklyCard.sectionHiddenForTesting)
-
-        let firstField = fiveHourCard.firstFieldForTesting
-        XCTAssertTrue(firstField.isHidden)
-        XCTAssertFalse(fiveHourCard.footerHiddenForTesting)
-        let source = fiveHourCard.sourcePopUpForTesting
-        XCTAssertEqual(source.indexOfSelectedItem, 0)
-
-        source.selectItem(at: 1)
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(source.action), to: source.target, from: source))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertTrue(coordinator.settings.rule(for: BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "five-hour"))?.usesGlobalDefaults == false)
-        XCTAssertTrue(firstField.isEditable)
-        XCTAssertFalse(firstField.isHidden)
+        master.state = .off
+        XCTAssertTrue(master.sendAction(master.action, to: master.target))
+        waitForNotificationUpdates(coordinator)
+        XCTAssertFalse(coordinator.settings.globalEnabled)
+        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue == tr(.notificationGlobalDescription)
+        })
+        XCTAssertTrue(descendants(of: page).compactMap { $0 as? NSSwitch }.first === master)
+        let disabledAgents = descendants(of: page).compactMap { $0 as? NotificationAgentNavigationRow }
+        XCTAssertEqual(disabledAgents.count, 3)
+        XCTAssertTrue(disabledAgents.allSatisfy { !$0.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
+        let disabledRules = descendants(of: page).compactMap { $0 as? ResourceRuleRow }
+        XCTAssertEqual(disabledRules.count, 3)
+        XCTAssertTrue(disabledRules.compactMap(\.slider).allSatisfy { !$0.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
     }
 
-    func testNotificationThresholdFieldsShowMatchingUnits() throws {
-        let suiteName = "DashboardPreferencePagesTests.NotificationThresholdUnits.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let coordinator = BalanceNotificationCoordinator(
-            defaults: defaults,
-            client: DashboardNotificationTestClient()
-        )
-        coordinator.process(
-            snapshot: Snapshot.official(
-                "Provider", 10, "Weekly", nil, Date(),
-                windows: [
-                    OfficialQuotaWindow(
-                        kind: .fiveHour,
-                        remaining: 18,
-                        label: "5h",
-                        daysText: "5h",
-                        reset: nil,
-                        durationSeconds: nil
-                    )
-                ]
-            ),
-            agent: .gpt,
-            providerID: "openai"
-        )
-        coordinator.process(
-            snapshot: Snapshot.balance("Provider", 1.00, "USD", nil, Date()),
-            agent: .claude,
-            providerID: "claude-1"
-        )
-        coordinator.setProviderEnabled(true, agent: .gpt, providerID: "openai")
-        coordinator.setProviderEnabled(true, agent: .claude, providerID: "claude-1")
-
-        let pages = DashboardNotificationPages(configuration: .init(
-            coordinator: coordinator,
-            providerChoices: { agent in
-                switch agent {
-                case .gpt:
-                    return [ProviderChoice(id: "openai", name: "OpenAI Official", isCurrent: true)]
-                case .claude:
-                    return [ProviderChoice(id: "claude-1", name: "Claude Custom", isCurrent: true)]
-                default:
-                    return []
-                }
-            }
-        ))
-
-        let root = pages.make()
-        root.frame = NSRect(x: 0, y: 0, width: 720, height: 640)
-        root.layoutSubtreeIfNeeded()
-        let defaultSection = try XCTUnwrap(
-            descendants(of: root).compactMap { $0 as? SettingsSectionView }
-                .first { $0.headingLabel.stringValue == tr("notifications.reminder_rules") }
-        )
-        let defaultRows = defaultSection.contentViews.compactMap { $0 as? SettingsRowView }
-        XCTAssertEqual(defaultRows.count, 3)
-        XCTAssertTrue(descendants(of: defaultRows[0]).compactMap { $0 as? NSTextField }.contains { $0.stringValue == "%" })
-        XCTAssertTrue(descendants(of: defaultRows[1]).compactMap { $0 as? NSTextField }.contains { $0.stringValue == "%" })
-        let usdLabels = descendants(of: defaultRows[2]).compactMap { $0 as? NSTextField }
-            .filter { $0.stringValue == "USD" }
-        XCTAssertEqual(usdLabels.count, 2)
-        for label in usdLabels {
-            let needed = ceil((label.stringValue as NSString).size(withAttributes: [.font: label.font as Any]).width)
-            let reserved = label.constraints
-                .filter { $0.firstAttribute == .width && $0.secondItem == nil }
-                .map(\.constant)
-                .max() ?? max(label.bounds.width, label.fittingSize.width)
-            XCTAssertGreaterThanOrEqual(
-                reserved,
-                needed,
-                "Default Rules balance unit should reserve the full USD width, not clip to US"
-            )
-        }
-
-        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/gpt/openai"))
-        let quotaPage = pages.make()
-        quotaPage.frame = NSRect(x: 0, y: 0, width: 720, height: 640)
-        quotaPage.layoutSubtreeIfNeeded()
-        let quotaCard = try XCTUnwrap(
-            pages.resourceCardForTesting(
-                BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "five-hour")
-            )
-        )
-        let quotaProviderSwitch = try XCTUnwrap(
-            descendants(of: quotaPage).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "provider:gpt:openai" }
-        )
-        let quotaField = quotaCard.firstFieldForTesting
-        let quotaSource = quotaCard.sourcePopUpForTesting
-        assertTrailingMaxX(
-            of: quotaCard.resourceSwitchForTesting,
-            matches: quotaProviderSwitch,
-            in: quotaPage
-        )
-        assertTrailingMaxX(
-            of: quotaCard.resourceSwitchForTesting,
-            matches: quotaSource,
-            in: quotaPage
-        )
-        XCTAssertTrue(quotaField.isHidden)
-        XCTAssertFalse(quotaCard.firstValueLabelForTesting.isHidden)
-        XCTAssertEqual(quotaCard.firstValueLabelForTesting.stringValue, "20")
-        XCTAssertFalse(quotaCard.firstUnitLabelForTesting.isHidden)
-        XCTAssertFalse(quotaCard.secondUnitLabelForTesting.isHidden)
-        assertTrailingMaxX(
-            of: quotaCard.firstUnitLabelForTesting,
-            matches: quotaCard.secondUnitLabelForTesting,
-            in: quotaPage
-        )
-        let defaultQuotaUnitMaxX = trailingMaxX(of: quotaCard.firstUnitLabelForTesting, in: quotaPage)
-        quotaSource.selectItem(at: 1)
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(quotaSource.action), to: quotaSource.target, from: quotaSource))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        quotaPage.layoutSubtreeIfNeeded()
-        XCTAssertFalse(quotaField.isHidden)
-        XCTAssertEqual(unitLabels(beside: quotaField), ["%"])
-        XCTAssertFalse(quotaCard.footerHiddenForTesting)
-        XCTAssertEqual(quotaCard.footerHintForTesting, tr("notifications.global_rules_hint"))
-        XCTAssertEqual(
-            quotaCard.currentLabelForTesting.font?.pointSize ?? 0,
-            SettingsLayout.secondaryFont.pointSize,
-            accuracy: 0.01
-        )
-        XCTAssertEqual(
-            quotaCard.footerLabelForTesting.font?.pointSize ?? 0,
-            SettingsLayout.secondaryFont.pointSize,
-            accuracy: 0.01
-        )
-        XCTAssertEqual(
-            quotaCard.editButtonForTesting.font?.pointSize ?? 0,
-            SettingsLayout.secondaryFont.pointSize,
-            accuracy: 0.01
-        )
-        XCTAssertEqual(quotaCard.footerLabelForTesting.maximumNumberOfLines, 0)
-        XCTAssertEqual(quotaCard.footerLabelForTesting.lineBreakMode, .byWordWrapping)
-        assertLeadingMinX(
-            of: quotaCard.titleLabelForTesting,
-            matches: quotaCard.footerLabelForTesting,
-            in: quotaPage
-        )
-        XCTAssertFalse(quotaCard.secondFieldForTesting.isHidden)
-        XCTAssertFalse(quotaCard.secondUnitLabelForTesting.isHidden)
-        XCTAssertEqual(unitLabels(beside: quotaCard.secondFieldForTesting), ["%"])
-        assertTrailingMaxX(
-            of: quotaCard.firstFieldForTesting,
-            matches: quotaCard.secondFieldForTesting,
-            in: quotaPage
-        )
-        assertTrailingMaxX(
-            of: quotaCard.firstUnitLabelForTesting,
-            matches: quotaCard.secondUnitLabelForTesting,
-            in: quotaPage
-        )
-        XCTAssertEqual(
-            trailingMaxX(of: quotaCard.firstUnitLabelForTesting, in: quotaPage),
-            defaultQuotaUnitMaxX,
-            accuracy: 1.5,
-            "Default-rules and Custom USD/% should share one trailing column"
-        )
-
-        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/claude/claude-1"))
-        let balancePage = pages.make()
-        balancePage.frame = NSRect(x: 0, y: 0, width: 720, height: 640)
-        balancePage.layoutSubtreeIfNeeded()
-        let balanceCard = try XCTUnwrap(
-            pages.resourceCardForTesting(
-                BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )
-        )
-        let balanceProviderSwitch = try XCTUnwrap(
-            descendants(of: balancePage).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "provider:claude:claude-1" }
-        )
-        assertTrailingMaxX(
-            of: balanceCard.resourceSwitchForTesting,
-            matches: balanceProviderSwitch,
-            in: balancePage
-        )
-        assertTrailingMaxX(
-            of: balanceCard.resourceSwitchForTesting,
-            matches: balanceCard.sourcePopUpForTesting,
-            in: balancePage
-        )
-        let firstField = balanceCard.firstFieldForTesting
-        let secondField = balanceCard.secondFieldForTesting
-        let balanceSource = balanceCard.sourcePopUpForTesting
-        XCTAssertEqual(balanceCard.firstValueLabelForTesting.stringValue, "5.00")
-        XCTAssertFalse(balanceCard.firstValueLabelForTesting.stringValue.contains("USD"))
-        XCTAssertEqual(balanceCard.secondValueLabelForTesting.stringValue, tr("notifications.no_reminder"))
-        XCTAssertTrue(firstField.isHidden)
-        XCTAssertTrue(secondField.isHidden)
-        XCTAssertFalse(balanceCard.firstUnitLabelForTesting.isHidden)
-        XCTAssertFalse(balanceCard.secondUnitLabelForTesting.isHidden)
-        assertTrailingMaxX(
-            of: balanceCard.firstUnitLabelForTesting,
-            matches: balanceCard.secondUnitLabelForTesting,
-            in: balancePage
-        )
-        let defaultBalanceUnitMaxX = trailingMaxX(of: balanceCard.firstUnitLabelForTesting, in: balancePage)
-        balanceSource.selectItem(at: 1)
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(balanceSource.action), to: balanceSource.target, from: balanceSource))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        balancePage.layoutSubtreeIfNeeded()
-        XCTAssertFalse(firstField.isHidden)
-        XCTAssertEqual(firstField.placeholderString, tr("notifications.no_reminder"))
-        XCTAssertEqual(unitLabels(beside: firstField), ["USD"])
-        XCTAssertFalse(secondField.isHidden)
-        XCTAssertEqual(secondField.placeholderString, tr("notifications.no_reminder"))
-        XCTAssertFalse(balanceCard.secondUnitLabelForTesting.isHidden)
-        XCTAssertEqual(
-            trailingMaxX(of: balanceCard.firstUnitLabelForTesting, in: balancePage),
-            defaultBalanceUnitMaxX,
-            accuracy: 1.5,
-            "Default-rules and Custom USD should share one trailing column"
-        )
-        XCTAssertFalse(balanceCard.footerHiddenForTesting)
-        XCTAssertEqual(balanceCard.footerHintForTesting, tr("notifications.global_rules_hint"))
-        secondField.doubleValue = 0.20
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(secondField.action), to: secondField.target, from: secondField))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        balancePage.layoutSubtreeIfNeeded()
-        XCTAssertFalse(secondField.isHidden)
-        XCTAssertEqual(unitLabels(beside: secondField), ["USD"])
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.secondEnabled,
-            true
-        )
-        secondField.doubleValue = 0
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(secondField.action), to: secondField.target, from: secondField))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        balancePage.layoutSubtreeIfNeeded()
-        XCTAssertFalse(balanceCard.secondUnitLabelForTesting.isHidden)
-        XCTAssertEqual(unitLabels(beside: secondField), ["USD"])
-        assertTrailingMaxX(
-            of: firstField,
-            matches: secondField,
-            in: balancePage
-        )
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.secondEnabled,
-            false
-        )
-        firstField.doubleValue = 0
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(firstField.action), to: firstField.target, from: firstField))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.firstThreshold,
-            0
-        )
-        secondField.doubleValue = 0.20
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(secondField.action), to: secondField.target, from: secondField))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.firstThreshold,
-            0
-        )
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.secondThreshold,
-            0.20
-        )
-        firstField.stringValue = "1.50"
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(firstField.action), to: firstField.target, from: firstField))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.firstThreshold,
-            1.50
-        )
-        XCTAssertEqual(firstField.stringValue, "1.50")
-        secondField.stringValue = ""
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(secondField.action), to: secondField.target, from: secondField))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.secondThreshold,
-            0
-        )
-        secondField.stringValue = "0.20"
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(secondField.action), to: secondField.target, from: secondField))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-        XCTAssertEqual(
-            coordinator.settings.rule(
-                for: BalanceNotificationResourceKey(agent: .claude, providerID: "claude-1", resourceID: "balance")
-            )?.secondThreshold,
-            0.20
-        )
-        XCTAssertEqual(secondField.stringValue, "0.20")
-    }
-
-    func testProviderMasterKeepsResourceStateAfterPersistenceRebuild() throws {
-        let suiteName = "DashboardPreferencePagesTests.ProviderMasterPersist.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let coordinator = BalanceNotificationCoordinator(
-            defaults: defaults,
-            client: DashboardNotificationTestClient()
-        )
-        coordinator.process(
-            snapshot: Snapshot.official(
-                "Provider", 10, "Weekly", nil, Date(),
-                windows: [
-                    OfficialQuotaWindow(kind: .fiveHour, remaining: 18, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
-                    OfficialQuotaWindow(kind: .sevenDay, remaining: 70, label: "7d", daysText: "7d", reset: nil, durationSeconds: nil)
-                ]
-            ),
-            agent: .gpt,
-            providerID: "openai"
-        )
-        let weeklyKey = BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "weekly")
-        let fiveHourKey = BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "five-hour")
-        coordinator.setProviderEnabled(true, agent: .gpt, providerID: "openai")
-        coordinator.setResourceEnabled(false, key: weeklyKey, kind: .quotaPercent, unit: "%")
-        coordinator.updateRule(key: fiveHourKey, kind: .quotaPercent, unit: "%") { $0.firstThreshold = 10 }
-
-        let pages = DashboardNotificationPages(configuration: .init(
-            coordinator: coordinator,
-            providerChoices: { agent in
-                agent == .gpt ? [ProviderChoice(id: "openai", name: "OpenAI Official", isCurrent: true)] : []
-            }
-        ))
-        _ = pages.make()
-        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/gpt/openai"))
-        let providerPage = pages.make()
-        let providerMaster = try XCTUnwrap(
-            descendants(of: providerPage).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "provider:gpt:openai" }
-        )
-        providerMaster.state = .off
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(providerMaster.action), to: providerMaster.target, from: providerMaster))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-
-        let rebuiltCoordinator = BalanceNotificationCoordinator(
-            defaults: defaults,
-            client: DashboardNotificationTestClient()
-        )
-        rebuiltCoordinator.process(
-            snapshot: Snapshot.official(
-                "Provider", 10, "Weekly", nil, Date(),
-                windows: [
-                    OfficialQuotaWindow(kind: .fiveHour, remaining: 18, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
-                    OfficialQuotaWindow(kind: .sevenDay, remaining: 70, label: "7d", daysText: "7d", reset: nil, durationSeconds: nil)
-                ]
-            ),
-            agent: .gpt,
-            providerID: "openai"
-        )
-        let rebuiltPages = DashboardNotificationPages(configuration: .init(
-            coordinator: rebuiltCoordinator,
-            providerChoices: { agent in
-                agent == .gpt ? [ProviderChoice(id: "openai", name: "OpenAI Official", isCurrent: true)] : []
-            }
-        ))
-        _ = rebuiltPages.make()
-        XCTAssertTrue(rebuiltPages.showNavigationRoute("notifications/provider/gpt/openai"))
-        let rebuiltPage = rebuiltPages.make()
-        XCTAssertEqual(rebuiltPages.providerChildStackHiddenForTesting, true)
-        XCTAssertFalse(
-            descendants(of: rebuiltPage).compactMap { $0 as? ResourceRuleCard }
-                .contains { !$0.sectionHiddenForTesting && !isEffectivelyHidden($0) }
-        )
-        XCTAssertFalse(rebuiltCoordinator.settings.isProviderEnabled(.gpt, providerID: "openai"))
-        XCTAssertEqual(
-            rebuiltCoordinator.settings.rule(for: fiveHourKey)?.enabled,
-            true
-        )
-        XCTAssertEqual(
-            rebuiltCoordinator.settings.rule(for: weeklyKey)?.enabled,
-            false
-        )
-        XCTAssertEqual(
-            rebuiltCoordinator.settings.rule(for: fiveHourKey)?.firstThreshold,
-            10
-        )
-        let rebuiltMaster = try XCTUnwrap(
-            descendants(of: rebuiltPage).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "provider:gpt:openai" }
-        )
-        rebuiltMaster.state = .on
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(rebuiltMaster.action), to: rebuiltMaster.target, from: rebuiltMaster))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(rebuiltPages.providerChildStackHiddenForTesting, false)
-        let fiveHourCard = try XCTUnwrap(rebuiltPages.resourceCardForTesting(fiveHourKey))
-        let weeklyCard = try XCTUnwrap(rebuiltPages.resourceCardForTesting(weeklyKey))
-        XCTAssertFalse(isEffectivelyHidden(fiveHourCard))
-        XCTAssertFalse(isEffectivelyHidden(weeklyCard))
-        XCTAssertFalse(fiveHourCard.sectionHiddenForTesting)
-        XCTAssertTrue(weeklyCard.sectionHiddenForTesting)
-        XCTAssertEqual(fiveHourCard.resourceSwitchForTesting.state, .on)
-        XCTAssertEqual(weeklyCard.resourceSwitchForTesting.state, .off)
-    }
-
-    func testAgentDetailsStayVisibleAndRestoreDefaultsIsConditional() throws {
-        let suiteName = "DashboardPreferencePagesTests.AgentDetails.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: DashboardNotificationTestClient())
-        coordinator.setGlobalEnabled(true)
-        coordinator.setAgentEnabled(false, agent: .gpt)
-        coordinator.setProviderEnabled(true, agent: .gpt, providerID: "openai")
-        let pages = DashboardNotificationPages(configuration: .init(
-            coordinator: coordinator,
-            providerChoices: { agent in
-                agent == .gpt ? [ProviderChoice(id: "openai", name: "OpenAI Official", isCurrent: true)] : []
-            }
-        ))
+    func testNotificationSwitchesKeepTheirInstancesAndUpdateEditingImmediately() throws {
+        let (coordinator, pages) = try notificationPages(providers: [.init(id: "cloud", name: "Cloud", isCurrent: true)])
+        coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud")
         let page = pages.make()
-        let gptRow = try XCTUnwrap(descendants(of: page).compactMap { $0 as? SettingsRowView }.first { $0.titleLabel.stringValue == "ChatGPT" })
-        let details = try XCTUnwrap(descendants(of: gptRow).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "agent:gpt" })
-        XCTAssertFalse(details.isHidden)
-        XCTAssertEqual(details.title, tr("notifications.details"))
-        let controls = try XCTUnwrap(gptRow.accessoryView as? NSStackView)
-        XCTAssertTrue(controls.arrangedSubviews.first is NSButton)
-        XCTAssertTrue(controls.arrangedSubviews.last is NSSwitch)
+        pages.showAgent(.claude)
+        let provider = try XCTUnwrap(notificationProviderRows(in: page).first)
+        let agentSwitch = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "agent:claude" })
+        let providerSwitch = try XCTUnwrap(descendants(of: provider).compactMap { $0 as? NSSwitch }.first)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
+        let slider = try XCTUnwrap(pages.resourceRowForTesting(key)?.slider)
 
-        let agentSwitch = try XCTUnwrap(descendants(of: gptRow).compactMap { $0 as? NSSwitch }.first { $0.identifier?.rawValue == "agent:gpt" })
-        agentSwitch.state = .on
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(agentSwitch.action), to: agentSwitch.target, from: agentSwitch))
         agentSwitch.state = .off
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(agentSwitch.action), to: agentSwitch.target, from: agentSwitch))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertTrue(coordinator.settings.isProviderEnabled(.gpt, providerID: "openai"))
+        XCTAssertTrue(agentSwitch.sendAction(agentSwitch.action, to: agentSwitch.target))
+        XCTAssertFalse(providerSwitch.isEnabled)
+        XCTAssertFalse(slider.isEnabled)
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(descendants(of: page).contains { $0 === agentSwitch })
+        agentSwitch.state = .on
+        XCTAssertTrue(agentSwitch.sendAction(agentSwitch.action, to: agentSwitch.target))
+        XCTAssertTrue(providerSwitch.isEnabled)
+        XCTAssertTrue(slider.isEnabled)
+        providerSwitch.state = .off
+        XCTAssertTrue(providerSwitch.sendAction(providerSwitch.action, to: providerSwitch.target))
+        XCTAssertFalse(slider.isEnabled)
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(descendants(of: page).contains { $0 === providerSwitch })
+        XCTAssertFalse(coordinator.settings.isProviderEnabled(.claude, providerID: "cloud"))
+    }
 
-        XCTAssertTrue(pages.showNavigationRoute("notifications/agent/gpt"))
-        let agentPage = pages.make()
-        let agentMasterSwitch = try XCTUnwrap(
-            descendants(of: agentPage).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "agent:gpt" }
-        )
-        XCTAssertEqual(SettingsRowView.enclosing(agentMasterSwitch)?.titleLabel.stringValue, "ChatGPT \(tr("notifications.quota_reminders"))")
-        XCTAssertEqual(agentMasterSwitch.state, .off)
-        XCTAssertEqual(pages.agentChildStackHiddenForTesting, true)
-        XCTAssertFalse(
-            descendants(of: agentPage).compactMap { $0 as? SettingsSectionView }
-                .contains { $0.headingLabel.stringValue == tr("notifications.provider_rules") && !isEffectivelyHidden($0) }
-        )
+    func testNotificationResourcesRemainEditableWhenFirstRefreshAfterRestartFails() throws {
+        let suite = "DashboardPreferencePagesTests.NotificationRestart.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func makeCoordinator() -> BalanceNotificationCoordinator {
+            BalanceNotificationCoordinator(defaults: defaults, client: DashboardNotificationTestClient())
+        }
+        let original = makeCoordinator()
+        original.setGlobalEnabled(true)
+        original.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud")
+        let restarted = makeCoordinator()
+        XCTAssertEqual(restarted.resourceDescriptors(agent: .claude, providerID: "cloud").count, 1)
+        XCTAssertNil(restarted.resourceDescriptors(agent: .claude, providerID: "cloud").first?.value)
+        restarted.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"])
+        let pages = DashboardNotificationPages(configuration: .init(
+            coordinator: restarted,
+            providerChoices: { _ in [.init(id: "cloud", name: "Cloud", isCurrent: true)] }
+        ))
+        pages.showAgent(.claude)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
+        let slider = try XCTUnwrap(pages.resourceRowForTesting(key)?.slider)
+        XCTAssertNil(slider.currentValueMarker)
+        XCTAssertTrue(slider.isEnabled)
+        slider.applyRawThumbValueForTesting(30, after: .yellow)
+        waitForNotificationUpdates(restarted)
+        XCTAssertEqual(makeCoordinator().settings.rule(for: key)?.firstThreshold, 30)
 
-        agentMasterSwitch.state = .on
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(agentMasterSwitch.action), to: agentMasterSwitch.target, from: agentMasterSwitch))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(pages.agentChildStackHiddenForTesting, false)
-        let providerSection = try XCTUnwrap(
-            descendants(of: agentPage).compactMap { $0 as? SettingsSectionView }
-                .first { $0.headingLabel.stringValue == tr("notifications.provider_rules") }
-        )
-        XCTAssertFalse(isEffectivelyHidden(providerSection))
-        XCTAssertTrue(descendants(of: agentPage).compactMap { $0 as? NSButton }.contains { $0.identifier?.rawValue == "provider:gpt:openai" })
-        XCTAssertFalse(descendants(of: agentPage).compactMap { $0 as? NSButton }.contains { $0.identifier?.rawValue == "restore-default-rules:gpt" })
+        restarted.process(snapshot: .balance("Cloud", 2.81, "USD", nil, Date()), agent: .claude, providerID: "cloud")
+        XCTAssertEqual(makeCoordinator().resourceDescriptors(agent: .claude, providerID: "cloud").map(\.kind), [.balance])
+    }
 
-        agentMasterSwitch.state = .off
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(agentMasterSwitch.action), to: agentMasterSwitch.target, from: agentMasterSwitch))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        XCTAssertEqual(pages.agentChildStackHiddenForTesting, true)
-        XCTAssertTrue(isEffectivelyHidden(providerSection))
-        XCTAssertTrue(coordinator.settings.isProviderEnabled(.gpt, providerID: "openai"))
+    func testNotificationAgentSortsProvidersAndRemembersKeyboardDisclosure() throws {
+        let providers = [
+            ProviderChoice(id: "z", name: "Zeta", isCurrent: true),
+            ProviderChoice(id: "b", name: "Beta", isCurrent: false),
+            ProviderChoice(id: "a", name: "Alpha", isCurrent: false)
+        ]
+        let (coordinator, pages) = try notificationPages(providers: providers)
+        coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "a")
+        let page = pages.make()
+        pages.showAgent(.claude)
+        let rows = notificationProviderRows(in: page)
+        XCTAssertEqual(rows.map(\.isExpanded), [true, false, false])
+        XCTAssertEqual(rows[1].subtitle, "\(tr("notifications.five_hour_short")) 42% · \(tr("notifications.follows_default"))")
+        let disclosure = try XCTUnwrap(descendants(of: rows[1]).compactMap { $0 as? NSButton }.first)
+        XCTAssertEqual(disclosure.accessibilityLabel(), tr("notifications.component.expandProvider", arguments: ["Alpha"]))
+        XCTAssertTrue(disclosure.sendAction(disclosure.action, to: disclosure.target))
+        XCTAssertTrue(rows[1].isExpanded)
+        XCTAssertEqual(rows[1].subtitle, "")
+        pages.showRoot()
+        pages.showAgent(.claude)
+        XCTAssertEqual(notificationProviderRows(in: page).map(\.isExpanded), [true, true, false])
+    }
 
-        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/gpt/openai"))
-        let providerPage = pages.make()
-        let providerMasterSwitch = try XCTUnwrap(
-            descendants(of: providerPage).compactMap { $0 as? NSSwitch }
-                .first { $0.identifier?.rawValue == "provider:gpt:openai" }
+    func testNotificationDisclosureKeepsHeaderFixedAsCardAndDocumentChangeHeight() throws {
+        let choices = (1...9).map { ProviderChoice(id: "cloud-\($0)", name: "Cloud \($0)", isCurrent: false) }
+        let (coordinator, pages) = try notificationPages(providers: choices)
+        coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud-1")
+        pages.showAgent(.claude)
+        let page = pages.make()
+        let scroll = DashboardScrollablePageViewController(wrapping: page)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 420),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.contentViewController = scroll
+        ApplicationWindowPresentation.presentInBackground(window)
+        defer { window.orderOut(nil) }
+        scroll.settleInitialLayout()
+        let row = try XCTUnwrap(notificationProviderRows(in: page).first)
+        let disclosure = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
+        let chevron = try XCTUnwrap(descendants(of: disclosure).compactMap { $0 as? NSImageView }.first)
+        let toggle = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSSwitch }.first)
+        let document = try XCTUnwrap(row.enclosingScrollView?.documentView)
+        func headerPosition() -> CGFloat {
+            let frame = toggle.convert(toggle.bounds, to: row)
+            return row.isFlipped ? frame.minY : row.bounds.maxY - frame.maxY
+        }
+        let header = headerPosition()
+        let collapsedHeight = row.bounds.height
+        let collapsedDocumentHeight = document.bounds.height
+        XCTAssertEqual(chevron.frameCenterRotation, 0, accuracy: 0.1)
+        let animated = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && window.isVisible
+        for expanded in [true, false] {
+            let previousHeight = row.bounds.height
+            XCTAssertTrue(disclosure.sendAction(disclosure.action, to: disclosure.target))
+            var heights = [previousHeight]
+            var documentHeights = [document.bounds.height]
+            for _ in 0..<9 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                window.layoutIfNeeded()
+                heights.append(row.bounds.height)
+                documentHeights.append(document.bounds.height)
+                XCTAssertEqual(headerPosition(), header, accuracy: 1)
+            }
+            XCTAssertEqual(row.isExpanded, expanded)
+            XCTAssertEqual(chevron.frameCenterRotation, expanded ? 90 : 0, accuracy: 0.1)
+            let end = try XCTUnwrap(heights.last)
+            if animated {
+                XCTAssertTrue(heights.contains { $0 > min(previousHeight, end) + 2 && $0 < max(previousHeight, end) - 2 })
+            }
+            for series in [heights, documentHeights] {
+                XCTAssertTrue(zip(series, series.dropFirst()).allSatisfy { expanded ? $0 <= $1 + 1 : $0 >= $1 - 1 },
+                              "Height changed non-monotonically: \(series)")
+            }
+            if expanded {
+                XCTAssertGreaterThan(end, collapsedHeight + 20)
+                XCTAssertGreaterThan(document.bounds.height, collapsedDocumentHeight + 20)
+            } else {
+                XCTAssertEqual(end, collapsedHeight, accuracy: 1)
+                XCTAssertEqual(document.bounds.height, collapsedDocumentHeight, accuracy: 1)
+            }
+        }
+    }
+
+    func testNotificationSliderPersistsBothThresholdsAndRestoresInheritance() throws {
+        let (coordinator, pages) = try notificationPages(providers: [ProviderChoice(id: "cloud", name: "Cloud", isCurrent: true)])
+        coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud")
+        pages.showAgent(.claude)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
+        let row = try XCTUnwrap(pages.resourceRowForTesting(key))
+        let slider = try XCTUnwrap(row.slider)
+        XCTAssertTrue(slider.allowsZeroBoundaries)
+        XCTAssertEqual(slider.currentValueMarker, 42)
+        XCTAssertFalse(row.restoreButton.isEnabled)
+        slider.applyRawThumbValueForTesting(30, after: .yellow)
+        slider.applyRawThumbValueForTesting(10, after: .red)
+        waitForNotificationUpdates(coordinator)
+        let edited = try XCTUnwrap(coordinator.settings.rule(for: key))
+        XCTAssertEqual(edited.firstThreshold, 30)
+        XCTAssertEqual(edited.secondThreshold, 10)
+        XCTAssertFalse(edited.usesGlobalDefaults)
+        slider.applyRawThumbValueForTesting(5, after: .red)
+        slider.applyRawThumbValueForTesting(20, after: .yellow)
+        waitForNotificationUpdates(coordinator)
+        XCTAssertEqual(coordinator.settings.rule(for: key)?.usesGlobalDefaults, true)
+        XCTAssertFalse(row.restoreButton.isEnabled)
+        slider.applyRawThumbValueForTesting(30, after: .yellow)
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(row.restoreButton.isEnabled)
+        XCTAssertTrue(row.restoreButton.sendAction(row.restoreButton.action, to: row.restoreButton.target))
+        waitForNotificationUpdates(coordinator)
+        XCTAssertEqual(coordinator.settings.rule(for: key)?.usesGlobalDefaults, true)
+        XCTAssertEqual(slider.configuration.yellowUpperBound, 20)
+        XCTAssertEqual(slider.configuration.redUpperBound, 5)
+        XCTAssertFalse(row.restoreButton.isEnabled)
+    }
+
+    func testNotificationEmptyStateOpensCCSwitchAndWaitingProviderUpdatesInPlace() throws {
+        var opened = false
+        let (coordinator, pages) = try notificationPages(
+            providers: [ProviderChoice(id: "cloud", name: "Cloud", isCurrent: true)],
+            openCCSwitch: { opened = true }
         )
-        XCTAssertEqual(SettingsRowView.enclosing(providerMasterSwitch)?.titleLabel.stringValue, "OpenAI Official \(tr("notifications.quota_reminders"))")
+        let page = pages.make()
+        pages.showAgent(.grok)
+        let open = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSButton }.first {
+            $0.title == tr(.keyDashboardGeneralAndRefreshPagesOpenCcSwitch)
+        })
+        XCTAssertTrue(open.sendAction(open.action, to: open.target))
+        XCTAssertTrue(opened)
+        pages.showAgent(.claude)
+        let provider = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first)
+        let disclosure = try XCTUnwrap(descendants(of: provider).compactMap { $0 as? NSButton }.first)
+        func toggleDisclosure() {
+            XCTAssertTrue(disclosure.sendAction(disclosure.action, to: disclosure.target))
+        }
+        func visibleLabel(_ text: String) -> NSTextField? {
+            descendants(of: provider).compactMap { $0 as? NSTextField }.first {
+                $0.stringValue == text && !$0.isHiddenOrHasHiddenAncestor
+            }
+        }
+        let waitingText = tr("notifications.no_resource_data")
+        let failedText = "Network unavailable"
+        XCTAssertTrue(provider.subtitleIsHiddenForTesting)
+        XCTAssertNotNil(visibleLabel(waitingText))
+        toggleDisclosure()
+        XCTAssertEqual(provider.subtitle, tr("notifications.provider_waiting"))
+        XCTAssertFalse(provider.subtitleIsHiddenForTesting)
+        XCTAssertNil(visibleLabel(waitingText))
+
+        let snapshot = notificationSnapshot(remaining: 42)
+        coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"], reason: "Network unavailable")
+        waitForNotificationUpdates(coordinator)
+        XCTAssertEqual(provider.subtitle, failedText)
+        XCTAssertTrue(provider.subtitleUsesWarningColor)
+        toggleDisclosure()
+        XCTAssertFalse(provider.subtitleIsHiddenForTesting)
+        XCTAssertEqual(provider.subtitle, failedText)
+        XCTAssertNotNil(visibleLabel(waitingText))
+        XCTAssertEqual(visibleLabel(failedText)?.textColor, .systemOrange)
+
+        coordinator.process(snapshot: snapshot, agent: .claude, providerID: "cloud")
+        waitForNotificationUpdates(coordinator)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
+        let row = try XCTUnwrap(pages.resourceRowForTesting(key))
+        XCTAssertEqual(row.slider?.currentValueMarker, 42)
+        coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"])
+        waitForNotificationUpdates(coordinator)
+        XCTAssertFalse(provider.subtitleIsHiddenForTesting)
+        XCTAssertEqual(provider.subtitle, tr("notifications.provider_stale"))
+        XCTAssertEqual(visibleLabel(tr("notifications.provider_stale"))?.textColor, .systemOrange)
+        XCTAssertNil(visibleLabel(waitingText))
+        toggleDisclosure()
+        XCTAssertEqual(provider.subtitle, tr("notifications.provider_stale"))
+        XCTAssertTrue(provider.subtitleUsesWarningColor)
+        toggleDisclosure()
+        XCTAssertNil(row.slider?.currentValueMarker)
+        XCTAssertEqual(row.slider?.isEnabled, true)
+
+        coordinator.process(snapshot: snapshot, agent: .claude, providerID: "cloud")
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(pages.resourceRowForTesting(key) === row)
+        XCTAssertEqual(row.slider?.currentValueMarker, 42)
+        XCTAssertEqual(provider.subtitle, "")
+    }
+
+    func testNotificationLegacyAndEncodedResourceRoutesExpandAgentProvider() throws {
+        let providerID = "cloud / 百%"
+        let (coordinator, pages) = try notificationPages(providers: [ProviderChoice(id: providerID, name: "Cloud", isCurrent: false)])
+        coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: providerID)
+        let page = pages.make()
+        XCTAssertTrue(pages.showNavigationRoute("notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25/missing"))
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, false)
+        XCTAssertTrue(pages.showNavigationRoute("notifications/provider/claude/cloud%20%2F%20%E7%99%BE%25"))
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: providerID, resourceID: "five-hour")
+        let route = DashboardNotificationPages.resourceRoute(for: key)
+        XCTAssertEqual(route, "notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25/five-hour")
+        XCTAssertTrue(pages.showNavigationRoute(route))
+        let row = try XCTUnwrap(pages.resourceRowForTesting(key))
+        XCTAssertEqual(row.layer?.backgroundColor?.alpha ?? -1, 0.18, accuracy: 0.01)
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
+    }
+
+    private func notificationProviderRows(in page: NSView) -> [NotificationProviderDisclosureRow] {
+        let sections = (page.subviews.first as? NSStackView)?.views(in: .top) ?? []
+        return sections.compactMap { ($0 as? SettingsSectionView)?.contentViews.first as? NotificationProviderDisclosureRow }
+    }
+
+    private func notificationPages(
+        permission: BalanceNotificationPermissionState = .authorized,
+        providers: [ProviderChoice] = [],
+        openCCSwitch: @escaping () -> Void = {}
+    ) throws -> (BalanceNotificationCoordinator, DashboardNotificationPages) {
+        let suite = "DashboardPreferencePagesTests.Notification.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: DashboardNotificationTestClient(status: permission))
+        coordinator.setGlobalEnabled(true)
+        let pages = DashboardNotificationPages(configuration: .init(
+            coordinator: coordinator,
+            providerChoices: { $0 == .claude ? providers : [] },
+            openCCSwitch: openCCSwitch
+        ))
+        return (coordinator, pages)
+    }
+
+    private func notificationSnapshot(remaining: Double) -> Snapshot {
+        .official("Provider", remaining, "Weekly", nil, Date(), windows: [
+            OfficialQuotaWindow(kind: .fiveHour, remaining: remaining, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil)
+        ])
+    }
+
+    private func waitForNotificationUpdates(_ coordinator: BalanceNotificationCoordinator) {
+        let done = expectation(description: "Notification UI update")
+        coordinator.performAsync { DispatchQueue.main.async { done.fulfill() } }
+        wait(for: [done], timeout: 3)
     }
 
     func testRestoreDefaultRulesAppearsForOverrideAndShowsConfirmation() throws {
@@ -914,6 +454,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             agent: .gpt,
             providerID: "openai"
         )
+        coordinator.setGlobalEnabled(true)
         coordinator.setAgentEnabled(true, agent: .gpt)
         coordinator.updateRule(
             key: BalanceNotificationResourceKey(agent: .gpt, providerID: "openai", resourceID: "five-hour"),
@@ -10918,16 +10459,6 @@ final class DashboardPreferencePagesTests: XCTestCase {
     }
 
     private func unitLabels(beside field: NSTextField) -> [String] {
-        var node: NSView? = field
-        while let current = node {
-            if let accessory = current as? ThresholdAccessory {
-                let label = accessory.unitLabelForTesting
-                guard !label.isHidden else { return [] }
-                let value = label.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                return value.isEmpty ? [] : [value]
-            }
-            node = current.superview
-        }
         guard let stack = field.superview as? NSStackView else { return [] }
         return stack.arrangedSubviews.compactMap { view in
             guard let label = view as? NSTextField, label !== field, !label.isHidden else { return nil }

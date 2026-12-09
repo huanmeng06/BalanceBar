@@ -2590,7 +2590,7 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
-    func testReminderOrdinalSearchFindsAndRevealsAllThreeThresholdRows() async throws {
+    func testRestoreDefaultsSearchFindsAndRevealsAllThreeThresholdRows() async throws {
         let previousLanguage = AppLanguage.selected
         defer { AppLanguage.selected = previousLanguage }
         let suite = "ReminderSearch.\(UUID().uuidString)"
@@ -2601,8 +2601,8 @@ extension DashboardPageSearchTests {
         )
         let notifications = DashboardNotificationPageConfiguration(coordinator: coordinator, providerChoices: { _ in [] })
         let expected = [LocalizationKey.notificationFiveHour, .notificationSevenDay, .notificationBalance].map(\.rawValue)
-        for (language, queries) in [(AppLanguage.simplifiedChinese, ["第一次提醒", "第二次提醒"]),
-                                    (.english, ["First reminder", "Second reminder"])] {
+        for (language, queries) in [(AppLanguage.simplifiedChinese, ["恢复默认"]),
+                                    (.english, ["Restore Defaults"])] {
             AppLanguage.selected = language
             let composition = modCardComposition(ModCardRefreshState(), defaults: defaults, notifications: notifications)
             defer { composition.teardownForTesting() }
@@ -2610,8 +2610,9 @@ extension DashboardPageSearchTests {
             for query in queries {
                 composition.applySearchQueryForTesting(query)
                 let results = composition.settingsSearchResultsForTesting.filter { $0.page == .notifications }
-                XCTAssertEqual(results.map(\.id), expected)
-                for result in results {
+                let ruleResults = results.filter { expected.contains($0.id) }
+                XCTAssertEqual(ruleResults.map(\.id), expected)
+                for result in ruleResults {
                     composition.openSettingsSearchResultForTesting(result)
                     await drainMainQueue()
                     XCTAssertEqual(composition.section, .notifications)
