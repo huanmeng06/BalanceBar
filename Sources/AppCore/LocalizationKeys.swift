@@ -751,6 +751,7 @@
     case keyCodexBankedResetExpiredValue = "codex.banked_reset.expired_value"
     case keyCodexBankedResetExpiresValue = "codex.banked_reset.expires_value"
     case keyCodexBankedResetNearestExpiry = "codex.banked_reset.nearest_expiry"
+    case keyCodexBankedResetNoneAvailable = "codex.banked_reset.none_available"
     case keyCodexBankedResetRemainingHours = "codex.banked_reset.remaining_hours"
     case keyCodexBankedResetRemainingDay = "codex.banked_reset.remaining_day"
     case keyCodexBankedResetRemainingDays = "codex.banked_reset.remaining_days"

@@ -520,6 +520,7 @@
 "codex.banked_reset.full_reset_window" = "5 小時 + 7 日";
 "codex.banked_reset.expires_value" = "%1$@ 到期";
 "codex.banked_reset.nearest_expiry" = "最近到期：%1$@";
+"codex.banked_reset.none_available" = "暫無可用的重置卡";
 "codex.banked_reset.remaining_hours" = "%1$@ 小時";
 "codex.banked_reset.remaining_day" = "%1$@ 天";
 "codex.banked_reset.remaining_days" = "%1$@ 天";

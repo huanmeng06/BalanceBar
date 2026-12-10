@@ -520,6 +520,7 @@
 "codex.banked_reset.full_reset_window" = "5 ч + 7 дней";
 "codex.banked_reset.expires_value" = "Истекает %1$@";
 "codex.banked_reset.nearest_expiry" = "Ближайшее истечение: %1$@";
+"codex.banked_reset.none_available" = "Нет доступных карт сброса";
 "codex.banked_reset.remaining_hours" = "%1$@ ч";
 "codex.banked_reset.remaining_day" = "%1$@ д";
 "codex.banked_reset.remaining_days" = "%1$@ д";
