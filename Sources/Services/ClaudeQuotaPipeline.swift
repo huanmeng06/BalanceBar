@@ -149,6 +149,7 @@ final class ClaudeQuotaPipeline {
     private let mergeFileStore: QuotaMergeFileStore
     private let bankedResetCacheURL: URL
     private let bankedResetThrottleURL: URL
+    private let bankedResetRateLimitURL: URL
     private let notificationRouter = ClaudeNotificationRouter()
     private let realtimeTracker: ClaudeRealtimeTracker?
     private let sourceValidity: () -> ClaudeSourceValidity
@@ -203,7 +204,24 @@ final class ClaudeQuotaPipeline {
     private var lastBankedResetSuccessAt: Date?
     // Queue-owned deadlines keyed by the hashed account ID, independent of the successful cards cache.
     private var bankedResetNotBeforeByAccount: [String: Date] = [:]
+    // 429 waits only, kept apart so an early refetch can skip the 30-minute interval but never a 429.
+    private var bankedResetRateLimitedUntilByAccount: [String: Date] = [:]
     static let bankedResetRefreshInterval: TimeInterval = 30 * 60
+    /// Shortest gap between two reset-card reads that skip the regular interval.
+    static let bankedResetEarlyRefetchInterval: TimeInterval = 60
+    /// A cleared window whose official usage falls by at least this much before its reset
+    /// time was reset early, most likely by a reset card.
+    static let bankedResetUsageDropThreshold: Double = 2
+    /// Official window readings (by API key) seen when the shown cards were read; a later read
+    /// that shows one of a card's windows reset early means a card was probably used.
+    private var bankedResetWindowBaseline: [String: OfficialWindowMark] = [:]
+    private var latestOfficialWindowMarks: [String: OfficialWindowMark] = [:]
+    private var bankedResetEarlyRefetchPending = false
+
+    struct OfficialWindowMark: Equatable {
+        let usedPercentage: Double
+        let resetsAt: Date?
+    }
 
     private struct StoredClaudeResetCache: Codable, Equatable {
         let accountKey: String
@@ -334,6 +352,7 @@ final class ClaudeQuotaPipeline {
         mergeFileStore = QuotaMergeFileStore(url: stateDirectory.appendingPathComponent("claude-quota-merge.json"))
         bankedResetCacheURL = stateDirectory.appendingPathComponent("claude-reset-cards.json")
         bankedResetThrottleURL = stateDirectory.appendingPathComponent("claude-reset-throttle.json")
+        bankedResetRateLimitURL = stateDirectory.appendingPathComponent("claude-reset-rate-limit.json")
         scheduler = FetchScheduler(
             transport: ClaudeUsageTransport(pipeline: self),
             identity: identity,
@@ -612,6 +631,10 @@ final class ClaudeQuotaPipeline {
            let deadlines = try? JSONDecoder().decode([String: Date].self, from: data) {
             bankedResetNotBeforeByAccount = deadlines
         }
+        if let data = try? Data(contentsOf: bankedResetRateLimitURL),
+           let deadlines = try? JSONDecoder().decode([String: Date].self, from: data) {
+            bankedResetRateLimitedUntilByAccount = deadlines
+        }
         loadBankedResetCache()
         // Like the merge state, the source history comes back only for the same account.
         sourceTimeline.restore(accountKey: ClaudeSourceTimeline.accountKey(forStableID: identity.accountIdentity?.stableID))
@@ -753,6 +776,9 @@ final class ClaudeQuotaPipeline {
         bankedReset = nil
         bankedResetPayload = nil
         lastBankedResetSuccessAt = nil
+        bankedResetWindowBaseline = [:]
+        latestOfficialWindowMarks = [:]
+        bankedResetEarlyRefetchPending = false
         bankedResetFetchInFlight = false
         loadBankedResetCache()
         lock.withLock {
@@ -1095,7 +1121,9 @@ final class ClaudeQuotaPipeline {
                 outcome: .success)
         }
         publish()
-        if shouldFetchBankedReset { requestBankedResetCardsIfNeeded() }
+        if shouldFetchBankedReset {
+            requestBankedResetCardsIfNeeded(early: bankedResetEarlyRefetchPending || delivery.reasons.contains(.manual))
+        }
         if newFailure == .unauthorized, delivery.epoch == identity.accountEpoch,
            client.cachedClaudeLogin()?.expiresAt.map({ $0 <= now() }) == true {
             tokenRefresher?.refresh(trigger: .unauthorized, bypassCooldown: false) { [weak self] refreshed in
@@ -1111,16 +1139,27 @@ final class ClaudeQuotaPipeline {
             && hasAccount && !awaitsLogin
     }
 
-    private func requestBankedResetCardsIfNeeded() {
+    /// `early` (a manual refresh, or a card's window reset early) skips the 30-minute interval
+    /// but still waits `bankedResetEarlyRefetchInterval` after the last attempt and never skips a 429.
+    private func requestBankedResetCardsIfNeeded(early: Bool = false) {
         guard canSendBankedResetRequest, !bankedResetFetchInFlight else { return }
         let epoch = identity.accountEpoch
         guard let accountKey = ClaudeSourceTimeline.accountKey(forStableID: identity.accountIdentity?.stableID) else { return }
         let date = now()
         if let cooldown = stateStore.snapshot.cooldownUntil, cooldown > date { return }
-        if let deadline = bankedResetNotBeforeByAccount[accountKey], deadline > date { return }
-        // Older versions persisted only successful reads. Keep honoring that cache timestamp.
-        if let success = lastBankedResetSuccessAt,
-           date.timeIntervalSince(success) < Self.bankedResetRefreshInterval { return }
+        if let rateLimited = bankedResetRateLimitedUntilByAccount[accountKey], rateLimited > date { return }
+        if early {
+            // Each attempt reserves `bankedResetRefreshInterval` from its send time.
+            if let deadline = bankedResetNotBeforeByAccount[accountKey],
+               deadline.addingTimeInterval(Self.bankedResetEarlyRefetchInterval - Self.bankedResetRefreshInterval) > date {
+                return
+            }
+        } else {
+            if let deadline = bankedResetNotBeforeByAccount[accountKey], deadline > date { return }
+            // Older versions persisted only successful reads. Keep honoring that cache timestamp.
+            if let success = lastBankedResetSuccessAt,
+               date.timeIntervalSince(success) < Self.bankedResetRefreshInterval { return }
+        }
         bankedResetFetchInFlight = true
 
         func send(_ checkRoute: @escaping (CCSwitchProxyConfiguration) -> ClaudeEgressGuardBlock?) {
@@ -1150,6 +1189,7 @@ final class ClaudeQuotaPipeline {
                                 let deadline = retryAt ?? self.now().addingTimeInterval(Self.bankedResetRefreshInterval)
                                 // A late response still belongs to the account that sent the request.
                                 self.extendBankedResetThrottle(until: deadline, accountKey: accountKey)
+                                self.recordBankedResetRateLimit(until: deadline, accountKey: accountKey)
                             }
                             guard self.identity.accountEpoch == epoch else { return }
                             self.bankedResetFetchInFlight = false
@@ -1157,6 +1197,8 @@ final class ClaudeQuotaPipeline {
                             case let .success(payload):
                                 let fetchedAt = self.now()
                                 self.lastBankedResetSuccessAt = fetchedAt
+                                self.bankedResetEarlyRefetchPending = false
+                                self.bankedResetWindowBaseline = self.latestOfficialWindowMarks
                                 self.bankedResetPayload = payload
                                 self.bankedResetPayloadAccountKey = accountKey
                                 self.bankedReset = payload.flatMap { OfficialQuotaResponseParser.claudeBankedReset(from: $0, now: fetchedAt) }
@@ -1207,6 +1249,18 @@ final class ClaudeQuotaPipeline {
         } catch {
             diagnostics("claude reset-card throttle write failed", .debug)
             return false
+        }
+    }
+
+    private func recordBankedResetRateLimit(until deadline: Date, accountKey: String) {
+        let date = now()
+        bankedResetRateLimitedUntilByAccount = bankedResetRateLimitedUntilByAccount.filter { $0.value > date }
+        bankedResetRateLimitedUntilByAccount[accountKey] = max(deadline, bankedResetRateLimitedUntilByAccount[accountKey] ?? .distantPast)
+        do {
+            try FileManager.default.createDirectory(at: bankedResetRateLimitURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(bankedResetRateLimitedUntilByAccount).write(to: bankedResetRateLimitURL, options: .atomic)
+        } catch {
+            diagnostics("claude reset-card rate-limit write failed", .debug)
         }
     }
 
@@ -1338,8 +1392,38 @@ final class ClaudeQuotaPipeline {
             }
         }
         if !readings.isEmpty { lock.withLock { officialReadSinceActivation = true } }
+        noteOfficialWindowMarks(readings, at: delivery.receivedAt)
         adapter?.update(engine.displayModel, accountScope: Self.accountScope(for: account))
         return nil
+    }
+
+    /// Remembers this official read and flags an early reset-card read when one of the shown
+    /// cards' windows was reset before its time (the card was used).
+    private func noteOfficialWindowMarks(_ readings: [OfficialQuotaResponseParser.ClaudeReading], at date: Date) {
+        let marks = Dictionary(readings.map { ($0.key, OfficialWindowMark(usedPercentage: $0.usedPercentage, resetsAt: $0.resetsAt)) },
+            uniquingKeysWith: { first, _ in first })
+        latestOfficialWindowMarks = marks
+        guard let cards = bankedReset?.cards, !cards.isEmpty else { return }
+        let clearedKeys = Set(cards.flatMap { $0.windowKeys ?? [] })
+        if Self.windowsResetEarly(baseline: bankedResetWindowBaseline, current: marks, keys: clearedKeys, at: date) {
+            bankedResetEarlyRefetchPending = true
+        }
+    }
+
+    /// True when a window in `keys` started over before its baseline reset time: a different
+    /// reset time, or usage that fell by `bankedResetUsageDropThreshold` within the same window.
+    static func windowsResetEarly(
+        baseline: [String: OfficialWindowMark],
+        current: [String: OfficialWindowMark],
+        keys: Set<String>,
+        at date: Date
+    ) -> Bool {
+        keys.contains { key in
+            guard let before = baseline[key], let after = current[key],
+                  let previousReset = before.resetsAt, previousReset > date else { return false }
+            if !sameCycle(previousReset, after.resetsAt) { return true }
+            return before.usedPercentage - after.usedPercentage >= bankedResetUsageDropThreshold
+        }
     }
 
     /// Keeps the tracker's pending-reset view in sync and drives official confirmation

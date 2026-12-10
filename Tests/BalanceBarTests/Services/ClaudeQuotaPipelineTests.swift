@@ -143,6 +143,8 @@ final class ClaudeQuotaPipelineTests: XCTestCase {
     }()
     private static let usage = Data(#"{"five_hour":{"utilization":23,"resets_at":"2023-11-15T03:00:00Z"},"seven_day":{"utilization":41,"resets_at":"2023-11-20T00:00:00Z"}}"#.utf8)
     private static let usageWithResetGrant = Data(#"{"five_hour":{"utilization":23,"resets_at":"2023-11-15T03:00:00Z"},"seven_day":{"utilization":41,"resets_at":"2023-11-20T00:00:00Z"},"cedar_ember":{"eligible":true,"grants":[{"id":"cached-grant","type":"full","resets_left":2,"ends_at":"2027-01-22T00:00:00Z","clears":["five_hour","seven_day"]}]}}"#.utf8)
+    /// `usageWithResetGrant` after one card was used: the five-hour window restarted early.
+    private static let usageAfterCardUsed = Data(#"{"five_hour":{"utilization":0,"resets_at":"2023-11-15T03:20:00Z"},"seven_day":{"utilization":1,"resets_at":"2023-11-20T00:00:00Z"},"cedar_ember":{"eligible":true,"grants":[{"id":"cached-grant","type":"full","resets_left":1,"ends_at":"2027-01-22T00:00:00Z","clears":["five_hour","seven_day"]}]}}"#.utf8)
     private static let nextCycle = Data(#"{"five_hour":{"utilization":2,"resets_at":"2023-11-15T08:00:00Z"},"seven_day":{"utilization":42,"resets_at":"2023-11-20T00:00:00Z"}}"#.utf8)
     /// Old-cycle data whose five-hour reset lies only a minute ahead, so a test can cross it
     /// while still inside Claude V1's five-minute minimum interval.
@@ -376,6 +378,75 @@ final class ClaudeQuotaPipelineTests: XCTestCase {
         _ = try XCTUnwrap(waitForState(restarted) { $0.updatedAt == Self.start.addingTimeInterval(30 * 60) })
         waitForRequests(5)
         XCTAssertEqual(ClaudeQuotaPipeline.bankedResetRefreshInterval, 30 * 60)
+    }
+
+    /// The card was used on claude.ai: the official read shows its five-hour window started
+    /// over early, so the cards are read again without waiting out the 30-minute interval.
+    func testClaudeResetCardsRefetchWhenACardWindowResetsEarly() throws {
+        PipelineStubProtocol.set(.init(data: Self.usageWithResetGrant))
+        let pipeline = makePipeline(configuration: claudeV1TestConfiguration)
+        pipeline.setResetCardDemand(true)
+        pipeline.requestFetch(reason: .initial)
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 2 })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 1)
+
+        PipelineStubProtocol.set(.init(data: Self.usageAfterCardUsed))
+        clock.advance(by: 5 * 60)
+        pipeline.requestFetch(reason: .scheduled)
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 1 })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
+
+        // The new window is the baseline now; the same reading is not another early reset.
+        clock.advance(by: 5 * 60)
+        pipeline.requestFetch(reason: .scheduled)
+        XCTAssertNotNil(waitForState(pipeline) { $0.updatedAt == self.clock.now })
+        quiet(pipeline)
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
+    }
+
+    func testClaudeManualRefreshRereadsResetCardsButNeverSkipsA429() throws {
+        PipelineStubProtocol.set(.init(data: Self.usageWithResetGrant))
+        let pipeline = makePipeline(configuration: claudeV1TestConfiguration)
+        pipeline.setResetCardDemand(true)
+        pipeline.requestFetch(reason: .initial)
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 2 })
+
+        clock.advance(by: 5 * 60)
+        pipeline.requestFetch(reason: .manual)
+        XCTAssertTrue(pollUntil { PipelineStubProtocol.resetCardRequestCount == 2 })
+        quiet(pipeline)
+
+        PipelineStubProtocol.setResetCardReply(.init(status: 429, headers: ["Retry-After": "600"]))
+        clock.advance(by: 5 * 60)
+        pipeline.requestFetch(reason: .manual)
+        XCTAssertTrue(pollUntil { PipelineStubProtocol.resetCardRequestCount == 3 })
+        quiet(pipeline)
+
+        clock.advance(by: 5 * 60)
+        pipeline.requestFetch(reason: .manual)
+        XCTAssertNotNil(waitForState(pipeline) { $0.updatedAt == self.clock.now })
+        quiet(pipeline)
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 3, "a manual refresh waits out Retry-After")
+        XCTAssertEqual(pipeline.latestState?.bankedReset?.availableCount, 2, "a 429 keeps the last cards")
+    }
+
+    func testClaudeResetCardEarlyResetDetection() {
+        let date = Self.start
+        let reset = date.addingTimeInterval(3600)
+        let baseline = ["five_hour": ClaudeQuotaPipeline.OfficialWindowMark(usedPercentage: 40, resetsAt: reset)]
+        func early(_ used: Double, _ resetsAt: Date?, keys: Set<String> = ["five_hour"], at now: Date = date) -> Bool {
+            ClaudeQuotaPipeline.windowsResetEarly(
+                baseline: baseline,
+                current: ["five_hour": .init(usedPercentage: used, resetsAt: resetsAt)],
+                keys: keys, at: now)
+        }
+        XCTAssertFalse(early(45, reset), "usage only grows within a window")
+        XCTAssertFalse(early(39, reset), "small noise is not a reset")
+        XCTAssertTrue(early(0, reset), "usage fell within the same window")
+        XCTAssertTrue(early(0, date.addingTimeInterval(5 * 3600)), "a new window started early")
+        XCTAssertFalse(early(0, date.addingTimeInterval(5 * 3600), at: reset.addingTimeInterval(1)),
+            "a window that ran out on time is a normal rollover")
+        XCTAssertFalse(early(0, reset, keys: ["seven_day"]), "windows the card does not clear are ignored")
     }
 
     func testClaudeFailedResetAttemptSurvivesDemandRefreshWithoutCache() throws {

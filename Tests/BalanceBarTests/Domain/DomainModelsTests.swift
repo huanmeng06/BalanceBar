@@ -1332,6 +1332,15 @@ final class DomainModelsTests: XCTestCase {
             CodexBankedResetFormatting.nearestExpiryText(cards: [soon], relativeTo: now),
             CodexBankedResetFormatting.expiryText(for: soon.expiresAt, relativeTo: now)
         )
+        XCTAssertEqual(
+            CodexBankedResetFormatting.summarySubtitleText(cards: [later, soon], relativeTo: now),
+            CodexBankedResetFormatting.nearestExpiryText(cards: [later, soon], relativeTo: now)
+        )
+        XCTAssertEqual(
+            CodexBankedResetFormatting.summarySubtitleText(cards: [], relativeTo: now),
+            tr(.keyCodexBankedResetNoneAvailable)
+        )
+        XCTAssertNil(CodexBankedResetFormatting.summarySubtitleText(cards: [undated], relativeTo: now))
     }
 
     func testOfficialQuotaMenuPresentationSupportsLunaReserveDisplayModesAndExhaustedHiding() {

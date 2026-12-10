@@ -970,6 +970,20 @@ enum CodexBankedResetFormatting {
         return tr(.keyCodexBankedResetNearestExpiry, arguments: [formatted])
     }
 
+    /// Gray line under the reset-card title: the nearest expiry, or a plain
+    /// "none available" line when no card is left, so a 0-card row keeps the same
+    /// title + subtitle shape as the quota rows above it.
+    static func summarySubtitleText(
+        cards: [CodexBankedResetCard],
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String? {
+        if cards.isEmpty { return tr(.keyCodexBankedResetNoneAvailable) }
+        return nearestExpiryText(cards: cards, relativeTo: now, calendar: calendar, locale: locale, timeZone: timeZone)
+    }
+
     static func remaining(
         until expiresAt: Date?,
         now: Date

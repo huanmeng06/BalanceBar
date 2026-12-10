@@ -6278,7 +6278,8 @@ final class DashboardProductionPathRegressionTests: XCTestCase {
                 officialQuotaWindows: windows,
                 includesBankedReset: true,
                 bankedResetCardCount: 0,
-                bankedResetDisplayMode: mode
+                bankedResetDisplayMode: mode,
+                includesBankedResetNearestExpiry: true
             )
             XCTAssertEqual(overview.bounds.size, frames.cardSize, "card size for \(mode)")
             XCTAssertEqual(frames.cardSize, expectedFrames.cardSize, "0-count \(mode) matches compact summary")
@@ -6319,18 +6320,24 @@ final class DashboardProductionPathRegressionTests: XCTestCase {
                 },
                 "count view for \(mode)"
             )
-            XCTAssertEqual(
-                overview.convert(resetTitle.bounds, from: resetTitle).minY
-                    - overview.convert(countView.frame, from: countView.superview).minY,
-                OpenCodexCardLayout.quotaDetailOffset - OpenCodexCardLayout.quotaResetOffset,
-                accuracy: 1,
-                "collapsed reset title offset for \(mode)"
-            )
-            XCTAssertFalse(
-                allControls(of: overview, as: NSView.self).contains {
+            // 0 cards keep the quota rows' title + gray line shape instead of leaving a gap.
+            let emptyLine = try XCTUnwrap(
+                allControls(of: overview, as: AccountMarqueeView.self).first {
                     $0.identifier?.rawValue == "codex.bankedReset.nearestExpiry"
                 },
-                "no nearest expiry for \(mode)"
+                "none-available line for \(mode)"
+            )
+            XCTAssertEqual(emptyLine.accountLabel.stringValue, "暂无可用的重置卡", "none-available text for \(mode)")
+            XCTAssertEqual(emptyLine.accountLabel.textColor, NSColor.secondaryLabelColor)
+            XCTAssertGreaterThan(
+                overview.convert(resetTitle.bounds, from: resetTitle).minY,
+                overview.convert(emptyLine.bounds, from: emptyLine).maxY - 1,
+                "title above the none-available line for \(mode)"
+            )
+            XCTAssertLessThanOrEqual(
+                overview.convert(emptyLine.bounds, from: emptyLine).minY,
+                overview.convert(countView.frame, from: countView.superview).maxY,
+                "none-available line beside the count for \(mode)"
             )
             XCTAssertFalse(
                 allControls(of: overview, as: NSView.self).contains { $0.identifier?.rawValue == "codex.bankedReset.ticket" },
