@@ -26,6 +26,10 @@ struct BalanceAPIResult {
 /// `client` + `providerID` key share one transport request, and every consumer
 /// receives its result. The key is always released on completion, transport
 /// error, HTTP error, or parse failure.
+///
+/// A request that times out is retried once on a new session built from the
+/// same configuration, and later requests keep using that new session, so a
+/// stale pooled connection cannot keep every request timing out (#770).
 final class BalanceAPIClient {
     private typealias Completion = (Result<BalanceAPIResult, BalanceAPIClientError>) -> Void
 
@@ -91,11 +95,85 @@ final class BalanceAPIClient {
         }
     }
 
-    private let session: URLSession
+    /// Holds the session requests use. Shared with request callbacks so a
+    /// timeout can swap in a fresh session even after the client is gone.
+    private final class SessionProvider {
+        private let lock = NSLock()
+        private let configuration: URLSessionConfiguration
+        private var current: URLSession
+        private var ownsCurrent: Bool
+
+        init(session: URLSession?) {
+            if let session {
+                configuration = session.configuration
+                current = session
+                ownsCurrent = false
+            } else {
+                configuration = .default
+                current = URLSession(configuration: configuration)
+                ownsCurrent = true
+            }
+        }
+
+        var session: URLSession {
+            lock.lock(); defer { lock.unlock() }
+            return current
+        }
+
+        /// Replaces `stale` with a new session that has no pooled connections,
+        /// unless another timeout already replaced it. Returns the session to
+        /// retry on. Only sessions this client created are invalidated.
+        func replace(_ stale: URLSession) -> URLSession {
+            lock.lock()
+            guard current === stale else {
+                let session = current
+                lock.unlock()
+                return session
+            }
+            let invalidate = ownsCurrent
+            current = URLSession(configuration: configuration)
+            ownsCurrent = true
+            let fresh = current
+            lock.unlock()
+            if invalidate { stale.finishTasksAndInvalidate() }
+            return fresh
+        }
+    }
+
+    /// Captures connection metrics for failure diagnostics.
+    private final class MetricsRecorder: NSObject, URLSessionTaskDelegate {
+        private let lock = NSLock()
+        private var metrics: URLSessionTaskMetrics?
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+            lock.lock(); self.metrics = metrics; lock.unlock()
+        }
+
+        /// Connection facts only: never the URL, headers, or credentials.
+        var summary: String {
+            lock.lock(); defer { lock.unlock() }
+            guard let transaction = metrics?.transactionMetrics.last else {
+                return "connection_metrics=unavailable"
+            }
+            return "reused_connection=\(transaction.isReusedConnection); "
+                + "protocol=\(transaction.networkProtocolName ?? "unknown"); "
+                + "proxy=\(transaction.isProxyConnection)"
+        }
+    }
+
+    private enum Attempt: String {
+        case initial
+        case retry
+    }
+
+    private let sessions: SessionProvider
     private let inFlight = InFlightRegistry()
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    /// - Parameter session: Injected transport for tests. When `nil`, the
+    ///   client creates and owns its own session instead of `URLSession.shared`,
+    ///   which can never be discarded after a stale-connection timeout.
+    init(session: URLSession? = nil) {
+        self.sessions = SessionProvider(session: session)
     }
 
     /// Stable key identifying one third-party balance request.
@@ -164,38 +242,108 @@ final class BalanceAPIClient {
             request.setValue(value, forHTTPHeaderField: name)
         }
 
+        Self.send(request, query: query, key: key, token: token, attempt: .initial,
+                  session: sessions.session, sessions: sessions, registry: registry)
+        return true
+    }
+
+    /// Runs one transport attempt. A first attempt that times out is retried
+    /// once on a fresh session inside the same in-flight entry, so consumers
+    /// only ever see the final result and `cancelBalance` cancels the retry.
+    private static func send(
+        _ request: URLRequest,
+        query: BalanceQuery,
+        key: String,
+        token: UUID,
+        attempt: Attempt,
+        session: URLSession,
+        sessions: SessionProvider,
+        registry: InFlightRegistry
+    ) {
+        let recorder = MetricsRecorder()
+        let startedAt = Date()
         let task = session.dataTask(with: request) { data, response, error in
-            let result: Result<BalanceAPIResult, BalanceAPIClientError>
-            if let error {
-                result = .failure(.transport(error))
-            } else if let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      let data {
-                do {
-                    let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-                    if let output = try? BalanceResponseParser.parse(
-                        object: object,
-                        query: query
-                    ) {
-                        result = .success(BalanceAPIResult(
-                            output: output,
-                            dataSize: data.count
-                        ))
-                    } else {
-                        result = .failure(.unsupportedFormat(dataSize: data.count))
-                    }
-                } catch let error {
-                    result = .failure(.invalidJSON(dataSize: data.count, underlying: error))
-                }
-            } else {
-                result = .failure(.httpStatus(
-                    (response as? HTTPURLResponse)?.statusCode ?? -1
-                ))
+            let result = Self.result(data: data, response: response, error: error, query: query)
+            let elapsedMS = Int(Date().timeIntervalSince(startedAt) * 1_000)
+            let retry = attempt == .initial && Self.isTimeout(result)
+            Self.log(result, attempt: attempt, elapsedMS: elapsedMS,
+                     connection: recorder.summary, retrying: retry)
+            guard !retry else {
+                send(request, query: query, key: key, token: token, attempt: .retry,
+                     session: sessions.replace(session), sessions: sessions, registry: registry)
+                return
             }
             registry.finish(key: key, token: token, result: result)
         }
+        task.delegate = recorder
         registry.attach(task, key: key, token: token)
         task.resume()
-        return true
+    }
+
+    private static func result(
+        data: Data?,
+        response: URLResponse?,
+        error: Error?,
+        query: BalanceQuery
+    ) -> Result<BalanceAPIResult, BalanceAPIClientError> {
+        if let error {
+            return .failure(.transport(error))
+        }
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let data else {
+            return .failure(.httpStatus((response as? HTTPURLResponse)?.statusCode ?? -1))
+        }
+        do {
+            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+            if let output = try? BalanceResponseParser.parse(object: object, query: query) {
+                return .success(BalanceAPIResult(output: output, dataSize: data.count))
+            }
+            return .failure(.unsupportedFormat(dataSize: data.count))
+        } catch let error {
+            return .failure(.invalidJSON(dataSize: data.count, underlying: error))
+        }
+    }
+
+    private static func isTimeout(_ result: Result<BalanceAPIResult, BalanceAPIClientError>) -> Bool {
+        guard case .failure(.transport(let error)) = result else { return false }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == URLError.timedOut.rawValue
+    }
+
+    /// Writes failures and retry recoveries to `refresh.transport`. Only error
+    /// codes and connection metrics are logged, never the URL, API key, headers,
+    /// or error descriptions (which can embed the URL).
+    private static func log(
+        _ result: Result<BalanceAPIResult, BalanceAPIClientError>,
+        attempt: Attempt,
+        elapsedMS: Int,
+        connection: String,
+        retrying: Bool
+    ) {
+        let suffix = "attempt=\(attempt.rawValue); elapsed_ms=\(elapsedMS); \(connection); scope_omitted=true"
+        let failure: String
+        var level = SwitchLog.Level.warning
+        switch result {
+        case .success:
+            guard attempt == .retry else { return }
+            SwitchLog.write("balance transport recovered on retry; \(suffix)", level: .info, category: "refresh.transport")
+            return
+        case .failure(.transport(let error)):
+            let nsError = error as NSError
+            let isURLError = nsError.domain == NSURLErrorDomain
+            if isURLError && nsError.code == URLError.cancelled.rawValue { level = .debug }
+            failure = "kind=transport; error_code=\(isURLError ? String(nsError.code) : "non_url_error")"
+        case .failure(.httpStatus(let status)):
+            failure = "kind=http_status; http_status=\(status)"
+        case .failure(.invalidJSON(let dataSize, _)):
+            failure = "kind=invalid_json; data_size=\(dataSize)"
+        case .failure(.unsupportedFormat(let dataSize)):
+            failure = "kind=unsupported_format; data_size=\(dataSize)"
+        case .failure(.nonHTTPS):
+            failure = "kind=non_https"
+        }
+        let next = retrying ? "; next=retry_fresh_session" : ""
+        SwitchLog.write("balance transport failed; \(failure); \(suffix)\(next)", level: level, category: "refresh.transport")
     }
 }
