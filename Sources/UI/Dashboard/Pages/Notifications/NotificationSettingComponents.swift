@@ -61,6 +61,7 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
             let editor = DashboardSettingsComponents.makeNumericTextField(
                 capacityTemplate: "0000.00", trailingViews: [stepper], delegate: self
             )
+            editor.setHuggingPriority(.required, for: .horizontal)
             editor.addSubview(currency)
             currency.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

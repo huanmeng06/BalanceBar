@@ -6,7 +6,7 @@ private final class NumericTextFieldTestTarget: NSObject {
     @objc func commit(_ sender: Any?) {}
 }
 
-private final class DashboardNotificationTestClient: BalanceNotificationClient {
+final class DashboardNotificationTestClient: BalanceNotificationClient {
     var onResponse: (([AnyHashable: Any]) -> Void)?
     let status: BalanceNotificationPermissionState
 
@@ -105,6 +105,61 @@ final class DashboardPreferencePagesTests: XCTestCase {
             XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
                 !$0.isEditable && $0.isSelectable
             })
+        }
+    }
+
+    func testBalanceThresholdEditorsStayCompactAtRightEdgeAcrossLocalesAndWidths() throws {
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+
+        for language in [AppLanguage.simplifiedChinese, .german] {
+            AppLanguage.selected = language
+            for width: CGFloat in [800, 1000] {
+                let fields = BalanceThresholdFields(unit: "USD")
+                fields.translatesAutoresizingMaskIntoConstraints = false
+                let window = NSWindow(
+                    contentRect: NSRect(x: 0, y: 0, width: width, height: 240),
+                    styleMask: .borderless, backing: .buffered, defer: false
+                )
+                let content = try XCTUnwrap(window.contentView)
+                content.addSubview(fields)
+                NSLayoutConstraint.activate([
+                    fields.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+                    fields.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+                    fields.topAnchor.constraint(equalTo: content.topAnchor, constant: 20)
+                ])
+                window.layoutIfNeeded()
+                fields.layoutSubtreeIfNeeded()
+                defer { window.orderOut(nil) }
+
+                let amountFields = descendants(of: fields).compactMap { $0 as? NSTextField }
+                    .filter { $0.placeholderString == tr("notifications.component.offPlaceholder") }
+                XCTAssertEqual(amountFields.count, 2)
+                for amountField in amountFields {
+                    let editor = try XCTUnwrap(
+                        amountField.superview as? DashboardSettingsComponents.CompactNumericFieldAccessory
+                    )
+                    let line = try XCTUnwrap(editor.superview)
+                    let stepper = try XCTUnwrap(descendants(of: editor).compactMap { $0 as? NSStepper }.first)
+                    let editorFrame = editor.convert(editor.bounds, to: line)
+                    let stepperFrame = stepper.convert(stepper.bounds, to: line)
+
+                    XCTAssertEqual(
+                        stepperFrame.maxX,
+                        line.bounds.maxX,
+                        accuracy: 1,
+                        "Stepper should sit at the row's right edge for \(language) at \(width)pt"
+                    )
+                    XCTAssertEqual(editorFrame.maxX, line.bounds.maxX, accuracy: 1)
+                    XCTAssertEqual(
+                        editor.bounds.width,
+                        amountField.bounds.width + stepper.bounds.width + 2,
+                        accuracy: 1,
+                        "Editor should contain only the field, spacing, and stepper"
+                    )
+                }
+                window.orderOut(nil)
+            }
         }
     }
 
