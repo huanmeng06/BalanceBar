@@ -76,6 +76,7 @@
 "notifications.seven_day_short" = "7 días";
 "notifications.current_balance" = "Actual %1$@";
 "notifications.current_remaining_full" = "Restante %1$@";
+"notifications.current_remaining_hover" = "Restante actual: %1$@";
 "notifications.quota_once" = "Avisar cuando quede menos de %1$@ de cuota";
 "notifications.quota_twice" = "Avisar por debajo de %1$@ de cuota restante y de nuevo por debajo de %2$@";
 "notifications.restore_all_detail" = "Elimina todas las reglas personalizadas de %1$@";

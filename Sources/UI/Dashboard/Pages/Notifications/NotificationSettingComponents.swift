@@ -410,6 +410,7 @@ final class NotificationProviderDisclosureRow: NSView {
     }
     var isExpanded = false {
         didSet {
+            updateCurrentValueHover()
             updateDisclosureAccessibility()
             if disclosureTimer == nil && !defersSubtitle { finishDisclosure() }
         }
@@ -709,7 +710,15 @@ final class NotificationProviderDisclosureRow: NSView {
             ])
         }
         updateOnState()
+        updateCurrentValueHover()
         finishDisclosure()
+    }
+
+    private func updateCurrentValueHover() {
+        guard let stack = contentView as? NSStackView else { return }
+        for case let resource as ResourceRuleRow in stack.arrangedSubviews {
+            resource.slider?.allowsCurrentValueHover = isExpanded
+        }
     }
     private var contentControlEnabledStates: [ObjectIdentifier: (NSControl, Bool)] = [:]
 

@@ -3,6 +3,29 @@ import XCTest
 @testable import BalanceBar
 
 extension BalanceNotificationCoordinatorTests {
+    func testReloadDropsLegacyClaudeModelResourcesWithoutChangingRules() throws {
+        let suite = "BalanceNotificationCoordinatorTests.LegacyModelResources.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let provider = "claude-official"
+        let original = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        let windows: [(OfficialQuotaWindow.Kind, String)] = [
+            (.fiveHour, "5h"), (.sevenDay, "7d"), (.other, "seven_day_sonnet"), (.other, "seven_day_opus")
+        ]
+        original.process(snapshot: .official("Claude", 88, "Weekly", nil, Date(), windows: windows.map {
+            .init(kind: $0.0, remaining: 88, label: $0.1, daysText: $0.1, reset: nil, durationSeconds: nil)
+        }), agent: .claude, providerID: provider)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: provider, resourceID: "weekly")
+        original.updateRule(key: key, kind: .quotaPercent, unit: "%") { $0.firstThreshold = 35 }
+
+        let restarted = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        let cached = restarted.resourceDescriptors(agent: .claude, providerID: provider)
+        XCTAssertEqual(cached.map(\.key.resourceID), ["five-hour", "weekly"])
+        XCTAssertTrue(cached.allSatisfy { $0.value == nil })
+        XCTAssertEqual(restarted.settings.rule(for: key)?.firstThreshold, 35)
+    }
+
     func testClaudeModelWindowsRemainInSnapshotButAreExcludedFromAlerts() throws {
         let suite = "BalanceNotificationCoordinatorTests.ClaudeModelWindows.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

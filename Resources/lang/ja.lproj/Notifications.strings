@@ -76,6 +76,7 @@
 "notifications.seven_day_short" = "7 日間";
 "notifications.current_balance" = "現在 %1$@";
 "notifications.current_remaining_full" = "残り %1$@";
+"notifications.current_remaining_hover" = "現在の残り %1$@";
 "notifications.quota_once" = "残りが %1$@ を下回ると通知";
 "notifications.quota_twice" = "残りが %1$@ を下回ると通知し、%2$@ を下回ると再通知";
 "notifications.restore_all_detail" = "%1$@のカスタムルールをすべて削除します";

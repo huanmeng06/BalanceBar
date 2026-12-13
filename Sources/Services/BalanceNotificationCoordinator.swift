@@ -501,7 +501,11 @@ final class BalanceNotificationCoordinator {
     ) -> [BalanceNotificationResourceDescriptor] {
         onQueue {
             let key = SnapshotKey(agent: agent, providerID: providerID)
-            return resourceDescriptors[key] ?? resourceMetadata[key]?.map(\.descriptor) ?? []
+            if let descriptors = resourceDescriptors[key] { return descriptors }
+            // Older adapter snapshots stored the source kind as the title.
+            return resourceMetadata[key]?.filter {
+                $0.kind != .quotaPercent || !Self.excludesQuotaWindow($0.title, agent: agent)
+            }.map(\.descriptor) ?? []
         }
     }
 
@@ -767,6 +771,10 @@ final class BalanceNotificationCoordinator {
         return queue.sync(execute: work)
     }
 
+    private static func excludesQuotaWindow(_ sourceKey: String?, agent: BalanceNotificationAgent) -> Bool {
+        agent == .claude && (sourceKey == "seven_day_sonnet" || sourceKey == "seven_day_opus")
+    }
+
     private static func descriptors(
         from snapshot: Snapshot,
         agent: BalanceNotificationAgent,
@@ -775,8 +783,7 @@ final class BalanceNotificationCoordinator {
         switch snapshot.kind {
         case .official:
             return snapshot.officialQuotaWindows.enumerated().compactMap { index, window in
-                if agent == .claude, let key = window.sourceKey,
-                   key == "seven_day_sonnet" || key == "seven_day_opus" { return nil }
+                if excludesQuotaWindow(window.sourceKey, agent: agent) { return nil }
                 let id: String
                 switch window.kind {
                 case .fiveHour: id = "five-hour"

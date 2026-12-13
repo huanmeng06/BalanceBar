@@ -290,6 +290,68 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(slider.intrinsicContentSize.height, 34 + slider.debugScaleRequiredHeight, accuracy: 1)
     }
 
+    func testNotificationQuotaMarkerHoverAndKnobs() throws {
+        let slider = QuotaColorThresholdSlider(configuration: .init(
+            enabledColors: [.red, .yellow, .green], redUpperBound: 15,
+            orangeUpperBound: 20, yellowUpperBound: 30
+        ))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 160),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        let root = try XCTUnwrap(window.contentView)
+        slider.frame = NSRect(x: 20, y: 20, width: 380, height: 78)
+        root.addSubview(slider)
+        ApplicationWindowPresentation.presentInBackground(window)
+        defer { slider.teardown(); window.orderOut(nil) }
+        slider.layoutSubtreeIfNeeded()
+        XCTAssertNil(slider.debugCurrentValueTrackingRect)
+
+        slider.currentValueMarker = 88
+        slider.layoutSubtreeIfNeeded()
+        XCTAssertTrue(slider.debugCurrentValueMarkerDrawsAboveCoversAndBelowPassiveKnobs)
+        let trackingRect = try XCTUnwrap(slider.debugCurrentValueTrackingRect)
+        XCTAssertEqual(trackingRect.size, NSSize(width: 16, height: 18))
+        let atRest = slider.debugCurrentValueTick.bodyLayer.bounds.height
+
+        func move(to point: NSPoint) throws {
+            slider.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: slider.convert(point, to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 0, pressure: 0
+            )))
+        }
+        try move(to: NSPoint(x: trackingRect.midX, y: trackingRect.midY))
+        XCTAssertGreaterThan(slider.debugCurrentValueTick.bodyLayer.bounds.height, atRest)
+        RunLoop.main.run(until: Date().addingTimeInterval(PaceHoverTiming.tooltipDelay + 0.1))
+        XCTAssertEqual(slider.debugCurrentValuePopoverText,
+                       tr("notifications.current_remaining_hover", arguments: ["88%"]))
+        slider.currentValueMarker = 91
+        slider.layoutSubtreeIfNeeded()
+        XCTAssertEqual(slider.debugCurrentValuePopoverText,
+                       tr("notifications.current_remaining_hover", arguments: ["91%"]))
+        try move(to: .zero)
+        RunLoop.main.run(until: Date().addingTimeInterval(PaceHoverTiming.exitDebounce + 0.05))
+        XCTAssertNil(slider.debugCurrentValuePopoverText)
+        XCTAssertEqual(slider.debugCurrentValueTick.bodyLayer.bounds.height, atRest)
+
+        for (color, value) in [(QuotaProgressColor.red, 15), (.yellow, 30)] {
+            slider.currentValueMarker = value
+            slider.layoutSubtreeIfNeeded()
+            let marker = try XCTUnwrap(slider.debugCurrentValueTrackingRect)
+            let local = NSPoint(x: marker.midX, y: marker.midY)
+            try move(to: local)
+            XCTAssertFalse(slider.debugCurrentValueTick.isHovered)
+            XCTAssertNil(slider.debugCurrentValuePopoverText)
+            let native = try XCTUnwrap(zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders)
+                .first { $0.0 == color }?.1)
+            XCTAssertTrue(slider.hitTest(slider.convert(local, to: root)) === native)
+            slider.beginTrackingForTesting(color)
+            XCTAssertTrue(slider.debugCurrentValueMarkerExcludesActiveKnob)
+            XCTAssertNil(slider.debugCurrentValuePopoverText)
+            slider.finishTrackingForTesting(color)
+            XCTAssertFalse(slider.debugCurrentValueMarkerExcludesActiveKnob)
+        }
+    }
+
     func testNotificationBalanceFieldsValidateAndStepInProviderCurrency() throws {
         let fields = BalanceThresholdFields(unit: "CNY")
         fields.apply(first: 7, second: 2, unit: "CNY")

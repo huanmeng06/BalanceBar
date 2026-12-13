@@ -76,6 +76,7 @@
 "notifications.seven_day_short" = "7 Tage";
 "notifications.current_balance" = "Aktuell %1$@";
 "notifications.current_remaining_full" = "Verbleibend %1$@";
+"notifications.current_remaining_hover" = "Aktuell verbleibend: %1$@";
 "notifications.quota_once" = "Bei weniger als %1$@ Restkontingent erinnern";
 "notifications.quota_twice" = "Unter %1$@ Restkontingent erinnern, erneut unter %2$@";
 "notifications.restore_all_detail" = "Entfernt alle eigenen Regeln für %1$@";

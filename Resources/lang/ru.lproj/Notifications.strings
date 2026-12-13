@@ -76,6 +76,7 @@
 "notifications.seven_day_short" = "7 дней";
 "notifications.current_balance" = "Сейчас %1$@";
 "notifications.current_remaining_full" = "Остаток %1$@";
+"notifications.current_remaining_hover" = "Сейчас осталось %1$@";
 "notifications.quota_once" = "Напомнить при остатке квоты ниже %1$@";
 "notifications.quota_twice" = "Напомнить при остатке ниже %1$@, затем ниже %2$@";
 "notifications.restore_all_detail" = "Удаляет все собственные правила для %1$@";

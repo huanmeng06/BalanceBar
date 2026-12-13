@@ -520,6 +520,7 @@ final class PaceTickLayer: CALayer {
     static let restSize = CGSize(width: 2, height: 8)
     static let hoverSize = CGSize(width: 3.5, height: 11)
     private(set) var isHovered = false
+    private var extraTrackHeight: CGFloat = 0
     var strokeLayer: CALayer { sublayers!.first { $0.name == "pace.stroke" }! }
     var bodyLayer: CALayer { sublayers!.first { $0.name == "pace.body" }! }
 
@@ -559,13 +560,15 @@ final class PaceTickLayer: CALayer {
                 return copy
             }
             isHovered = source.isHovered
+            extraTrackHeight = source.extraTrackHeight
         }
     }
 
     required init?(coder: NSCoder) { nil }
 
     private func applyMetrics(hovered: Bool) {
-        let size = hovered ? Self.hoverSize : Self.restSize
+        var size = hovered ? Self.hoverSize : Self.restSize
+        size.height += extraTrackHeight
         let stroke: CGFloat = hovered ? 1 : 0.75
         bodyLayer.bounds = CGRect(origin: .zero, size: size)
         bodyLayer.cornerRadius = size.width / 2
@@ -576,10 +579,14 @@ final class PaceTickLayer: CALayer {
         strokeLayer.position = bodyLayer.position
     }
 
-    func updateGeometry(center: CGPoint, scale: CGFloat) {
+    func updateGeometry(center: CGPoint, scale: CGFloat, extraTrackHeight: CGFloat = 0) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         position = center
+        if self.extraTrackHeight != extraTrackHeight {
+            self.extraTrackHeight = extraTrackHeight
+            applyMetrics(hovered: isHovered)
+        }
         for node in [self, strokeLayer, bodyLayer] { node.contentsScale = scale > 0 ? scale : 1 }
         CATransaction.commit()
     }
