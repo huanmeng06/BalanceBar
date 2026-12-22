@@ -458,6 +458,129 @@ final class ClaudeQuotaPipelineTests: XCTestCase {
         XCTAssertEqual(pipeline.latestState?.bankedReset?.availableCount, 2, "a 429 keeps the last cards")
     }
 
+    private static let usageWithoutCards = Data(#"{"five_hour":{"utilization":0,"resets_at":null},"seven_day":{"utilization":0,"resets_at":null},"cedar_ember":{"eligible":true,"grants":[]}}"#.utf8)
+
+    private func pipelineShowingOneResetCard() -> ClaudeQuotaPipeline {
+        PipelineStubProtocol.set(.init(data: Self.usageAfterCardUsed))
+        let pipeline = makePipeline(configuration: claudeV1TestConfiguration)
+        pipeline.setResetCardDemand(true)
+        pipeline.requestFetch(reason: .initial)
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 1 })
+        quiet(pipeline)
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 1)
+        return pipeline
+    }
+
+    /// The scheduler answers a manual refresh within five minutes from the recent quota result;
+    /// the cards are still read again.
+    func testClaudeManualRefreshRereadsResetCardsWhenQuotaResultIsReused() {
+        let pipeline = pipelineShowingOneResetCard()
+        PipelineStubProtocol.set(.init(data: Self.usageWithoutCards))
+        clock.advance(by: 59)
+        pipeline.requestFetch(reason: .manual)
+        quiet(pipeline)
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 1, "early reads stay 60 seconds apart")
+
+        clock.advance(by: 61)
+        pipeline.requestFetch(reason: .manual)
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 0 })
+        quiet(pipeline)
+        XCTAssertTrue(diagnosticLines.all.contains { $0.contains("skip=recentResult") })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
+        XCTAssertEqual(PipelineStubProtocol.requestCount, 3, "the quota request itself is still reused")
+    }
+
+    func testClaudeManualRefreshRereadsResetCardsDuringAnAutomaticQuotaRead() {
+        let pipeline = pipelineShowingOneResetCard()
+        clock.advance(by: 5 * 60)
+        let held = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        PipelineStubProtocol.set(.init(data: Self.usageAfterCardUsed, beforeDelivery: {
+            held.signal()
+            _ = resume.wait(timeout: .now() + 3)
+        }))
+        PipelineStubProtocol.setResetCardReply(.init(data: Self.usageWithoutCards))
+        pipeline.requestFetch(reason: .scheduled)
+        XCTAssertEqual(held.wait(timeout: .now() + 2), .success)
+        pipeline.requestFetch(reason: .manual)
+        quiet(pipeline)
+        resume.signal()
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 0 })
+        quiet(pipeline)
+        XCTAssertTrue(diagnosticLines.all.contains { $0.contains("skip=coalescedIntoInFlight") })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2, "one card read answers the click")
+    }
+
+    /// A card read already in flight may predate the card's use, so the click stays pending.
+    func testClaudeManualRefreshDuringACardReadIsAnsweredByALaterRead() {
+        let pipeline = pipelineShowingOneResetCard()
+        clock.advance(by: 120)
+        let held = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        PipelineStubProtocol.setResetCardReply(.init(data: Self.usageAfterCardUsed, beforeDelivery: {
+            held.signal()
+            _ = resume.wait(timeout: .now() + 3)
+        }))
+        pipeline.requestFetch(reason: .manual)
+        XCTAssertEqual(held.wait(timeout: .now() + 2), .success)
+        pipeline.requestFetch(reason: .manual)
+        quiet(pipeline)
+        resume.signal()
+        quiet(pipeline)
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
+
+        PipelineStubProtocol.setResetCardReply(.init(data: Self.usageWithoutCards))
+        clock.advance(by: 3 * 60)
+        pipeline.requestFetch(reason: .scheduled)
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 0 })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 3)
+    }
+
+    /// Older versions wrote a 429 wait only to the throttle file.
+    func testClaudeUpgradeHonorsAnOlderVersionsRetryAfter() throws {
+        PipelineStubProtocol.set(.init(data: Self.usageWithResetGrant))
+        PipelineStubProtocol.setResetCardReply(.init(status: 429, headers: ["Retry-After": "2400"]))
+        let old = makePipeline(configuration: claudeV1TestConfiguration)
+        old.setResetCardDemand(true)
+        old.requestFetch(reason: .initial)
+        waitForRequests(2)
+        quiet(old)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent("state/claude-reset-rate-limit.json"))
+
+        PipelineStubProtocol.setResetCardReply(.init(data: Self.usageWithResetGrant))
+        clock.advance(by: 1200)
+        // The second restart reads the migrated file instead of the older throttle.
+        for _ in 0..<2 {
+            let upgraded = makePipeline(configuration: claudeV1TestConfiguration)
+            upgraded.setResetCardDemand(true)
+            upgraded.requestFetch(reason: .manual)
+            XCTAssertNotNil(waitForState(upgraded) { $0.updatedAt == self.clock.now })
+            quiet(upgraded)
+            XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 1, "the older Retry-After still holds")
+            clock.advance(by: 5 * 60)
+        }
+
+        clock.advance(by: 601)
+        let later = makePipeline(configuration: claudeV1TestConfiguration)
+        later.setResetCardDemand(true)
+        later.requestFetch(reason: .manual)
+        XCTAssertNotNil(waitForState(later) { $0.bankedReset?.availableCount == 2 })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
+    }
+
+    /// Without a 429, a restart must not turn the regular interval into a rate limit.
+    func testClaudeRestartWithoutA429KeepsEarlyResetCardReads() {
+        let first = pipelineShowingOneResetCard()
+        first.waitUntilIdle()
+        PipelineStubProtocol.set(.init(data: Self.usageWithoutCards))
+        clock.advance(by: 5 * 60)
+        let restarted = makePipeline(configuration: claudeV1TestConfiguration)
+        restarted.setResetCardDemand(true)
+        restarted.requestFetch(reason: .manual)
+        XCTAssertNotNil(waitForState(restarted) { $0.bankedReset?.availableCount == 0 })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
+    }
+
     func testClaudeResetCardEarlyResetDetection() {
         let date = Self.start
         let reset = date.addingTimeInterval(3600)

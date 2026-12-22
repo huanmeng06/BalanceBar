@@ -215,6 +215,7 @@ final class ClaudeQuotaPipeline {
     /// Window readings (by API key) from the last official read. When the next read shows one of
     /// a card's windows reset early, a card was probably used.
     private var latestOfficialWindowMarks: [String: OfficialWindowMark] = [:]
+    /// A manual refresh or an early window reset still waits for a card read sent after it.
     private var bankedResetEarlyRefetchPending = false
 
     struct OfficialWindowMark: Equatable {
@@ -527,6 +528,7 @@ final class ClaudeQuotaPipeline {
             // cards never call this entry point, so they can keep the pipeline
             // alive for cache/account scoping without waking the network path.
             lock.withLock { officialQuotaDemand = true }
+            if reason == .manual { bankedResetEarlyRefetchPending = true }
             guard engine != nil else {
                 pendingReasons.append(reason)
                 startOnQueue()
@@ -633,6 +635,12 @@ final class ClaudeQuotaPipeline {
         if let data = try? Data(contentsOf: bankedResetRateLimitURL),
            let deadlines = try? JSONDecoder().decode([String: Date].self, from: data) {
             bankedResetRateLimitedUntilByAccount = deadlines
+        } else {
+            // Older versions kept 429 waits and the regular interval in the throttle file alone.
+            // Their source is unknown, so honor them all as 429 waits once; writing the file, even
+            // empty, marks the migration done and later restarts keep the two apart.
+            bankedResetRateLimitedUntilByAccount = bankedResetNotBeforeByAccount.filter { $0.value > now() }
+            saveBankedResetRateLimits()
         }
         loadBankedResetCache()
         // Like the merge state, the source history comes back only for the same account.
@@ -693,6 +701,9 @@ final class ClaudeQuotaPipeline {
                self?.queue.async { [weak self] in self?.prepareAndRequest(reason, refreshAttempted: true) }
            }) { return }
         scheduler.requestFetch(reason: reason)
+        // The scheduler may answer a manual refresh with a recent or in-flight quota result, so
+        // the card read does not wait for a new quota delivery.
+        if reason == .manual, bankedResetEarlyRefetchPending { requestBankedResetCardsIfNeeded(early: true) }
     }
 
     /// Clears any official failure and publishes the "official requests off" state. Pipeline queue.
@@ -1120,7 +1131,7 @@ final class ClaudeQuotaPipeline {
         }
         publish()
         if shouldFetchBankedReset {
-            requestBankedResetCardsIfNeeded(early: bankedResetEarlyRefetchPending || delivery.reasons.contains(.manual))
+            requestBankedResetCardsIfNeeded(early: bankedResetEarlyRefetchPending)
         }
         if newFailure == .unauthorized, delivery.epoch == identity.accountEpoch,
            client.cachedClaudeLogin()?.expiresAt.map({ $0 <= now() }) == true {
@@ -1159,6 +1170,10 @@ final class ClaudeQuotaPipeline {
                date.timeIntervalSince(success) < Self.bankedResetRefreshInterval { return }
         }
         bankedResetFetchInFlight = true
+        // This read answers the pending request unless it fails; one that arrives while the read
+        // is in flight stays pending, because the response may predate the card's use.
+        let answersPendingRefetch = bankedResetEarlyRefetchPending
+        bankedResetEarlyRefetchPending = false
 
         func send(_ checkRoute: @escaping (CCSwitchProxyConfiguration) -> ClaudeEgressGuardBlock?) {
             // Credential lookup can block. Keep the pipeline queue available to process a
@@ -1195,14 +1210,13 @@ final class ClaudeQuotaPipeline {
                             case let .success(payload):
                                 let fetchedAt = self.now()
                                 self.lastBankedResetSuccessAt = fetchedAt
-                                self.bankedResetEarlyRefetchPending = false
                                 self.bankedResetPayload = payload
                                 self.bankedResetPayloadAccountKey = accountKey
                                 self.bankedReset = payload.flatMap { OfficialQuotaResponseParser.claudeBankedReset(from: $0, now: fetchedAt) }
                                 self.saveBankedResetCache(payload, fetchedAt: fetchedAt, accountKey: accountKey)
                                 self.publish()
                             case .failure:
-                                break
+                                if answersPendingRefetch { self.bankedResetEarlyRefetchPending = true }
                             }
                         }
                     }
@@ -1228,6 +1242,7 @@ final class ClaudeQuotaPipeline {
                 self.queue.async {
                     guard self.identity.accountEpoch == epoch else { return }
                     self.bankedResetFetchInFlight = false
+                    if answersPendingRefetch { self.bankedResetEarlyRefetchPending = true }
                     self.diagnostics("claude reset-card request skipped; reason=\(block.rawValue)", .debug)
                 }
             }
@@ -1253,6 +1268,10 @@ final class ClaudeQuotaPipeline {
         let date = now()
         bankedResetRateLimitedUntilByAccount = bankedResetRateLimitedUntilByAccount.filter { $0.value > date }
         bankedResetRateLimitedUntilByAccount[accountKey] = max(deadline, bankedResetRateLimitedUntilByAccount[accountKey] ?? .distantPast)
+        saveBankedResetRateLimits()
+    }
+
+    private func saveBankedResetRateLimits() {
         do {
             try FileManager.default.createDirectory(at: bankedResetRateLimitURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(bankedResetRateLimitedUntilByAccount).write(to: bankedResetRateLimitURL, options: .atomic)
