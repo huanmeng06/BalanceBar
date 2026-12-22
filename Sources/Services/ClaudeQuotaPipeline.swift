@@ -212,9 +212,8 @@ final class ClaudeQuotaPipeline {
     /// A cleared window whose official usage falls by at least this much before its reset
     /// time was reset early, most likely by a reset card.
     static let bankedResetUsageDropThreshold: Double = 2
-    /// Official window readings (by API key) seen when the shown cards were read; a later read
-    /// that shows one of a card's windows reset early means a card was probably used.
-    private var bankedResetWindowBaseline: [String: OfficialWindowMark] = [:]
+    /// Window readings (by API key) from the last official read. When the next read shows one of
+    /// a card's windows reset early, a card was probably used.
     private var latestOfficialWindowMarks: [String: OfficialWindowMark] = [:]
     private var bankedResetEarlyRefetchPending = false
 
@@ -776,7 +775,6 @@ final class ClaudeQuotaPipeline {
         bankedReset = nil
         bankedResetPayload = nil
         lastBankedResetSuccessAt = nil
-        bankedResetWindowBaseline = [:]
         latestOfficialWindowMarks = [:]
         bankedResetEarlyRefetchPending = false
         bankedResetFetchInFlight = false
@@ -1198,7 +1196,6 @@ final class ClaudeQuotaPipeline {
                                 let fetchedAt = self.now()
                                 self.lastBankedResetSuccessAt = fetchedAt
                                 self.bankedResetEarlyRefetchPending = false
-                                self.bankedResetWindowBaseline = self.latestOfficialWindowMarks
                                 self.bankedResetPayload = payload
                                 self.bankedResetPayloadAccountKey = accountKey
                                 self.bankedReset = payload.flatMap { OfficialQuotaResponseParser.claudeBankedReset(from: $0, now: fetchedAt) }
@@ -1402,10 +1399,12 @@ final class ClaudeQuotaPipeline {
     private func noteOfficialWindowMarks(_ readings: [OfficialQuotaResponseParser.ClaudeReading], at date: Date) {
         let marks = Dictionary(readings.map { ($0.key, OfficialWindowMark(usedPercentage: $0.usedPercentage, resetsAt: $0.resetsAt)) },
             uniquingKeysWith: { first, _ in first })
-        latestOfficialWindowMarks = marks
+        let previous = latestOfficialWindowMarks
+        // A window missing from this read keeps its last known mark.
+        latestOfficialWindowMarks = previous.merging(marks) { _, new in new }
         guard let cards = bankedReset?.cards, !cards.isEmpty else { return }
         let clearedKeys = Set(cards.flatMap { $0.windowKeys ?? [] })
-        if Self.windowsResetEarly(baseline: bankedResetWindowBaseline, current: marks, keys: clearedKeys, at: date) {
+        if Self.windowsResetEarly(baseline: previous, current: marks, keys: clearedKeys, at: date) {
             bankedResetEarlyRefetchPending = true
         }
     }

@@ -404,6 +404,34 @@ final class ClaudeQuotaPipelineTests: XCTestCase {
         XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
     }
 
+    /// After a restart the cards come from the cache without a new card read, so the first
+    /// official read has to become the comparison point for spotting a used card.
+    func testClaudeResetCardsRefetchAfterEarlyResetWhenCardsCameFromCache() throws {
+        PipelineStubProtocol.set(.init(data: Self.usageWithResetGrant))
+        let pipeline = makePipeline(configuration: claudeV1TestConfiguration)
+        pipeline.start()
+        pipeline.setResetCardDemand(true)
+        pipeline.requestFetch(reason: .initial)
+        XCTAssertNotNil(waitForState(pipeline) { $0.bankedReset?.availableCount == 2 })
+        quiet(pipeline)
+
+        let restarted = makePipeline(configuration: claudeV1TestConfiguration)
+        restarted.start()
+        restarted.setResetCardDemand(true)
+        XCTAssertNotNil(waitForState(restarted) { $0.bankedReset?.availableCount == 2 })
+        clock.advance(by: 5 * 60)
+        restarted.requestFetch(reason: .scheduled)
+        XCTAssertNotNil(waitForState(restarted) { $0.updatedAt == self.clock.now })
+        quiet(restarted)
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 1, "cached cards still honor the 30-minute interval")
+
+        PipelineStubProtocol.set(.init(data: Self.usageAfterCardUsed))
+        clock.advance(by: 5 * 60)
+        restarted.requestFetch(reason: .scheduled)
+        XCTAssertNotNil(waitForState(restarted) { $0.bankedReset?.availableCount == 1 })
+        XCTAssertEqual(PipelineStubProtocol.resetCardRequestCount, 2)
+    }
+
     func testClaudeManualRefreshRereadsResetCardsButNeverSkipsA429() throws {
         PipelineStubProtocol.set(.init(data: Self.usageWithResetGrant))
         let pipeline = makePipeline(configuration: claudeV1TestConfiguration)
