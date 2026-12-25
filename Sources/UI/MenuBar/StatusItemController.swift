@@ -7390,7 +7390,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             )
         } ?? []
         let nearestExpiryText = bankedReset.flatMap {
-            CodexBankedResetFormatting.nearestExpiryText(cards: $0.cards, timeZone: settings.displayTimeZone)
+            CodexBankedResetFormatting.summarySubtitleText(cards: $0.cards, timeZone: settings.displayTimeZone)
         }
         let subscription = account?.subscription
         let subscriptionTextWidth = subscription.map {
@@ -7528,7 +7528,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             updateResetCardOwnerHint(titleLink, bankedReset: bankedReset, client: context.paceClient)
             (host as? MenuHoverLinkHostView)?.track(titleLink)
             var nearest: NSView?
-            if summaryRow.reset.width > 0, let text = CodexBankedResetFormatting.nearestExpiryText(
+            if summaryRow.reset.width > 0, let text = CodexBankedResetFormatting.summarySubtitleText(
                 cards: bankedReset.cards, timeZone: settings.displayTimeZone
             ) {
                 let label = makeMarqueeOverviewLabel(text, font: .systemFont(ofSize: OpenCodexCardLayout.quotaResetPointSize),
@@ -9311,7 +9311,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 }
             }
             updateBankedResetTicketCountdowns(in: section, snapshot: snapshot)
-            if let nearest = CodexBankedResetFormatting.nearestExpiryText(cards: banked.cards, timeZone: settings.displayTimeZone) {
+            if let nearest = CodexBankedResetFormatting.summarySubtitleText(cards: banked.cards, timeZone: settings.displayTimeZone) {
                 (section.subtitleView as? AccountMarqueeView)?.updateText(nearest, preserveScrollPosition: true)
             }
         }
