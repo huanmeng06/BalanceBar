@@ -477,6 +477,170 @@ final class BalanceAPIClientTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.requestCount, 1)
     }
 
+    // MARK: - Timeout retry on a fresh session (#770)
+
+    func testTimeoutThenSuccessRetriesOnceAndLogsWithoutSecrets() throws {
+        let logDirectory = try makeLogDirectory()
+        defer { removeLogDirectory(logDirectory) }
+        let counter = AtomicCounter()
+        StubURLProtocol.setHandler { _ in
+            counter.increment() == 1
+                ? StubResult(error: URLError(.timedOut))
+                : StubResult(statusCode: 200, data: self.balanceBody("4.5", unit: "USD"))
+        }
+        let client = BalanceAPIClient(session: session)
+
+        let result = try waitForResult(client, query: makeQuery())
+
+        guard case .success(let response) = result else {
+            return XCTFail("expected success after retry, got \(result)")
+        }
+        XCTAssertEqual(response.output.amount, 4.5, accuracy: 0.000001)
+        XCTAssertEqual(StubURLProtocol.requestCount, 2, "timeout retries exactly once")
+        XCTAssertEqual(StubURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"),
+                       "Bearer fixture-sanitized-key", "retry keeps the original request")
+        XCTAssertFalse(client.isRequestInFlight(client: .codex, providerID: "provider-1"))
+
+        let log = try readTransportLog()
+        XCTAssertTrue(log.contains("balance transport failed; kind=transport; error_code=-1001; attempt=initial; elapsed_ms="), log)
+        XCTAssertTrue(log.contains("next=retry_fresh_session"), log)
+        XCTAssertTrue(log.contains("balance transport recovered on retry; attempt=retry; elapsed_ms="), log)
+        XCTAssertTrue(log.contains("reused_connection=") || log.contains("connection_metrics=unavailable"), log)
+        XCTAssertFalse(log.contains("provider.example.test"), "logs must not include the URL")
+        XCTAssertFalse(log.contains("fixture-sanitized-key"), "logs must not include the API key")
+        XCTAssertFalse(log.contains("Authorization"), "logs must not include request headers")
+
+        // Later requests use the fresh session and still go through the injected stub.
+        let next = try waitForResult(client, query: makeQuery())
+        guard case .success = next else { return XCTFail("expected success, got \(next)") }
+        XCTAssertEqual(StubURLProtocol.requestCount, 3)
+    }
+
+    func testTimeoutTwiceReturnsTimeoutAfterOneRetry() throws {
+        StubURLProtocol.setHandler { _ in StubResult(error: URLError(.timedOut)) }
+        let client = BalanceAPIClient(session: session)
+
+        let result = try waitForResult(client, query: makeQuery())
+
+        guard case .failure(.transport(let error)) = result else {
+            return XCTFail("expected transport failure, got \(result)")
+        }
+        XCTAssertEqual((error as NSError).domain, NSURLErrorDomain)
+        XCTAssertEqual((error as NSError).code, URLError.timedOut.rawValue)
+        XCTAssertEqual(StubURLProtocol.requestCount, 2, "only one retry")
+        XCTAssertFalse(client.isRequestInFlight(client: .codex, providerID: "provider-1"))
+    }
+
+    func testNonTimeoutFailuresAreNotRetriedAndAreLogged() throws {
+        let logDirectory = try makeLogDirectory()
+        defer { removeLogDirectory(logDirectory) }
+        let cases: [(StubResult, String)] = [
+            (StubResult(statusCode: 500, data: Data("{}".utf8)), "kind=http_status; http_status=500"),
+            (StubResult(statusCode: 401, data: Data("{}".utf8)), "kind=http_status; http_status=401"),
+            (StubResult(statusCode: 200, data: Data("{not-json".utf8)), "kind=invalid_json; data_size=9"),
+            (StubResult(error: URLError(.notConnectedToInternet)), "kind=transport; error_code=-1009")
+        ]
+        for (index, (stub, expectedLog)) in cases.enumerated() {
+            StubURLProtocol.setHandler { _ in stub }
+            let result = try waitForResult(BalanceAPIClient(session: session), query: makeQuery())
+            guard case .failure = result else { return XCTFail("expected failure, got \(result)") }
+            XCTAssertEqual(StubURLProtocol.requestCount, index + 1, "\(expectedLog) must not retry")
+            let log = try readTransportLog()
+            XCTAssertTrue(log.contains(expectedLog), log)
+        }
+        XCTAssertFalse(try readTransportLog().contains("next=retry_fresh_session"))
+    }
+
+    func testWaiterJoiningDuringRetryReceivesOnlyTheFinalResult() throws {
+        let counter = AtomicCounter()
+        let retryStarted = DispatchSemaphore(value: 0)
+        let releaseRetry = DispatchSemaphore(value: 0)
+        StubURLProtocol.setHandler { _ in
+            guard counter.increment() > 1 else { return StubResult(error: URLError(.timedOut)) }
+            retryStarted.signal()
+            releaseRetry.wait()
+            return StubResult(statusCode: 200, data: self.balanceBody("2", unit: "USD"))
+        }
+        let client = BalanceAPIClient(session: session)
+        let first = expectation(description: "first consumer")
+        let joined = expectation(description: "joined consumer")
+        var results: [Result<BalanceAPIResult, BalanceAPIClientError>] = []
+        let lock = NSLock()
+        let record: (Result<BalanceAPIResult, BalanceAPIClientError>, XCTestExpectation) -> Void = { result, done in
+            lock.lock(); results.append(result); lock.unlock()
+            done.fulfill()
+        }
+
+        XCTAssertTrue(client.fetchBalance(query: makeQuery(), client: .codex, providerID: "provider-1") { record($0, first) })
+        XCTAssertEqual(retryStarted.wait(timeout: .now() + 2), .success)
+        XCTAssertTrue(client.isRequestInFlight(client: .codex, providerID: "provider-1"))
+        XCTAssertFalse(client.fetchBalance(query: makeQuery(), client: .codex, providerID: "provider-1") { record($0, joined) },
+                       "a consumer arriving during the retry joins the same request")
+        releaseRetry.signal()
+
+        wait(for: [first, joined], timeout: 2)
+        XCTAssertEqual(results.count, 2, "each consumer gets exactly one result")
+        for result in results {
+            guard case .success(let response) = result else { return XCTFail("expected final success, got \(result)") }
+            XCTAssertEqual(response.output.amount, 2, accuracy: 0.000001)
+        }
+        XCTAssertEqual(StubURLProtocol.requestCount, 2)
+        XCTAssertFalse(client.isRequestInFlight(client: .codex, providerID: "provider-1"))
+    }
+
+    func testCancelDuringRetryReturnsCancelledAndReleasesKey() throws {
+        let counter = AtomicCounter()
+        let retryStarted = DispatchSemaphore(value: 0)
+        let releaseRetry = DispatchSemaphore(value: 0)
+        StubURLProtocol.setHandler { _ in
+            guard counter.increment() > 1 else { return StubResult(error: URLError(.timedOut)) }
+            retryStarted.signal()
+            releaseRetry.wait()
+            return StubResult(statusCode: 200, data: self.balanceBody())
+        }
+        let client = BalanceAPIClient(session: session)
+        let query = makeQuery()
+        let completed = expectation(description: "cancelled consumer")
+        var captured: Result<BalanceAPIResult, BalanceAPIClientError>?
+        XCTAssertTrue(client.fetchBalance(query: query, client: .codex, providerID: "provider-1") { result in
+            captured = result
+            completed.fulfill()
+        })
+        XCTAssertEqual(retryStarted.wait(timeout: .now() + 2), .success)
+
+        client.cancelBalance(query: query, client: .codex, providerID: "provider-1")
+
+        wait(for: [completed], timeout: 2)
+        guard case .failure(.transport(let error))? = captured else {
+            return XCTFail("expected cancellation, got \(String(describing: captured))")
+        }
+        XCTAssertEqual((error as NSError).code, URLError.cancelled.rawValue)
+        XCTAssertFalse(client.isRequestInFlight(client: .codex, providerID: "provider-1"))
+        releaseRetry.signal()
+        // Let the released stub finish; the consumer must not be called again.
+        let settle = expectation(description: "settle")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { settle.fulfill() }
+        wait(for: [settle], timeout: 2)
+    }
+
+    private func makeLogDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        SwitchLog.setTestingDirectory(directory)
+        return directory
+    }
+
+    private func removeLogDirectory(_ directory: URL) {
+        SwitchLog.setTestingDirectory(nil)
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Reads the log after earlier asynchronous writes have been flushed.
+    private func readTransportLog() throws -> String {
+        _ = SwitchLog.readRecentEntries(limit: 1)
+        return try String(contentsOf: SwitchLog.fileURL, encoding: .utf8)
+    }
+
     private final class AtomicCounter {
         private let lock = NSLock()
         private var value = 0
