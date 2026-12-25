@@ -258,7 +258,8 @@ The SDK 26 CLI app is tarred before upload to preserve execute bits. macos-15
 its `continue-on-error: true` behavior is retained. It is advisory, not GUI
 acceptance; a smoke failure is not a new required failure. A cancelled/skipped
 smoke after a successful Full does fail the gate because that run did not finish
-its contracted scope; version-only exemptions intentionally skip smoke. Full version exemptions
+its contracted scope, except when GitHub cancelled it because no macos-15 runner
+ever took the job (no runner, no steps), which the gate reports as `no-runner`; version-only exemptions intentionally skip smoke. Full version exemptions
 skip artifact/smoke, just as before.
 
 Draft validation does not publish `PR merge gate` at all. Its separate
@@ -283,15 +284,17 @@ previous same-SHA green result as the new Ready validation; confirm the new
 check appeared and completed. This event transition remains an important live
 acceptance test.
 The gate uses `if: !cancelled()`, so it fails closed (never skipped) when scope
-fails, while cancelling the workflow cancels the gate too. It polls current-attempt evidence via the read-only Actions jobs API. Only scope
-may be reused: when absent in the current attempt, the most recent prior scope
+fails, while cancelling the workflow cancels the gate too. It polls current-attempt evidence via the read-only Actions jobs API. When scope is
+absent in the current attempt, the most recent prior scope
 in the same run must have succeeded with the same head SHA. A newer failed,
-cancelled or skipped scope blocks reuse. Full/version exemption/smoke are never
-borrowed from another attempt or run. Existing current-attempt scope takes
+cancelled or skipped scope blocks reuse. Nothing is ever borrowed from another run. Existing current-attempt scope takes
 precedence, including its queued/failure state. Evidence job IDs and attempts are
 reported in the summary. GitHub may assign carried jobs a new attempt/job ID
-while preserving old execution timestamps; only scope may use that carry.
-Full/version/smoke must start and finish at or after the current attempt start.
+while preserving old execution timestamps. Every attempt of one run tests the same
+merge commit, so a carried Full success is accepted, but only when the build, CLI
+and every XCTest shard listed in the current attempt also succeeded. Carried smoke
+is accepted because it is advisory. Version/docs/reuse exemptions must still start
+and finish at or after the current attempt start.
 API calls are bounded and fail closed on failure. It accepts
 only same-run Full success or the successful explicit version exemption after
 scope validation (current or explicitly reused) and independently repeating the PR-wide version classifier. It re-reads live PR state and fails for Draft/closed or changed
@@ -342,11 +345,15 @@ resolve/update and rerun, never bypass the missing gate.
 Required jobs absent after their prerequisites succeed receive a **60-second**
 grace period, then fail with `Re-run all jobs` instructions. Queued/in-progress
 jobs are distinct from missing; downstream absence is not timed while its
-prerequisite runs. Existing running/queued jobs retain the 23-minute overall
-limit. Re-run failed jobs can reuse a successful scope, but gate-only or
-smoke-only reruns without fresh current-attempt Full are unsupported and fail
-quickly. SDK artifacts use `BalanceBar-macos26-sdk-attempt-<N>` for both upload
-and download, preventing cross-attempt collisions or stale downloads.
+prerequisite runs. Existing running/queued jobs retain a 75-minute overall
+limit, enough for two rounds of macOS runner queueing.
+
+When GitHub has no macOS runner (`The job was not acquired by Runner`), use
+**Re-run failed jobs**, not Re-run all jobs: parts that passed are kept and only
+the missing ones queue again (`gh run rerun <run-id> --failed`). Artifacts are
+named by the attempt that built them, and consumers read that name from the
+producing job's output, so a re-run shard or smoke finds the original build. They
+are kept for 3 days; after that, or after a new push, use Re-run all jobs.
 
 Version classification requires the entire PR effective diff to modify only
 `Resources/Info.plist`, with both nonempty string version fields changed and all

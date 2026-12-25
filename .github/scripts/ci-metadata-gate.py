@@ -88,7 +88,7 @@ def metadata_gate(event):
     if (current_run.get('event') != 'pull_request' or current_run.get('head_sha') != head
             or not current_run.get('workflow_id')):
         return False, 'Metadata run identity mismatch', {}
-    deadline = time.monotonic() + 23 * 60
+    deadline = time.monotonic() + 75 * 60
     missing_since = None
 
     def runs_for_head():
@@ -137,7 +137,12 @@ def metadata_gate(event):
                     return False, 'Latest Ready gate not successful', {'run_id': source['id']}
                 full = names.get(NAMES['full'], {}).get('conclusion') == 'success'
                 version = names.get(NAMES['version'], {}).get('conclusion') == 'success'
-                smoke = names.get(NAMES['smoke'], {}).get('conclusion') in ('success', 'failure')
+                smoke_job = names.get(NAMES['smoke'], {})
+                # No hosted runner ever took the job; the gate already accepted that.
+                smoke = (smoke_job.get('conclusion') in ('success', 'failure')
+                         or (smoke_job.get('conclusion') == 'cancelled'
+                             and smoke_job.get('runner_name', 'unknown') in ('', None)
+                             and smoke_job.get('steps') == []))
                 docs = names.get(NAMES['docs'], {}).get('conclusion') == 'success'
                 if not ((full and smoke) or version or docs):
                     return False, 'Latest Ready Full/version/docs evidence incomplete', {'run_id': source['id']}
