@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Every planned XCTest shard must report a passing, non-empty result."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -11,6 +12,19 @@ def planned_shards(plan_text):
     listed = {int(line.split()[0]) for line in plan_text.splitlines()
               if line.strip() and not line.startswith('#')}
     return set(range(1, max(listed) + 2))
+
+
+def newest_summaries(root):
+    """Newest attempt per shard: passed shards are carried between attempts."""
+    newest = {}
+    for path in Path(root).glob('xctest-summary-*-attempt-*/shard-*.json'):
+        shard, attempt = map(int, re.fullmatch(
+            r'xctest-summary-(\d+)-attempt-(\d+)', path.parent.name).groups())
+        if path.stem != f'shard-{shard}':
+            raise SystemExit(f'XCTest summary identity mismatch: {path}')
+        if shard not in newest or attempt > newest[shard][0]:
+            newest[shard] = (attempt, path)
+    return {shard: json.loads(path.read_text()) for shard, (_, path) in newest.items()}
 
 
 def totals(summaries, expected):
@@ -25,9 +39,7 @@ def totals(summaries, expected):
 
 
 if __name__ == '__main__':
-    root = Path(sys.argv[1])
-    summaries = {int(p.stem.split('-')[1]): json.loads(p.read_text())
-                 for p in root.glob('shard-*.json')}
+    summaries = newest_summaries(sys.argv[1])
     result = totals(summaries, planned_shards(PLAN.read_text()))
     print('XCTest shards ' + ', '.join(
         f"{k}={summaries[k].get('totalTestCount')}" for k in sorted(summaries))

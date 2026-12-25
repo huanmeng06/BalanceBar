@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import copy
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 sys.dont_write_bytecode = True
@@ -571,6 +573,132 @@ class PolicyTests(unittest.TestCase):
         result, _, _, _ = self.run_gate([copies[0], job('full'), job('smoke')], history=original)
         self.assertTrue(result[0])
         self.assertTrue(result[2]['scope_reused'])
+
+    PARTS = ('Full build-for-testing', 'Full CLI package and probes',
+             'Full XCTest shard 1', 'Full XCTest shard 2', 'Full XCTest shard 3')
+
+    def parts(self, **states):
+        return [dict(job('scope', states.get(name.split()[-1], 'success')), id=900 + i, name=name)
+                for i, name in enumerate(self.PARTS)]
+
+    def carried(self, key, state='success'):
+        # Shape of a job GitHub copies into a new attempt: new id and attempt
+        # number, original execution timestamps.
+        return dict(job(key, state, attempt=1), id=800, run_attempt=2)
+
+    def test_gate_only_rerun_accepts_full_that_passed_after_the_gate_gave_up(self):
+        history = [job('scope', attempt=1)]
+        for smoke in ('success', 'failure'):
+            result, elapsed, _, _ = self.run_gate(
+                [self.carried('scope'), self.carried('full'), self.carried('smoke', smoke),
+                 *self.parts()], history=history)
+            self.assertTrue(result[0])
+            self.assertEqual(elapsed, 0)
+            self.assertEqual(result[2]['carried'], ['full', 'smoke'])
+
+    def test_carried_full_never_outranks_a_current_part(self):
+        history = [job('scope', attempt=1)]
+        for state in ('failure', 'cancelled', 'skipped', 'timed_out', 'queued', 'in_progress'):
+            result, _, _, _ = self.run_gate(
+                [self.carried('scope'), self.carried('full'), self.carried('smoke'),
+                 *self.parts(**{'2': state})], history=history)
+            self.assertFalse(result[0], state)
+        for dropped in ('Full build', 'Full CLI', 'Full XCTest'):
+            some = [p for p in self.parts() if not p['name'].startswith(dropped)]
+            result, _, _, _ = self.run_gate(
+                [self.carried('scope'), self.carried('full'), self.carried('smoke'), *some],
+                history=history)
+            self.assertFalse(result[0], dropped)
+
+    def test_carried_failure_or_foreign_full_is_not_a_credential(self):
+        history = [job('scope', attempt=1)]
+        for full in (self.carried('full', 'failure'), self.carried('full', 'cancelled'),
+                     dict(self.carried('full'), head_sha='old'),
+                     dict(self.carried('full'), run_id=999)):
+            result, _, _, _ = self.run_gate(
+                [self.carried('scope'), full, self.carried('smoke'), *self.parts()], history=history)
+            self.assertFalse(result[0])
+
+    def test_fresh_full_from_carried_parts_passes(self):
+        result, elapsed, _, _ = self.run_gate(
+            [self.carried('scope'), job('full'), self.carried('smoke'), *self.parts()],
+            history=[job('scope', attempt=1)])
+        self.assertTrue(result[0])
+        self.assertEqual(elapsed, 0)
+        self.assertEqual(result[2]['carried'], ['smoke'])
+
+    def test_only_a_smoke_job_no_runner_ever_took_is_advisory(self):
+        lost = job('smoke', 'cancelled', runner_name='', steps=[])
+        result, _, _, _ = self.run_gate([job('scope'), job('full'), lost])
+        self.assertTrue(result[0])
+        self.assertEqual(result[2]['smoke'], 'no-runner')
+        started = dict(lost, runner_name='GitHub Actions 1', steps=[{'name': 'Set up job'}])
+        incomplete = {k: v for k, v in lost.items() if k not in ('runner_name', 'steps')}
+        for smoke in (started, incomplete, dict(lost, conclusion='skipped')):
+            result, _, _, _ = self.run_gate([job('scope'), job('full'), smoke])
+            self.assertFalse(result[0])
+        # Required work gets no such allowance.
+        result, _, _, _ = self.run_gate(
+            [job('scope'), job('full', 'cancelled', runner_name='', steps=[]), job('smoke')])
+        self.assertFalse(result[0])
+
+    def test_gate_outwaits_two_rounds_of_macos_queueing(self):
+        def current(now):
+            return [job('scope'), job('full', 'in_progress' if now < 65 * 60 else 'success'),
+                    job('smoke')]
+        result, _, _, _ = self.run_gate(current)
+        self.assertTrue(result[0])
+        workflow = (Path(__file__).resolve().parent.parent / 'workflows' /
+                    'build-and-test.yml').read_text(encoding='utf-8')
+        gate_job = workflow.split('\n  merge-gate:\n', 1)[1]
+        limit = int(gate_job.split('timeout-minutes: ', 1)[1].split('\n', 1)[0])
+        self.assertGreater(limit, gate.WAIT_MINUTES)
+
+    def test_downloads_follow_the_attempt_that_built_the_artifact(self):
+        workflow = (Path(__file__).resolve().parent.parent / 'workflows' /
+                    'build-and-test.yml').read_text(encoding='utf-8')
+        for step in workflow.split('uses: actions/download-artifact@v4\n')[1:]:
+            self.assertNotIn('github.run_attempt', step.split('\n      - ', 1)[0].split('\n\n', 1)[0])
+
+    def test_xctest_totals_use_each_shards_newest_attempt(self):
+        totals = load('ci-xctest-totals')
+        ok = {'result': 'Passed', 'totalTestCount': 3, 'failedTests': 0}
+        bad = dict(ok, result='Failed', failedTests=1)
+        def read(reports):
+            with tempfile.TemporaryDirectory() as root:
+                for (shard, attempt), data in reports.items():
+                    folder = Path(root) / f'xctest-summary-{shard}-attempt-{attempt}'
+                    folder.mkdir()
+                    (folder / f'shard-{shard}.json').write_text(json.dumps(data))
+                return totals.totals(totals.newest_summaries(root), {1, 2})
+        self.assertEqual(read({(1, 1): ok, (2, 1): bad, (2, 10): ok, (2, 9): bad})['totalTestCount'], 6)
+        for reports in ({(1, 1): ok, (2, 9): ok, (2, 10): bad}, {(1, 1): ok}):
+            with self.assertRaises(SystemExit):
+                read(reports)
+
+    def test_reuse_accepts_carried_full_only_with_a_fresh_gate(self):
+        since = '2026-10-13T07:30:00Z'
+        def named(key, name, **changes):
+            return dict(job(key), name=name, **changes)
+        old = {'started_at': '2026-10-13T07:20:00Z', 'completed_at': '2026-10-13T07:20:05Z'}
+        def inspect(gate_changes=(), smoke=None):
+            jobs = [job('scope'), dict(job('full'), **old), job('version', 'skipped'),
+                    smoke or dict(job('smoke'), **old),
+                    named('docs', reuse.GATE, **dict(gate_changes))]
+            attempt = {'id': 123, 'head_sha': 'new', 'run_attempt': 2, 'workflow_id': 9,
+                       'run_started_at': since}
+            run = {'id': 123, 'event': 'pull_request', 'head_sha': 'new', 'workflow_id': 9,
+                   'path': reuse.WORKFLOW_PATH, 'status': 'completed', 'conclusion': 'success',
+                   'run_attempt': 2}
+            with patch.object(reuse, 'api', side_effect=lambda path, timeout=20: (
+                    {'jobs': jobs, 'total_count': len(jobs)} if '/jobs?' in path else attempt)), \
+                 patch.object(reuse, 'validate_gate_log', return_value={'merge_sha': 'merge'}):
+                return reuse.inspect_full_run('owner/repo', run, 499, 'new', 'main', 'base', 9)
+        self.assertEqual(inspect()['full_job_id'], job('full')['id'])
+        inspect(smoke=job('smoke', 'cancelled', runner_name='', steps=[]))
+        for arguments in ({'gate_changes': old}, {'smoke': job('smoke', 'cancelled')}):
+            with self.assertRaises(reuse.EvidenceError):
+                inspect(**arguments)
 
     def test_current_scope_preferred_even_if_failed(self):
         result, elapsed, calls, _ = self.run_gate([job('scope', 'failure'), job('full'), job('smoke')],
