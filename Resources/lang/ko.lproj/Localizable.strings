@@ -520,6 +520,7 @@
 "codex.banked_reset.full_reset_window" = "5시간 + 7일";
 "codex.banked_reset.expires_value" = "%1$@에 만료";
 "codex.banked_reset.nearest_expiry" = "가장 빠른 만료: %1$@";
+"codex.banked_reset.none_available" = "사용 가능한 리셋 카드 없음";
 "codex.banked_reset.remaining_hours" = "%1$@시간";
 "codex.banked_reset.remaining_day" = "%1$@일";
 "codex.banked_reset.remaining_days" = "%1$@일";

@@ -520,6 +520,7 @@
 "codex.banked_reset.full_reset_window" = "5 h + 7 jours";
 "codex.banked_reset.expires_value" = "Expire le %1$@";
 "codex.banked_reset.nearest_expiry" = "Prochaine expiration : %1$@";
+"codex.banked_reset.none_available" = "Aucune carte de réinitialisation disponible";
 "codex.banked_reset.remaining_hours" = "%1$@ heures";
 "codex.banked_reset.remaining_day" = "%1$@ jour";
 "codex.banked_reset.remaining_days" = "%1$@ jours";

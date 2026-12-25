@@ -520,6 +520,7 @@
 "codex.banked_reset.full_reset_window" = "5 h + 7 días";
 "codex.banked_reset.expires_value" = "Caduca el %1$@";
 "codex.banked_reset.nearest_expiry" = "Caducidad más próxima: %1$@";
+"codex.banked_reset.none_available" = "No hay tarjetas de restablecimiento disponibles";
 "codex.banked_reset.remaining_hours" = "%1$@ horas";
 "codex.banked_reset.remaining_day" = "%1$@ día";
 "codex.banked_reset.remaining_days" = "%1$@ días";

@@ -520,6 +520,7 @@
 "codex.banked_reset.full_reset_window" = "5時間 + 7日";
 "codex.banked_reset.expires_value" = "%1$@ に期限切れ";
 "codex.banked_reset.nearest_expiry" = "直近の期限：%1$@";
+"codex.banked_reset.none_available" = "利用できるリセットカードはありません";
 "codex.banked_reset.remaining_hours" = "%1$@ 時間";
 "codex.banked_reset.remaining_day" = "%1$@ 日";
 "codex.banked_reset.remaining_days" = "%1$@ 日";
