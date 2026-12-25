@@ -21,7 +21,7 @@
 "notifications.pause_none" = "Ne pas suspendre";
 "notifications.pause_status" = "En pause jusqu’à %1$@";
 "notifications.reminder_rules" = "Règles par défaut";
-"notifications.global_rules_hint" = "Les pourcentages indiquent le quota restant. Choisissez 0 pour désactiver le rappel. Les quotas sans règle personnalisée dans un Agent utilisent ces règles par défaut.";
+"notifications.global_rules_hint" = "Vous recevrez un rappel lorsque le solde restant passera sous la valeur définie. Saisissez 0 pour désactiver le rappel. Les quotas sans règle personnalisée dans un Agent utilisent ces valeurs par défaut.";
 "notifications.five_hour_reminder" = "Quota sur 5 heures";
 "notifications.seven_day_reminder" = "Quota sur 7 jours";
 "notifications.balance_reminder" = "Solde API";
@@ -35,13 +35,15 @@
 "notifications.restore_default_rules_confirm" = "Rétablir";
 "notifications.restore_default_rules_cancel" = "Annuler";
 
-"notifications.component.alert" = "Alerte";
+"notifications.component.alert" = "Rappeler";
 "notifications.component.secondAlert" = "Rappeler à nouveau";
 "notifications.component.none" = "Aucun rappel";
 "notifications.component.firstTitle" = "Rappeler si le solde passe sous";
 "notifications.component.secondTitle" = "Rappeler de nouveau si le solde passe sous";
 "notifications.component.invalidAmount" = "Saisissez un montant supérieur ou égal à 0, avec 2 décimales au maximum";
 "notifications.component.secondMustBeLowerValue" = "Doit être inférieur au premier seuil de rappel (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Doit dépasser « Rappeler à nouveau » (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Doit être inférieur à « Rappeler » (%1$@)";
 "notifications.component.firstMustExceedValue" = "Doit être supérieur au second seuil de rappel (%1$@)";
 "notifications.component.openSettings" = "Ouvrir Réglages Système";
 "notifications.component.permissionTitle" = "Les notifications système sont désactivées";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "Échec de la dernière actualisation";
 "notifications.no_resource_data" = "Aucune donnée pour le moment. Vous pourrez configurer les rappels après une actualisation réussie.";
 "notifications.follows_default" = "Par défaut";
-"notifications.resource_custom" = "Personnalisé";
 "notifications.follows_default_named" = "Par défaut (identique à %1$@)";
 "notifications.five_hour_short" = "5 heures";
 "notifications.seven_day_short" = "7 jours";
 "notifications.current_balance" = "Actuel %1$@";
-"notifications.current_remaining_full" = "Reste %1$@";
+"notifications.current_remaining_full" = "Restant actuellement : %1$@";
 "notifications.current_remaining_hover" = "Restant actuellement : %1$@";
-"notifications.quota_once" = "Rappel en dessous de %1$@ de quota restant";
-"notifications.quota_twice" = "Rappel sous %1$@ de quota restant, puis sous %2$@";
 "notifications.restore_all_detail" = "Supprime toutes les règles personnalisées de %1$@";
 "notifications.restore_all_button" = "Rétablir…";
 "notifications.empty_title" = "Aucun fournisseur %1$@";

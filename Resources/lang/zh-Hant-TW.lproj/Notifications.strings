@@ -21,7 +21,7 @@
 "notifications.pause_none" = "不暫停";
 "notifications.pause_status" = "已暫停，%1$@ 恢復";
 "notifications.reminder_rules" = "預設規則";
-"notifications.global_rules_hint" = "百分比為剩餘配額，設為 0 即不提醒。各 Agent 中未自訂的配額使用這些規則。";
+"notifications.global_rules_hint" = "剩餘低於設定值時提醒，設為 0 即不提醒。各 Agent 中未自訂的額度使用這些規則。";
 "notifications.five_hour_reminder" = "5 小時額度";
 "notifications.seven_day_reminder" = "7 日額度";
 "notifications.balance_reminder" = "API 餘額";
@@ -42,6 +42,8 @@
 "notifications.component.secondTitle" = "再次提醒：餘額低於";
 "notifications.component.invalidAmount" = "請輸入不小於 0 的金額，最多兩位小數";
 "notifications.component.secondMustBeLowerValue" = "須低於提醒金額 %1$@";
+"notifications.component.firstMustExceedPercent" = "需高於「再次提醒」的 %1$@";
+"notifications.component.secondMustBeLowerPercent" = "需低於「提醒」的 %1$@";
 "notifications.component.firstMustExceedValue" = "須高於再次提醒金額 %1$@";
 "notifications.component.openSettings" = "打開系統設定";
 "notifications.component.permissionTitle" = "系統通知已關閉";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "上次重新整理失敗";
 "notifications.no_resource_data" = "尚未取得資料，重新整理成功後可設定提醒。";
 "notifications.follows_default" = "預設";
-"notifications.resource_custom" = "自訂";
 "notifications.follows_default_named" = "預設（同 %1$@）";
 "notifications.five_hour_short" = "5 小時";
 "notifications.seven_day_short" = "7 日";
 "notifications.current_balance" = "目前 %1$@";
-"notifications.current_remaining_full" = "剩餘 %1$@";
+"notifications.current_remaining_full" = "目前剩餘 %1$@";
 "notifications.current_remaining_hover" = "目前剩餘 %1$@";
-"notifications.quota_once" = "剩餘低於 %1$@ 時提醒";
-"notifications.quota_twice" = "剩餘低於 %1$@ 時提醒，低於 %2$@ 再提醒一次";
 "notifications.restore_all_detail" = "清除 %1$@ 的所有自訂設定";
 "notifications.restore_all_button" = "恢復…";
 "notifications.empty_title" = "沒有 %1$@ 供應商";

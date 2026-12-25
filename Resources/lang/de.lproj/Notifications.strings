@@ -21,7 +21,7 @@
 "notifications.pause_none" = "Nicht pausieren";
 "notifications.pause_status" = "Pausiert bis %1$@";
 "notifications.reminder_rules" = "Standardregeln";
-"notifications.global_rules_hint" = "Prozentwerte beziehen sich auf das Restkontingent. 0 deaktiviert den Hinweis. Kontingente ohne eigene Regel in einem Agent verwenden diese Standards.";
+"notifications.global_rules_hint" = "Du wirst erinnert, wenn der Restwert unter den eingestellten Wert fällt. Mit 0 deaktivierst du die Erinnerung. Für Kontingente ohne eigene Regel im Agent gelten diese Standardwerte.";
 "notifications.five_hour_reminder" = "5-Stunden-Kontingent";
 "notifications.seven_day_reminder" = "7-Tage-Kontingent";
 "notifications.balance_reminder" = "API-Guthaben";
@@ -35,13 +35,15 @@
 "notifications.restore_default_rules_confirm" = "Wiederherstellen";
 "notifications.restore_default_rules_cancel" = "Abbrechen";
 
-"notifications.component.alert" = "Hinweis";
+"notifications.component.alert" = "Erinnern";
 "notifications.component.secondAlert" = "Erneut erinnern";
 "notifications.component.none" = "Kein Hinweis";
 "notifications.component.firstTitle" = "Hinweis bei Kontostand unter";
 "notifications.component.secondTitle" = "Erneuter Hinweis bei Kontostand unter";
 "notifications.component.invalidAmount" = "Gib einen Betrag ab 0 mit höchstens 2 Nachkommastellen ein";
 "notifications.component.secondMustBeLowerValue" = "Muss unter dem ersten Hinweiswert liegen (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Höher als „Erneut erinnern“ (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Niedriger als „Erinnern“ (%1$@)";
 "notifications.component.firstMustExceedValue" = "Muss über dem zweiten Hinweiswert liegen (%1$@)";
 "notifications.component.openSettings" = "Systemeinstellungen öffnen";
 "notifications.component.permissionTitle" = "Systemmitteilungen sind deaktiviert";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "Letzte Aktualisierung fehlgeschlagen";
 "notifications.no_resource_data" = "Noch keine Daten. Nach erfolgreicher Aktualisierung kannst du Hinweise einstellen.";
 "notifications.follows_default" = "Standard";
-"notifications.resource_custom" = "Benutzerdefiniert";
 "notifications.follows_default_named" = "Standard (wie %1$@)";
 "notifications.five_hour_short" = "5 Stunden";
 "notifications.seven_day_short" = "7 Tage";
 "notifications.current_balance" = "Aktuell %1$@";
-"notifications.current_remaining_full" = "Verbleibend %1$@";
+"notifications.current_remaining_full" = "Aktuell verbleibend: %1$@";
 "notifications.current_remaining_hover" = "Aktuell verbleibend: %1$@";
-"notifications.quota_once" = "Bei weniger als %1$@ Restkontingent erinnern";
-"notifications.quota_twice" = "Unter %1$@ Restkontingent erinnern, erneut unter %2$@";
 "notifications.restore_all_detail" = "Entfernt alle eigenen Regeln für %1$@";
 "notifications.restore_all_button" = "Wiederherstellen…";
 "notifications.empty_title" = "Keine %1$@-Anbieter";

@@ -21,7 +21,7 @@
 "notifications.pause_none" = "Não pausar";
 "notifications.pause_status" = "Em pausa até %1$@";
 "notifications.reminder_rules" = "Regras padrão";
-"notifications.global_rules_hint" = "As porcentagens indicam a cota restante. Defina 0 para desativar o aviso. Cotas sem regras personalizadas em um Agent usam estas regras padrão.";
+"notifications.global_rules_hint" = "Você receberá um aviso quando a quantidade restante ficar abaixo do valor definido. Use 0 para desativar o aviso. As cotas sem regras personalizadas em um Agent usam estes valores padrão.";
 "notifications.five_hour_reminder" = "Cota de 5 horas";
 "notifications.seven_day_reminder" = "Cota de 7 dias";
 "notifications.balance_reminder" = "Saldo da API";
@@ -35,13 +35,15 @@
 "notifications.restore_default_rules_confirm" = "Restaurar";
 "notifications.restore_default_rules_cancel" = "Cancelar";
 
-"notifications.component.alert" = "Aviso";
+"notifications.component.alert" = "Avisar";
 "notifications.component.secondAlert" = "Avisar novamente";
 "notifications.component.none" = "Sem aviso";
 "notifications.component.firstTitle" = "Avisar quando o saldo ficar abaixo de";
 "notifications.component.secondTitle" = "Avisar novamente quando o saldo ficar abaixo de";
 "notifications.component.invalidAmount" = "Insira um valor a partir de 0 com até 2 casas decimais";
 "notifications.component.secondMustBeLowerValue" = "Deve ser menor que o primeiro limite de aviso (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Deve superar “Avisar novamente” (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Deve ser menor que “Avisar” (%1$@)";
 "notifications.component.firstMustExceedValue" = "Deve ser maior que o segundo limite de aviso (%1$@)";
 "notifications.component.openSettings" = "Abrir Ajustes do Sistema";
 "notifications.component.permissionTitle" = "As notificações do sistema estão desativadas";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "A última atualização falhou";
 "notifications.no_resource_data" = "Ainda não há dados. Configure avisos após uma atualização bem-sucedida.";
 "notifications.follows_default" = "Padrão";
-"notifications.resource_custom" = "Personalizado";
 "notifications.follows_default_named" = "Padrão (igual a %1$@)";
 "notifications.five_hour_short" = "5 horas";
 "notifications.seven_day_short" = "7 dias";
 "notifications.current_balance" = "Atual %1$@";
-"notifications.current_remaining_full" = "Restante %1$@";
+"notifications.current_remaining_full" = "Restante atual: %1$@";
 "notifications.current_remaining_hover" = "Restante atual: %1$@";
-"notifications.quota_once" = "Avisar quando a cota restante ficar abaixo de %1$@";
-"notifications.quota_twice" = "Avisar abaixo de %1$@ de cota restante e novamente abaixo de %2$@";
 "notifications.restore_all_detail" = "Remove todas as regras personalizadas de %1$@";
 "notifications.restore_all_button" = "Restaurar…";
 "notifications.empty_title" = "Nenhum provedor de %1$@";

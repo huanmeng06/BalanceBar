@@ -36,9 +36,10 @@ final class DashboardScrollablePageViewControllerTests: XCTestCase {
             page.settleInitialLayout()
             let sections = descendants(of: content).compactMap { $0 as? SettingsSectionView }
                 .filter { !$0.isHiddenOrHasHiddenAncestor }
-            XCTAssertEqual(sections.count, name == "ordinary settings" ? 1 : 3)
+            XCTAssertEqual(sections.count, name == "ordinary settings" ? 1 : (name == "Agent" ? 2 : 3))
             let providerSections = sections.filter { !$0.usesIntrinsicHeight }
-            XCTAssertEqual(providerSections.count, name == "Agent" ? 2 : 0)
+            XCTAssertEqual(providerSections.count, name == "Agent" ? 1 : 0)
+            if name == "Agent" { XCTAssertEqual(providerSections.first?.contentViews.count, 2) }
             for section in providerSections {
                 XCTAssertEqual(section.bounds.height, section.contentStack.fittingSize.height, accuracy: 1)
             }

@@ -21,7 +21,7 @@
 "notifications.pause_none" = "Не приостанавливать";
 "notifications.pause_status" = "Пауза до %1$@";
 "notifications.reminder_rules" = "Правила по умолчанию";
-"notifications.global_rules_hint" = "Проценты показывают остаток квоты. Значение 0 отключает напоминание. Для квот без собственных правил в Agent действуют эти правила по умолчанию.";
+"notifications.global_rules_hint" = "Вы получите напоминание, когда остаток станет меньше заданного значения. Укажите 0, чтобы отключить напоминание. Эти правила применяются к квотам без собственных настроек в Agent.";
 "notifications.five_hour_reminder" = "Квота на 5 часов";
 "notifications.seven_day_reminder" = "Квота на 7 дней";
 "notifications.balance_reminder" = "Баланс API";
@@ -35,13 +35,15 @@
 "notifications.restore_default_rules_confirm" = "Восстановить";
 "notifications.restore_default_rules_cancel" = "Отмена";
 
-"notifications.component.alert" = "Уведомление";
+"notifications.component.alert" = "Напомнить";
 "notifications.component.secondAlert" = "Напомнить снова";
 "notifications.component.none" = "Без напоминания";
 "notifications.component.firstTitle" = "Напомнить при балансе ниже";
 "notifications.component.secondTitle" = "Напомнить снова при балансе ниже";
 "notifications.component.invalidAmount" = "Введите сумму от 0 с точностью до 2 знаков после запятой";
 "notifications.component.secondMustBeLowerValue" = "Должно быть меньше порога первого напоминания (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Выше «Напомнить снова» (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Ниже «Напомнить» (%1$@)";
 "notifications.component.firstMustExceedValue" = "Должно быть больше порога второго напоминания (%1$@)";
 "notifications.component.openSettings" = "Открыть системные настройки";
 "notifications.component.permissionTitle" = "Системные уведомления выключены";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "Последнее обновление не удалось";
 "notifications.no_resource_data" = "Данных пока нет. Напоминания можно настроить после успешного обновления.";
 "notifications.follows_default" = "По умолчанию";
-"notifications.resource_custom" = "Своё правило";
 "notifications.follows_default_named" = "По умолчанию (как для %1$@)";
 "notifications.five_hour_short" = "5 часов";
 "notifications.seven_day_short" = "7 дней";
 "notifications.current_balance" = "Сейчас %1$@";
-"notifications.current_remaining_full" = "Остаток %1$@";
+"notifications.current_remaining_full" = "Сейчас осталось %1$@";
 "notifications.current_remaining_hover" = "Сейчас осталось %1$@";
-"notifications.quota_once" = "Напомнить при остатке квоты ниже %1$@";
-"notifications.quota_twice" = "Напомнить при остатке ниже %1$@, затем ниже %2$@";
 "notifications.restore_all_detail" = "Удаляет все собственные правила для %1$@";
 "notifications.restore_all_button" = "Восстановить…";
 "notifications.empty_title" = "Нет провайдеров %1$@";

@@ -21,6 +21,9 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     private let error = notificationLabel("", wraps: true)
     private var editingEnabled = true
     private var unit: String?
+    private var errors: [Int: String] = [:]
+    var firstField: NSTextField { fields[0] }
+    var onLimit: ((String?) -> Void)?
     var onChange: ((Double, Double) -> Void)?
 
     init(unit: String?) {
@@ -29,17 +32,10 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
         alignment = .leading
         spacing = 5
 
-        let group = NSStackView()
-        group.orientation = .vertical
-        group.alignment = .leading
-        group.spacing = 6
-        group.edgeInsets = NSEdgeInsets(top: 7, left: 9, bottom: 7, right: 9)
-        group.wantsLayer = true
-        group.layer?.cornerRadius = 6
-        group.layer?.borderWidth = 1
         for index in 0...1 {
             let title = tr(index == 0 ? "notifications.component.firstTitle" : "notifications.component.secondTitle")
-            let label = notificationLabel(title, wraps: true)
+            let label = notificationLabel(tr(index == 0 ? .notificationAlert : .notificationAlertAgain), wraps: true)
+            label.font = .systemFont(ofSize: 14)
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.setContentHuggingPriority(.defaultLow, for: .horizontal)
             labels.append(label)
@@ -53,6 +49,8 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
             stepper.minValue = 0
             stepper.maxValue = Double.greatestFiniteMagnitude
             stepper.increment = 0.10
+            stepper.autorepeat = true
+            stepper.isContinuous = true
             stepper.valueWraps = false
             stepper.tag = index
             stepper.target = self
@@ -73,6 +71,7 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
             editor.field.tag = index
             editor.field.placeholderString = tr("notifications.component.offPlaceholder")
             editor.field.setAccessibilityLabel(title)
+            editor.field.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(selectAmount(_:))))
             fields.append(editor.field)
             steppers.append(stepper)
 
@@ -81,11 +80,11 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
                 view.translatesAutoresizingMaskIntoConstraints = false
                 line.addSubview(view)
             }
-            group.addArrangedSubview(line)
+            addArrangedSubview(line)
             let minimumHeight = line.heightAnchor.constraint(equalTo: editor.heightAnchor)
             minimumHeight.priority = .defaultHigh
             NSLayoutConstraint.activate([
-                line.widthAnchor.constraint(equalTo: group.widthAnchor, constant: -18),
+                line.widthAnchor.constraint(equalTo: widthAnchor),
                 label.leadingAnchor.constraint(equalTo: line.leadingAnchor),
                 label.trailingAnchor.constraint(equalTo: editor.leadingAnchor, constant: -8),
                 editor.trailingAnchor.constraint(equalTo: line.trailingAnchor),
@@ -95,35 +94,30 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
                 line.heightAnchor.constraint(greaterThanOrEqualTo: editor.heightAnchor),
                 minimumHeight
             ])
-            if index == 0 {
-                let divider = NSBox()
-                divider.boxType = .separator
-                group.addArrangedSubview(divider)
-                divider.widthAnchor.constraint(equalTo: line.widthAnchor).isActive = true
-            }
         }
         editors[0].leadingAnchor.constraint(equalTo: editors[1].leadingAnchor).isActive = true
-        addArrangedSubview(group)
         addArrangedSubview(error)
-        group.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        error.font = .systemFont(ofSize: 12)
         error.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         error.textColor = .systemRed
         error.isHidden = true
         apply(first: 0, second: 0, unit: unit)
-        updateBorder()
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateBorder()
+    @objc private func selectAmount(_ click: NSClickGestureRecognizer) {
+        guard let field = click.view as? NSTextField, field.isEnabled else { return }
+        field.selectText(nil)
     }
 
-    private func updateBorder() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            arrangedSubviews.first?.layer?.borderColor = NSColor.separatorColor.cgColor
-        }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { discardDrafts() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(nil)
     }
 
     override func layout() {
@@ -163,6 +157,13 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
 
     func setProviderRowEnabled(_ enabled: Bool) {
         editingEnabled = enabled
+        if enabled { updateControls() } else { discardDrafts() }
+    }
+
+    func discardDrafts() {
+        for field in fields where field.currentEditor() != nil { field.abortEditing() }
+        errors.removeAll()
+        showError(nil)
         updateControls()
     }
 
@@ -170,25 +171,52 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
         for index in fields.indices {
             let available = editingEnabled && (index == 0 || values[0] > 0)
             let field = fields[index]
-            if field.currentEditor() == nil {
+            if !available {
+                if field.currentEditor() != nil { field.abortEditing() }
+                if errors.removeValue(forKey: index) != nil { showError(errors.values.first) }
+            }
+            if field.currentEditor() == nil && errors[index] == nil {
                 field.stringValue = formattedInput(values[index])
             }
-            currencyPrefixes[index].stringValue = field.stringValue.isEmpty
-                ? "" : ResourceRuleRow.balanceSymbol(for: unit)
-            if field.isEnabled != available { field.isEnabled = available }
+            let input = field.currentEditor()?.string ?? field.stringValue
+            let prefix = currencyPrefixes[index]
+            prefix.stringValue = input.isEmpty ? "" : ResourceRuleRow.balanceSymbol(for: unit)
+            prefix.textColor = available ? .secondaryLabelColor : .disabledControlTextColor
+            labels[index].textColor = available ? .labelColor : .disabledControlTextColor
+            if field.isEnabled != available {
+                field.isEnabled = available
+                DashboardKeyViewLoop.invalidate(window)
+            }
             steppers[index].isEnabled = available
             steppers[index].doubleValue = values[index]
+            let value = values[index] == 0 ? tr("notifications.component.offPlaceholder")
+                : ResourceRuleRow.balance(values[index], unit: unit, fixedDecimals: true)
+            steppers[index].setAccessibilityValueDescription(value)
         }
     }
 
     @objc private func step(_ sender: NSStepper) {
         let index = sender.tag
-        let value = (sender.doubleValue * 100).rounded() / 100
-        guard fields[index].isEnabled, value != values[index], validationError(value, at: index) == nil else {
-            sender.doubleValue = values[index]
-            return
+        defer { sender.doubleValue = values[index] }
+        guard sender.doubleValue != values[index] else { return }
+        adjust(at: index, up: sender.doubleValue > values[index], shift: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
+    }
+
+    private func adjust(at index: Int, up: Bool, shift: Bool) {
+        let field = fields[index]
+        guard field.isEnabled else { return }
+        if let editor = field.currentEditor(), !commit(amount(from: editor.string), at: index) { return }
+        guard errors[index] == nil else { return }
+        let delta = steppers[index].increment * (shift ? 10 : 1)
+        let proposed = max(0, ((values[index] + (up ? delta : -delta)) * 100).rounded() / 100)
+        if index == 0, proposed == 0, values[1] > 0 {
+            onLimit?(tr("notifications.component.firstMustExceedValue", arguments: [ResourceRuleRow.balance(values[1], unit: unit)]))
+        } else if let reason = validationError(proposed, at: index) {
+            onLimit?(reason)
+        } else {
+            onLimit?(nil)
+            commit(proposed, at: index)
         }
-        commit(value, at: index)
     }
 
     private func amount(from input: String) -> Double? {
@@ -217,42 +245,55 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
         error.isHidden = message == nil
     }
 
-    private func commit(_ amount: Double?, at index: Int) {
-        guard fields[index].isEnabled else { return }
+    @discardableResult
+    private func commit(_ amount: Double?, at index: Int) -> Bool {
+        guard fields[index].isEnabled else { return false }
         let message = validationError(amount, at: index)
-        showError(message)
-        guard let amount, message == nil else {
-            updateControls()
-            return
-        }
+        errors[index] = message
+        showError(message ?? errors.values.first)
+        guard let amount, message == nil else { return false }
         let before = values
         values[index] = amount
         if values[0] == 0 { values[1] = 0 }
+        fields[index].currentEditor()?.string = formattedInput(amount)
         updateControls()
         if before != values { onChange?(values[0], values[1]) }
+        return true
     }
 
     func controlTextDidChange(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
         let input = field.currentEditor()?.string ?? field.stringValue
         currencyPrefixes[field.tag].stringValue = input.isEmpty ? "" : ResourceRuleRow.balanceSymbol(for: unit)
-        showError(validationError(amount(from: input), at: field.tag))
+        errors[field.tag] = nil
+        showError(errors.values.first)
+        onLimit?(nil)
     }
 
     func controlTextDidEndEditing(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
-        commit(amount(from: field.stringValue), at: field.tag)
-        field.stringValue = formattedInput(values[field.tag])
-        currencyPrefixes[field.tag].stringValue = field.stringValue.isEmpty ? "" : ResourceRuleRow.balanceSymbol(for: unit)
+        if commit(amount(from: field.stringValue), at: field.tag) {
+            field.stringValue = formattedInput(values[field.tag])
+        }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        textView.string = formattedInput(values[control.tag])
-        fields[control.tag].stringValue = formattedInput(values[control.tag])
-        currencyPrefixes[control.tag].stringValue = fields[control.tag].stringValue.isEmpty
-            ? "" : ResourceRuleRow.balanceSymbol(for: unit)
-        showError(nil)
+        switch commandSelector {
+        case #selector(NSResponder.cancelOperation(_:)):
+            textView.string = formattedInput(values[control.tag])
+            fields[control.tag].stringValue = textView.string
+            errors[control.tag] = nil
+            showError(errors.values.first)
+            updateControls()
+        case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)),
+             #selector(NSResponder.moveUpAndModifySelection(_:)), #selector(NSResponder.moveDownAndModifySelection(_:)):
+            let shiftUp = commandSelector == #selector(NSResponder.moveUpAndModifySelection(_:))
+            let shiftDown = commandSelector == #selector(NSResponder.moveDownAndModifySelection(_:))
+            let up = shiftUp || commandSelector == #selector(NSResponder.moveUp(_:))
+            let shift = shiftUp || shiftDown || NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+            adjust(at: control.tag, up: up, shift: shift)
+        default: return false
+        }
         return true
     }
 
@@ -272,7 +313,13 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     }
 }
 
-final class NotificationProviderMessages: NSStackView {
+final class NotificationProviderMessages: NSStackView, NotificationProviderRowContent {
+    func setProviderRowEnabled(_ enabled: Bool) {
+        for case let label as NSTextField in arrangedSubviews {
+            label.textColor = enabled ? .secondaryLabelColor : .disabledControlTextColor
+        }
+    }
+
     static let spacing: CGFloat = 7
 
     init(showsWaiting: Bool) {
@@ -324,9 +371,9 @@ final class NotificationAgentNavigationRow: NSView {
         let icon = DashboardRefreshPage.agentIconStrip(agent.iconResourceName.map { [$0] } ?? [], pointSize: 20)
         icon.setAccessibilityElement(false)
         let title = notificationLabel(agent.title)
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
         detail.stringValue = subtitle
-        detail.font = .systemFont(ofSize: 11)
+        detail.font = .systemFont(ofSize: 12)
         detail.textColor = .secondaryLabelColor
         let labels = NSStackView(views: [title, detail])
         labels.orientation = .vertical
@@ -400,7 +447,9 @@ final class NotificationProviderDisclosureRow: NSView {
     private var contentBottom: NSLayoutConstraint?
     private var disclosureTimer: Timer?
     private var defersSubtitle = false
-    private var shouldDimRow: Bool { !isEnabled || !isOn }
+    private let warning = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil) ?? NSImage())
+    private var pressedHeader = false
+    private var tagWidth: CGFloat = 0
     private var headerLine: NSView?
     var onToggleExpanded: (() -> Void)?
     var onSwitchChanged: ((Bool) -> Void)?
@@ -410,14 +459,18 @@ final class NotificationProviderDisclosureRow: NSView {
     }
     var isExpanded = false {
         didSet {
-            updateCurrentValueHover()
+            if !isExpanded {
+                if let fields = contentView as? BalanceThresholdFields { fields.discardDrafts() }
+                if let stack = contentView as? NSStackView {
+                    for case let row as ResourceRuleRow in stack.arrangedSubviews { row.balanceFields?.discardDrafts() }
+                }
+            }
             updateDisclosureAccessibility()
             if disclosureTimer == nil && !defersSubtitle { finishDisclosure() }
         }
     }
     var isOn = true {
         didSet {
-            alphaValue = shouldDimRow ? 0.42 : 1
             updateOnState()
         }
     }
@@ -425,7 +478,6 @@ final class NotificationProviderDisclosureRow: NSView {
         didSet {
             disclosure.isEnabled = isEnabled
             toggle.isEnabled = isEnabled
-            alphaValue = shouldDimRow ? 0.42 : 1
             updateOnState()
         }
     }
@@ -462,7 +514,7 @@ final class NotificationProviderDisclosureRow: NSView {
         self.subtitle = subtitle
         subtitleLabel.stringValue = subtitle
         subtitleLabel.font = .systemFont(ofSize: 12)
-        toggle.controlSize = .small
+        toggle.controlSize = .mini
         toggle.target = self
         toggle.action = #selector(switchChanged)
         toggle.setAccessibilityLabel(tr("notifications.component.providerReminder", arguments: [providerName]))
@@ -488,6 +540,7 @@ final class NotificationProviderDisclosureRow: NSView {
             tagLabel.setContentCompressionResistancePriority(.required, for: orientation)
         }
         tagLabel.isHidden = tag == nil
+        if tag != nil { tagWidth = tagLabel.fittingSize.width + Self.headerSpacing }
         let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), toggle])
         titleLine.orientation = .horizontal
         titleLine.distribution = .fill
@@ -495,6 +548,12 @@ final class NotificationProviderDisclosureRow: NSView {
         titleLine.spacing = Self.headerSpacing
         titleLine.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
         subtitleLabel.isHidden = subtitle.isEmpty
+        warning.contentTintColor = .systemOrange
+        warning.isHidden = true
+        warning.setAccessibilityElement(false)
+        subtitleLine.spacing = 4
+        subtitleLine.alignment = .firstBaseline
+        subtitleLine.addArrangedSubview(warning)
         subtitleLine.addArrangedSubview(subtitleLabel)
         subtitleLine.isHidden = subtitle.isEmpty
         subtitleLine.edgeInsets.left = Self.titleInset
@@ -531,27 +590,28 @@ final class NotificationProviderDisclosureRow: NSView {
     deinit { disclosureTimer?.invalidate() }
 
     required init?(coder: NSCoder) { nil }
+    private func isHeader(_ point: NSPoint) -> Bool {
+        guard let headerLine, bounds.contains(point), !toggle.convert(toggle.bounds, to: self).contains(point) else { return false }
+        var frame = headerLine.convert(headerLine.bounds, to: self)
+        if !subtitleLine.isHidden { frame = frame.union(subtitleLine.convert(subtitleLine.bounds, to: self)) }
+        return frame.contains(point)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        guard let headerLine else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        if headerLine.convert(headerLine.bounds, to: self).contains(point) {
-            toggleExpanded()
-        } else {
-            window?.makeFirstResponder(nil)
-        }
+        window?.makeFirstResponder(nil)
+        pressedHeader = isEnabled && isHeader(convert(event.locationInWindow, from: nil))
     }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { pressedHeader = false }
+        if pressedHeader && isHeader(convert(event.locationInWindow, from: nil)) { toggleExpanded() }
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let superview else { return super.hitTest(point) }
-        let localPoint = convert(point, from: superview)
-        guard let headerLine else { return super.hitTest(point) }
-        let headerFrame = headerLine.convert(headerLine.bounds, to: self)
-        guard bounds.contains(localPoint),
-              headerFrame.contains(localPoint) else {
-            return super.hitTest(point)
-        }
-        let hit = super.hitTest(point)
-        return hit === chevron ? disclosure : (hit === toggle || hit === disclosure ? hit : self)
+        guard let superview, isHeader(convert(point, from: superview)) else { return super.hitTest(point) }
+        return self
     }
+
     @objc private func toggleExpanded() {
         guard isEnabled else { return }
         guard let window, window.isVisible, contentView != nil,
@@ -626,6 +686,8 @@ final class NotificationProviderDisclosureRow: NSView {
         scrollView.reflectScrolledClipView(clip)
     }
 
+    private var warningWidth: CGFloat { warning.isHidden ? 0 : warning.intrinsicContentSize.width + subtitleLine.spacing }
+
     private var visibleSubtitleHeight: CGFloat {
         subtitleLine.isHidden ? 0 : subtitleLine.bounds.height
     }
@@ -669,22 +731,20 @@ final class NotificationProviderDisclosureRow: NSView {
 
     override func layout() {
         super.layout()
-        let nameWidth = providerLabel.bounds.width
-        let subtitleWidth = max(0, bounds.width - 2 * SettingsRowView.horizontalPadding - Self.titleInset)
-        guard (nameWidth > 1 && abs(providerLabel.preferredMaxLayoutWidth - nameWidth) > 0.5)
-            || (subtitleWidth > 1 && abs(subtitleLabel.preferredMaxLayoutWidth - subtitleWidth) > 0.5) else { return }
-        // NSTextField invalidates its intrinsic size when the wrap width changes.
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            let widths = [providerLabel.bounds.width, max(0, bounds.width - 2 * SettingsRowView.horizontalPadding - Self.titleInset)]
-            for (label, width) in zip([providerLabel, subtitleLabel], widths)
-                where width > 1 && abs(label.preferredMaxLayoutWidth - width) > 0.5 {
-                label.preferredMaxLayoutWidth = width
-            }
+        let innerWidth = bounds.width - 2 * SettingsRowView.horizontalPadding - Self.titleInset
+        let subtitleWidth = innerWidth - warningWidth
+        let nameWidth = innerWidth - toggle.intrinsicContentSize.width - 2 * Self.headerSpacing - tagWidth
+        for (label, width) in [(providerLabel, nameWidth), (subtitleLabel, subtitleWidth)]
+            where width > 1 && abs(label.preferredMaxLayoutWidth - width) > 0.5 {
+            label.preferredMaxLayoutWidth = width
         }
     }
 
     private func updateOnState() {
+        providerLabel.textColor = isEnabled ? .labelColor : .disabledControlTextColor
+        chevron.alphaValue = isEnabled ? 1 : 0.42
+        headerLine?.subviews.compactMap { $0 as? SourceAudienceTagView }.forEach { $0.alphaValue = isEnabled ? 1 : 0.42 }
+        subtitleLine.alphaValue = isEnabled ? 1 : 0.42
         let state: NSControl.StateValue = isOn ? .on : .off
         if toggle.state != state { toggle.state = state }
         if isOn && isEnabled {
@@ -693,7 +753,10 @@ final class NotificationProviderDisclosureRow: NSView {
             disableContentControls(in: contentContainer)
         }
     }
-    private func updateSubtitleColor() { subtitleLabel.textColor = subtitleUsesWarningColor ? .systemOrange : .secondaryLabelColor }
+    private func updateSubtitleColor() {
+        warning.isHidden = !subtitleUsesWarningColor
+        subtitleLabel.textColor = subtitleUsesWarningColor ? .systemOrange : .secondaryLabelColor
+    }
     private func installContentView() {
         restoreContentControlStates()
         contentContainer.subviews.forEach { $0.removeFromSuperview() }
@@ -710,16 +773,9 @@ final class NotificationProviderDisclosureRow: NSView {
             ])
         }
         updateOnState()
-        updateCurrentValueHover()
         finishDisclosure()
     }
 
-    private func updateCurrentValueHover() {
-        guard let stack = contentView as? NSStackView else { return }
-        for case let resource as ResourceRuleRow in stack.arrangedSubviews {
-            resource.slider?.allowsCurrentValueHover = isExpanded
-        }
-    }
     private var contentControlEnabledStates: [ObjectIdentifier: (NSControl, Bool)] = [:]
 
     private func disableContentControls(in view: NSView) {
@@ -763,9 +819,9 @@ final class NotificationPermissionBanner: NSView {
         let icon = NSImageView(image: NSImage(systemSymbolName: "bell.slash", accessibilityDescription: nil) ?? NSImage())
         icon.contentTintColor = .systemOrange
         let title = notificationLabel(tr("notifications.component.permissionTitle"))
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
         let detail = notificationLabel(tr("notifications.component.permissionBody"), wraps: true)
-        detail.font = .systemFont(ofSize: 11)
+        detail.font = .systemFont(ofSize: 12)
         detail.textColor = .secondaryLabelColor
         let text = NSStackView(views: [title, detail])
         text.orientation = .vertical

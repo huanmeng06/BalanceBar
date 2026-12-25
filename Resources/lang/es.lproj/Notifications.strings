@@ -21,7 +21,7 @@
 "notifications.pause_none" = "No pausar";
 "notifications.pause_status" = "En pausa hasta %1$@";
 "notifications.reminder_rules" = "Reglas predeterminadas";
-"notifications.global_rules_hint" = "Los porcentajes indican la cuota restante. Usa 0 para desactivar el aviso. Las cuotas sin reglas personalizadas en un Agent usan estas reglas predeterminadas.";
+"notifications.global_rules_hint" = "Recibirás un aviso cuando la cantidad restante sea inferior al valor indicado. Usa 0 para desactivar el aviso. Las cuotas sin reglas personalizadas en un Agent usan estos valores predeterminados.";
 "notifications.five_hour_reminder" = "Cuota de 5 horas";
 "notifications.seven_day_reminder" = "Cuota de 7 días";
 "notifications.balance_reminder" = "Saldo de API";
@@ -42,6 +42,8 @@
 "notifications.component.secondTitle" = "Volver a avisar si el saldo baja de";
 "notifications.component.invalidAmount" = "Introduce un importe de 0 o más con hasta 2 decimales";
 "notifications.component.secondMustBeLowerValue" = "Debe ser inferior al primer umbral de aviso (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Debe superar «Volver a avisar» (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Debe ser inferior a «Avisar» (%1$@)";
 "notifications.component.firstMustExceedValue" = "Debe ser superior al segundo umbral de aviso (%1$@)";
 "notifications.component.openSettings" = "Abrir Ajustes del Sistema";
 "notifications.component.permissionTitle" = "Las notificaciones del sistema están desactivadas";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "Falló la última actualización";
 "notifications.no_resource_data" = "Aún no hay datos. Puedes configurar avisos tras una actualización correcta.";
 "notifications.follows_default" = "Predeterminado";
-"notifications.resource_custom" = "Personalizado";
 "notifications.follows_default_named" = "Predeterminado (igual que %1$@)";
 "notifications.five_hour_short" = "5 horas";
 "notifications.seven_day_short" = "7 días";
 "notifications.current_balance" = "Actual %1$@";
-"notifications.current_remaining_full" = "Restante %1$@";
+"notifications.current_remaining_full" = "Restante actual: %1$@";
 "notifications.current_remaining_hover" = "Restante actual: %1$@";
-"notifications.quota_once" = "Avisar cuando quede menos de %1$@ de cuota";
-"notifications.quota_twice" = "Avisar por debajo de %1$@ de cuota restante y de nuevo por debajo de %2$@";
 "notifications.restore_all_detail" = "Elimina todas las reglas personalizadas de %1$@";
 "notifications.restore_all_button" = "Restaurar…";
 "notifications.empty_title" = "No hay proveedores de %1$@";

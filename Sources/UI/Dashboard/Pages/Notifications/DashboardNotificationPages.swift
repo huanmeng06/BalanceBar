@@ -28,7 +28,6 @@ final class DashboardNotificationPages: NSObject {
     private weak var restoreAllSection: SettingsSectionView?
     private weak var pauseRow: SettingsRowView?
     private weak var pauseMenu: NSPopUpButton?
-    private weak var resumeButton: NSButton?
     private var pauseTimer: Timer?
     private var applyGlobalRulesAlert: NSAlert?
 
@@ -139,7 +138,6 @@ final class DashboardNotificationPages: NSObject {
         pauseTimer = nil
         pauseRow = nil
         pauseMenu = nil
-        resumeButton = nil
         applyScopeEnabled = nil
         providerBulkButton = nil
         permissionBanner = nil
@@ -186,14 +184,12 @@ final class DashboardNotificationPages: NSObject {
             selectedIndex: 0, target: self, action: #selector(pauseSelected(_:))
         )
         menu.setAccessibilityLabel(tr(.notificationPause))
-        let resume = NSButton(title: tr("notifications.resume"), target: self, action: #selector(resumePause))
         let pause = SettingsRowView(
             searchID: .notificationPause, title: tr(.notificationPause), detail: tr(.notificationPauseDuration),
-            accessoryView: NSStackView(views: [menu, resume])
+            accessoryView: menu
         )
         pauseRow = pause
         pauseMenu = menu
-        resumeButton = resume
         updatePausePresentation()
         startPauseTimer()
 
@@ -225,9 +221,10 @@ final class DashboardNotificationPages: NSObject {
         let agents = SettingsSectionView(searchID: .notificationAgentSettings, title: tr(.notificationAgentSettings), contentViews: rows)
         sections.append(agents)
         applyScopeEnabled = { enabled in
-            [pause, rules as NSView, agents].forEach { $0.alphaValue = enabled ? 1 : 0.42 }
-            menu.isEnabled = enabled
-            resume.isEnabled = enabled
+            pause.setDependencyEnabled(enabled)
+            rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
+            rules.footnoteLabel?.textColor = enabled ? .secondaryLabelColor : .disabledControlTextColor
+            agents.alphaValue = enabled ? 1 : 0.42
             ruleRows.forEach { $0.setProviderRowEnabled(enabled) }
             rows.forEach { $0.isEnabled = enabled }
         }
@@ -293,30 +290,26 @@ final class DashboardNotificationPages: NSObject {
         let title = tr("notifications.agent_toggle_title", arguments: [agent.title])
         let toggle = makeSwitch(title: title, identifier: "agent:\(agent.rawValue)", isOn: enabled, action: #selector(agentToggle))
         toggle.isEnabled = settings.globalEnabled
-        let detail = settings.globalEnabled ? nil : tr("notifications.agent_global_off")
-        let master = SettingsRowView(title: title, detail: detail, accessoryView: toggle)
-        master.alphaValue = settings.globalEnabled ? 1 : 0.42
-
-        let header = DashboardSettingsComponents.makePageHeader(agent.title, subtitle: tr("notifications.agent_page_description"))
+        let detail = tr(settings.globalEnabled ? "notifications.agent_page_description" : "notifications.agent_global_off")
         let icon = DashboardRefreshPage.agentIconStrip(agent.iconResourceName.map { [$0] } ?? [], pointSize: 32)
-        header.arrangedSubviews.compactMap { $0 as? NSTextField }.forEach { $0.isSelectable = false }
-        let titleLabel = header.arrangedSubviews[0]
-        header.removeArrangedSubview(titleLabel)
-        titleLabel.removeFromSuperview()
-        let titleLine = NSStackView(views: [icon, titleLabel])
-        titleLine.orientation = .horizontal
-        titleLine.alignment = .centerY
-        titleLine.spacing = 9
-        header.insertArrangedSubview(titleLine, at: 0)
-
-        var sections: [NSView] = [header, SettingsSectionView(title: "", contentViews: [master])]
+        // SettingsRowView reserves a 26 pt leading column. Center the larger icon in that column.
+        let leading = NSView()
+        leading.addSubview(icon)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            leading.heightAnchor.constraint(equalTo: icon.heightAnchor),
+            icon.centerXAnchor.constraint(equalTo: leading.centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: leading.centerYAnchor)
+        ])
+        let master = SettingsRowView(title: title, detail: detail, accessoryView: toggle, leadingAccessory: leading)
+        master.setDependencyEnabled(settings.globalEnabled)
+        var sections: [NSView] = [SettingsSectionView(title: "", contentViews: [master])]
         let providers = configuration.providerChoices(agent).sorted { left, right in
             if left.isCurrent != right.isCurrent { return left.isCurrent }
             return left.name.localizedStandardCompare(right.name) == .orderedAscending
         }
         let heading = tr("notifications.provider_rules")
         let empty = providers.isEmpty ? makeEmptyState(agent) : nil
-        var providerRowsForPage: [NotificationProviderDisclosureRow] = []
         var bulkButton: NSButton?
         if let empty {
             sections.append(SettingsSectionView(title: heading, contentViews: [empty]))
@@ -327,26 +320,18 @@ final class DashboardNotificationPages: NSObject {
             button.setAccessibilityLabel(tr("notifications.providers_all_off"))
             bulkButton = button
             providerBulkButton = button
-            for (index, providerChoice) in providers.enumerated() {
-                let row = makeProviderRow(agent: agent, provider: providerChoice, settings: settings)
-                providerRowsForPage.append(row)
-                let section = SettingsSectionView(
-                    title: index == 0 ? heading : "",
-                    contentViews: [row],
-                    headerAccessory: index == 0 ? button : nil
-                )
-                section.usesIntrinsicHeight = false
-                sections.append(section)
-            }
+            let providerRowsForPage = providers.map { makeProviderRow(agent: agent, provider: $0, settings: settings) }
+            let section = SettingsSectionView(title: heading, contentViews: providerRowsForPage, headerAccessory: button)
+            section.usesIntrinsicHeight = false
+            sections.append(section)
             updateBulkProviderButton(button, rows: providerRowsForPage)
         }
 
         let restore = NSButton(title: tr("notifications.restore_all_button"), target: self, action: #selector(restoreAll))
         restore.identifier = NSUserInterfaceItemIdentifier("restore-default-rules:\(agent.rawValue)")
-        let restoreSection = SettingsSectionView(title: "", contentViews: [
-            SettingsRowView(title: tr("notifications.restore_default_rules_title"),
-                            detail: tr("notifications.restore_all_detail", arguments: [agent.title]), accessoryView: restore)
-        ])
+        let restoreRow = SettingsRowView(title: tr("notifications.restore_default_rules_title"),
+                                         detail: tr("notifications.restore_all_detail", arguments: [agent.title]), accessoryView: restore)
+        let restoreSection = SettingsSectionView(title: "", contentViews: [restoreRow])
         restoreSection.isHidden = !settings.hasCustomRules(for: agent)
         restoreAllSection = restoreSection
         sections.append(restoreSection)
@@ -354,10 +339,9 @@ final class DashboardNotificationPages: NSObject {
             let editable = enabled && settings.globalEnabled
             self?.providerRows.values.forEach { $0.isEnabled = editable }
             bulkButton?.isEnabled = editable
-            empty?.alphaValue = editable ? 1 : 0.42
+            empty?.arrangedSubviews.compactMap { $0 as? NSTextField }.forEach { $0.alphaValue = editable ? 1 : 0.42 }
             empty?.arrangedSubviews.compactMap { $0 as? NSButton }.forEach { $0.isEnabled = editable }
-            restore.isEnabled = editable
-            restoreSection.alphaValue = editable ? 1 : 0.42
+            restoreRow.setDependencyEnabled(editable)
         }
         applyScopeEnabled?(enabled)
         let page = DashboardSettingsComponents.makeSettingsPageContent(sections)
@@ -368,8 +352,9 @@ final class DashboardNotificationPages: NSObject {
     private func makeEmptyState(_ agent: BalanceNotificationAgent) -> NSStackView {
         let title = notificationLabel(tr("notifications.empty_title", arguments: [agent.title]), wraps: true)
         title.alignment = .center
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
         let detail = notificationLabel(tr("notifications.empty_detail"), wraps: true)
+        detail.font = .systemFont(ofSize: 12)
         detail.alignment = .center
         detail.textColor = .secondaryLabelColor
         let open = NSButton(title: tr(.keyDashboardGeneralAndRefreshPagesOpenCcSwitch), target: self, action: #selector(openCCSwitch))
@@ -460,7 +445,7 @@ final class DashboardNotificationPages: NSObject {
         row.subtitleUsesWarningColor = row.isOn && stale
         if !row.isOn {
             row.subtitle = tr("notifications.scope_off")
-        } else if row.isExpanded && !stale {
+        } else if row.isExpanded && !stale && !descriptors.isEmpty {
             row.subtitle = ""
         } else if stale {
             row.subtitle = providerFailureReason(agent: agent, providerID: providerID)
@@ -491,13 +476,13 @@ final class DashboardNotificationPages: NSObject {
         resourceRows = resourceRows.filter { $0.key.providerID != providerID }
         let views: [NSView] = descriptors.map { descriptor in
             let key = descriptor.key
-            let row = ResourceRuleRow(title: resourceTitle(descriptor), kind: descriptor.kind, unit: descriptor.unit,
-                                      isInsideProviderCard: true)
+            let row = ResourceRuleRow(title: resourceTitle(descriptor), kind: descriptor.kind, unit: descriptor.unit)
             resourceRows[key] = row
             applyResource(descriptor, to: row, settings: settings)
             row.onChange = { [weak self, weak row] first, second in
                 guard let self, let row else { return }
-                row.setRestoreAvailable(true)
+                let defaults = settings.globalThresholds(for: key, kind: descriptor.kind)
+                row.setRestoreAvailable(first != defaults.first || second != defaults.second)
                 row.pendingEdits += 1
                 let coordinator = self.coordinator
                 coordinator.performAsync {
@@ -520,12 +505,18 @@ final class DashboardNotificationPages: NSObject {
                     }
                 }
             }
-            row.onRestore = { [weak self] in
-                guard let self else { return }
+            row.onRestore = { [weak self, weak row] in
+                guard let self, let row else { return }
+                let defaults = settings.globalThresholds(for: key, kind: descriptor.kind)
+                row.restoreValues(first: defaults.first, second: defaults.second)
+                row.pendingEdits += 1
                 let coordinator = self.coordinator
                 coordinator.performAsync {
                     coordinator.setRuleUsesGlobalDefaults(true, key: key, kind: descriptor.kind, unit: descriptor.unit)
-                    DispatchQueue.main.async { [weak self] in
+                    DispatchQueue.main.async { [weak self, weak row] in
+                        guard let row else { return }
+                        row.pendingEdits -= 1
+                        guard row.pendingEdits == 0 else { return }
                         self?.applyProviderDescriptorsIfVisible(agent: agent, providerID: providerID)
                     }
                 }
@@ -564,7 +555,11 @@ final class DashboardNotificationPages: NSObject {
             installResources(in: provider, agent: agent, providerID: providerID, settings: settings)
         }
         updateProviderSubtitle(provider, agent: agent, providerID: providerID)
-        restoreAllSection?.isHidden = !settings.hasCustomRules(for: agent)
+        let hideRestore = !settings.hasCustomRules(for: agent)
+        if restoreAllSection?.isHidden != hideRestore {
+            restoreAllSection?.isHidden = hideRestore
+            DashboardKeyViewLoop.invalidate(container.window)
+        }
     }
 
     private func providerFailureReason(agent: BalanceNotificationAgent, providerID: String) -> String {
@@ -578,19 +573,14 @@ final class DashboardNotificationPages: NSObject {
         let stored = settings.rule(for: key) ?? defaults
         let rule = stored.usesGlobalDefaults ? defaults : stored
         let stale = providerPresentation[key.providerID]?.stale ?? false
-        var source = tr(stored.usesGlobalDefaults ? "notifications.follows_default" : "notifications.resource_custom")
+        let value = currentText(descriptor, stale: stale)
+        let currentKey = descriptor.kind == .balance ? "notifications.current_balance" : "notifications.current_remaining_full"
+        var detail = value == "—" ? value : tr(currentKey, arguments: [value])
         if stored.usesGlobalDefaults, descriptor.kind == .quotaPercent, !["five-hour", "weekly"].contains(key.resourceID) {
-            source = tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)])
-        }
-        let current = tr(descriptor.kind == .balance ? "notifications.current_balance" : "notifications.current_remaining_full",
-                         arguments: [currentText(descriptor, stale: stale)])
-        let detail = NSMutableAttributedString(string: current)
-        if descriptor.kind == .quotaPercent {
-            detail.append(NSAttributedString(string: " · " + source, attributes: stored.usesGlobalDefaults
-                                             ? [:] : [.foregroundColor: NSColor.controlAccentColor]))
+            detail += " · " + tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)])
         }
         row.apply(first: rule.firstThreshold, second: rule.secondEnabled ? rule.secondThreshold : 0,
-                  current: stale ? nil : descriptor.value, detail: detail, canRestore: !stored.usesGlobalDefaults)
+                  detail: detail, canRestore: !stored.usesGlobalDefaults)
     }
 
     private func resourceTitle(_ descriptor: BalanceNotificationResourceDescriptor) -> String {
@@ -610,6 +600,7 @@ final class DashboardNotificationPages: NSObject {
 
     private func makeSwitch(title: String, identifier: String, isOn: Bool, action: Selector) -> NSSwitch {
         let control = DashboardSettingsComponents.makeSwitch(identifier: identifier, isOn: isOn, target: self, action: action)
+        control.controlSize = .regular
         control.setAccessibilityLabel(title)
         return control
     }
@@ -671,12 +662,14 @@ final class DashboardNotificationPages: NSObject {
 
     private func updatePausePresentation() {
         guard let pauseRow else { return }
-        let deadline = coordinator.settings.pauseUntil
-        let active = deadline.map { $0 > Date() } ?? false
-        pauseMenu?.isHidden = active
-        resumeButton?.isHidden = !active
-        if let deadline, active {
+        let settings = coordinator.settings
+        let deadline = settings.pauseUntil
+        let now = Date()
+        if let deadline, deadline > now {
             let timeZone = configuration.displayTimeZone()
+            let endOfDay = AppDisplayTime.nextDayStart(after: now, timeZone: timeZone)
+            let mode = settings.pauseMode ?? (deadline == endOfDay ? .today : .oneHour)
+            pauseMenu?.selectItem(at: mode == .today ? 2 : 1)
             let calendar = AppDisplayTime.calendar(timeZone: timeZone)
             let time = AppDisplayTime.formatter(timeZone: timeZone, dateFormat: "HH:mm").string(from: deadline)
             let date = calendar.isDateInToday(deadline) ? tr("notifications.pause_today_time", arguments: [time])

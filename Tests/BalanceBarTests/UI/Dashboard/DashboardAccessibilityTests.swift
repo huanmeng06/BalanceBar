@@ -22,7 +22,7 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(disclosure.convert(disclosure.bounds, to: provider).minX, SettingsRowView.horizontalPadding, accuracy: 0.5)
         XCTAssertEqual(provider.bounds.maxX - toggle.convert(toggle.bounds, to: provider).maxX,
                        SettingsRowView.horizontalPadding, accuracy: 0.5)
-        XCTAssertEqual(toggle.controlSize, .small)
+        XCTAssertEqual(toggle.controlSize, .mini)
         provider.isExpanded = true
         provider.layoutSubtreeIfNeeded()
         XCTAssertEqual(title.convert(title.bounds, to: provider).minX, titleX, accuracy: 0.5)
@@ -65,23 +65,31 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual((subtitle.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 12)
     }
 
-    func testNotificationResourceTypographyUsesItsPlacement() throws {
-        for isInsideProviderCard in [false, true] {
-            let quota = ResourceRuleRow(title: "5-hour quota", kind: .quotaPercent, unit: nil,
-                                        isInsideProviderCard: isInsideProviderCard)
-            let balance = ResourceRuleRow(title: "API balance", kind: .balance, unit: "USD",
-                                          isInsideProviderCard: isInsideProviderCard)
-            quota.apply(first: 20, second: 0, canRestore: false)
-            balance.apply(first: 5, second: 0, detail: NSAttributedString(string: "Current $1.49"), canRestore: false)
-            for row in [quota, balance] {
-                XCTAssertEqual(row.heading.titleLabel.font?.pointSize, isInsideProviderCard ? 13 : 14)
-            }
-            let explanation = try XCTUnwrap(descendants(of: quota, as: NSTextField.self).first {
-                $0.stringValue == tr("notifications.quota_once", arguments: ["20%"])
-            })
-            let current = try XCTUnwrap(balance.heading.titleAccessory as? NSTextField)
-            XCTAssertEqual(explanation.font?.pointSize, 12)
+    func testNotificationResourceTypographyAndRestoreKeepTheSameHeight() throws {
+        for kind in [BalanceNotificationResourceKind.quotaPercent, .balance] {
+            let row = ResourceRuleRow(title: "Quota", kind: kind, unit: nil)
+            row.apply(first: 20, second: 0, detail: "Current 42%", canRestore: false)
+            let host = NSView(frame: NSRect(x: 0, y: 0, width: 512, height: 180))
+            host.addSubview(row)
+            row.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                row.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                row.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                row.topAnchor.constraint(equalTo: host.topAnchor)
+            ])
+            host.layoutSubtreeIfNeeded()
+            XCTAssertEqual(row.heading.titleLabel.font?.pointSize, 14)
+            let current = try XCTUnwrap(row.heading.titleAccessory as? NSTextField)
             XCTAssertEqual(current.font?.pointSize, 12)
+            XCTAssertTrue(row.restoreButton.isHidden)
+            let height = row.heading.frame.height
+            XCTAssertGreaterThan(height, 0)
+            for available in [true, false] {
+                row.setRestoreAvailable(available)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertEqual(row.restoreButton.isHidden, !available)
+                XCTAssertEqual(row.heading.frame.height, height, accuracy: 0.5)
+            }
         }
     }
 
@@ -102,18 +110,22 @@ final class DashboardAccessibilityTests: XCTestCase {
         provider.isExpanded = true
         provider.isOn = false
         provider.isEnabled = false
-        var opacity = resource.slider?.alphaValue ?? 1
+        var opacity = resource.quotaSliders?.firstSlider.alphaValue ?? 1
         var view: NSView? = resource
         while let current = view {
             opacity *= current.alphaValue
             view = current.superview
         }
-        XCTAssertEqual(opacity, 0.42, accuracy: 0.001)
-        XCTAssertEqual(resource.slider?.isEnabled, false)
+        XCTAssertEqual(opacity, 1, accuracy: 0.001)
+        XCTAssertEqual(resource.quotaSliders?.firstSlider.isEnabled, false)
+        XCTAssertEqual(resource.heading.titleLabel.textColor, .disabledControlTextColor)
         provider.isEnabled = true
-        XCTAssertEqual(resource.slider?.isEnabled, false)
+        XCTAssertEqual(provider.alphaValue, 1)
+        XCTAssertEqual(descendant(in: provider, as: NSSwitch.self)?.isEnabled, true)
+        XCTAssertEqual(descendants(of: provider, as: NSTextField.self).first { $0.stringValue == "Claude Relay" }?.textColor, .labelColor)
+        XCTAssertEqual(resource.quotaSliders?.firstSlider.isEnabled, false)
         provider.isOn = true
-        XCTAssertEqual(resource.slider?.isEnabled, true)
+        XCTAssertEqual(resource.quotaSliders?.firstSlider.isEnabled, true)
     }
 
     func testGermanNotificationBalanceFieldsStayBesideTheirLabelsAt800And1000Points() throws {
@@ -123,7 +135,7 @@ final class DashboardAccessibilityTests: XCTestCase {
 
         for windowWidth: CGFloat in [800, 1000] {
             let row = ResourceRuleRow(title: tr(.notificationBalance), kind: .balance, unit: "$")
-            row.apply(first: 5, second: 0.5, detail: NSAttributedString(string: "Aktuell 2,81 USD"), canRestore: false)
+            row.apply(first: 5, second: 0.5, detail: "Aktuell 2,81 USD", canRestore: false)
             // Reserve the Dashboard sidebar and both document insets.
             let contentWidth = windowWidth - 220 - 2 * DashboardScrollablePageViewController.documentHorizontalInset
             let host = NSView(frame: NSRect(x: 0, y: 0, width: contentWidth, height: 120))
@@ -143,7 +155,7 @@ final class DashboardAccessibilityTests: XCTestCase {
             let second = try XCTUnwrap(fields.last)
             XCTAssertEqual(first.frame.width, second.frame.width, accuracy: 0.5)
             XCTAssertEqual(first.convert(first.bounds, to: row).minX, second.convert(second.bounds, to: row).minX, accuracy: 0.5)
-            for (field, key) in zip(fields, ["notifications.component.firstTitle", "notifications.component.secondTitle"]) {
+            for (field, key) in zip(fields, ["notifications.component.alert", "notifications.component.secondAlert"]) {
                 let label = try XCTUnwrap(descendants(of: row, as: NSTextField.self).first { $0.stringValue == tr(key) })
                 let editor = field.convert(field.bounds, to: row)
                 let text = label.convert(label.bounds, to: row)
@@ -160,196 +172,114 @@ final class DashboardAccessibilityTests: XCTestCase {
         }
     }
 
-    func testNotificationSliderKeepsNativeHitGeometryAlignedAndPrefersYellowAtZero() throws {
-        let slider = QuotaColorThresholdSlider(configuration: .default)
-        defer { slider.teardown() }
-        slider.allowsZeroBoundaries = true
-        slider.configuration = QuotaProgressColorConfiguration(
-            enabledColors: [.red, .yellow, .green], redUpperBound: 10, orangeUpperBound: 25, yellowUpperBound: 30
-        )
-        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 78)
-        slider.layoutSubtreeIfNeeded()
-        let controls = Dictionary(uniqueKeysWithValues: zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders))
-        let states = Dictionary(uniqueKeysWithValues: slider.debugThumbStates.map { ($0.color, $0) })
-        XCTAssertEqual(controls[.red]?.minValue, 0)
-        XCTAssertEqual(controls[.red]?.maxValue, 100)
-        XCTAssertEqual(controls[.yellow]?.minValue, 0)
-        XCTAssertEqual(controls[.yellow]?.maxValue, 100)
-        XCTAssertEqual(states[.red]?.knobMidX ?? -1, slider.debugRenderedColorBoundaryCenters[.red] ?? -2, accuracy: 1)
-        XCTAssertEqual(states[.yellow]?.knobMidX ?? -1, slider.debugRenderedColorBoundaryCenters[.yellow] ?? -2, accuracy: 1)
-
-        slider.configuration = QuotaProgressColorConfiguration(
-            enabledColors: [.red, .yellow, .green], redUpperBound: 40, orangeUpperBound: 25, yellowUpperBound: 50
-        )
-        slider.applyRawThumbValueForTesting(35, after: .yellow)
-        XCTAssertEqual(slider.configuration.yellowUpperBound, 45, "yellow must stay at least five points above red")
-
-        slider.configuration = QuotaProgressColorConfiguration(
-            enabledColors: [.red, .yellow, .green], redUpperBound: 0, orangeUpperBound: 25, yellowUpperBound: 0
-        )
-        slider.layoutSubtreeIfNeeded()
-        let yellow = try XCTUnwrap(zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders).first { $0.0 == .yellow }?.1)
-        let center = try XCTUnwrap(slider.debugRenderedColorBoundaryCenters[.yellow])
-        XCTAssertTrue(slider.hitTest(NSPoint(x: center, y: slider.debugNativeTrackRect.midY)) === yellow)
-    }
-
-    func testNotificationModeToggleReconcilesColorThumbsAndKeepsMenuHaptics() {
+    func testMenuColorThumbsKeepAlignmentHaptics() {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         defer { slider.teardown() }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 80), styleMask: .borderless, backing: .buffered, defer: false)
         slider.frame = NSRect(x: 0, y: 0, width: 420, height: 70)
         window.contentView?.addSubview(slider)
         XCTAssertEqual(slider.nativeSliderBoundaryColors, [.red, .orange, .yellow])
-        slider.allowsZeroBoundaries = true
-        XCTAssertEqual(slider.nativeSliderBoundaryColors, [.red, .yellow])
-
-        slider.allowsZeroBoundaries = false
         slider.beginTrackingForTesting(.red)
         slider.applyRawThumbValueForTesting(15, after: .red)
         XCTAssertEqual(slider.debugLastAlignmentHapticValue, 15)
         slider.finishTrackingForTesting(.red)
     }
 
-    func testNotificationQuotaSliderAllowsZeroAndKeepsKeyboardStepsAtFivePercent() throws {
-        let slider = QuotaColorThresholdSlider(configuration: .default)
-        defer { slider.teardown() }
-        slider.allowsZeroBoundaries = true
-        slider.configuration = QuotaProgressColorConfiguration(
-            enabledColors: [.red, .yellow, .green],
-            redUpperBound: 0,
-            orangeUpperBound: 25,
-            yellowUpperBound: 0
-        )
-        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 78)
-        slider.layoutSubtreeIfNeeded()
-
-        let byColor = Dictionary(uniqueKeysWithValues: slider.debugThumbStates.map { ($0.color, $0) })
-        XCTAssertEqual(byColor[.red]?.value, 0)
-        XCTAssertEqual(byColor[.yellow]?.value, 0)
-        XCTAssertEqual(byColor[.red]?.maximumValue, 100)
-        XCTAssertEqual(byColor[.yellow]?.minimumValue, 0)
-        XCTAssertEqual(byColor[.yellow]?.maximumValue, 100)
-
-        let yellowSlider = try XCTUnwrap(
-            zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders)
-                .first(where: { $0.0 == .yellow })?.1
-        )
-        let event = try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: 0,
-            windowNumber: 0,
-            context: nil,
-            characters: "\u{F703}",
-            charactersIgnoringModifiers: "\u{F703}",
-            isARepeat: false,
-            keyCode: 124
-        ))
-        yellowSlider.keyDown(with: event)
-        XCTAssertEqual(slider.configuration.yellowUpperBound, 5)
-        XCTAssertEqual(
-            yellowSlider.accessibilityValueDescription() as? String,
-            tr("notifications.component.reminderValue", arguments: ["5"])
-        )
-    }
-
-    func testNotificationSliderPreservesSavedThresholdsBetweenDragSteps() {
-        let slider = QuotaColorThresholdSlider(configuration: .default)
-        slider.allowsZeroBoundaries = true
-        slider.configuration = QuotaProgressColorConfiguration(
-            enabledColors: [.red, .yellow, .green], redUpperBound: 17, orangeUpperBound: 0, yellowUpperBound: 18
-        )
-        XCTAssertEqual(slider.configuration.redUpperBound, 17)
-        XCTAssertEqual(slider.configuration.yellowUpperBound, 18)
-        slider.applyRawThumbValueForTesting(25, after: .yellow)
-        XCTAssertEqual(slider.configuration.redUpperBound, 17)
-        XCTAssertEqual(slider.configuration.yellowUpperBound, 25)
-    }
-
-    func testNotificationQuotaCurrentMarkerUsesSliderPositionAndDoesNotHitTest() {
-        let slider = QuotaColorThresholdSlider(configuration: .default)
-        defer { slider.teardown() }
-        slider.allowsZeroBoundaries = true
-        slider.configuration = QuotaProgressColorConfiguration(
-            enabledColors: [.red, .yellow, .green],
-            redUpperBound: 40,
-            orangeUpperBound: 25,
-            yellowUpperBound: 50
-        )
-        slider.currentValueMarker = 40
-        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 78)
-        slider.layoutSubtreeIfNeeded()
-
-        XCTAssertEqual(slider.debugCurrentValueMarkerCenter, slider.debugRenderedColorBoundaryCenters[.red] ?? -1, accuracy: 1)
-        XCTAssertFalse(slider.debugCurrentValueMarkerReceivesEvents)
-        XCTAssertTrue(
-            try XCTUnwrap(slider.nativeThumbSliders.first?.accessibilityValueDescription() as? String)
-                .contains(tr("notifications.current_remaining_full", arguments: ["40%"]))
-        )
-        XCTAssertEqual(slider.intrinsicContentSize.height, 34 + slider.debugScaleRequiredHeight, accuracy: 1)
-    }
-
-    func testNotificationQuotaMarkerHoverAndKnobs() throws {
-        let slider = QuotaColorThresholdSlider(configuration: .init(
-            enabledColors: [.red, .yellow, .green], redUpperBound: 15,
-            orangeUpperBound: 20, yellowUpperBound: 30
-        ))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 160),
-                              styleMask: .titled, backing: .buffered, defer: false)
-        let root = try XCTUnwrap(window.contentView)
-        slider.frame = NSRect(x: 20, y: 20, width: 380, height: 78)
-        root.addSubview(slider)
-        ApplicationWindowPresentation.presentInBackground(window)
-        defer { slider.teardown(); window.orderOut(nil) }
-        slider.layoutSubtreeIfNeeded()
-        XCTAssertNil(slider.debugCurrentValueTrackingRect)
-
-        slider.currentValueMarker = 88
-        slider.layoutSubtreeIfNeeded()
-        XCTAssertTrue(slider.debugCurrentValueMarkerDrawsAboveCoversAndBelowPassiveKnobs)
-        let trackingRect = try XCTUnwrap(slider.debugCurrentValueTrackingRect)
-        XCTAssertEqual(trackingRect.size, NSSize(width: 16, height: 18))
-        let atRest = slider.debugCurrentValueTick.bodyLayer.bounds.height
-
-        func move(to point: NSPoint) throws {
-            slider.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(
-                with: .mouseMoved, location: slider.convert(point, to: nil), modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 0, pressure: 0
-            )))
+    func testNativeQuotaSlidersPreserveSavedIntegersAndClampOnlyTheMovingSlider() throws {
+        let row = ResourceRuleRow(title: "5h", kind: .quotaPercent, unit: nil)
+        var changes: [[Double]] = []
+        row.onChange = { changes.append([$0, $1]) }
+        row.apply(first: 18, second: 17, detail: "42%", canRestore: true)
+        let sliders = descendants(of: row, as: NSSlider.self).sorted { $0.tag < $1.tag }
+        let hint = try XCTUnwrap(row.heading.titleAccessory as? NSTextField)
+        XCTAssertEqual(sliders.map(\.integerValue), [18, 17])
+        XCTAssertTrue(sliders.allSatisfy { !$0.allowsTickMarkValuesOnly && $0.numberOfTickMarks == 21 && $0.altIncrementValue == 5 })
+        XCTAssertEqual(sliders.map { $0.accessibilityLabel() }, ["5h, " + tr(.notificationAlert), "5h, " + tr(.notificationAlertAgain)])
+        func drag(_ index: Int, _ value: Double) {
+            sliders[index].doubleValue = value
+            XCTAssertTrue(sliders[index].sendAction(sliders[index].action, to: sliders[index].target))
         }
-        try move(to: NSPoint(x: trackingRect.midX, y: trackingRect.midY))
-        XCTAssertGreaterThan(slider.debugCurrentValueTick.bodyLayer.bounds.height, atRest)
-        RunLoop.main.run(until: Date().addingTimeInterval(PaceHoverTiming.tooltipDelay + 0.1))
-        XCTAssertEqual(slider.debugCurrentValuePopoverText,
-                       tr("notifications.current_remaining_hover", arguments: ["88%"]))
-        slider.currentValueMarker = 91
-        slider.layoutSubtreeIfNeeded()
-        XCTAssertEqual(slider.debugCurrentValuePopoverText,
-                       tr("notifications.current_remaining_hover", arguments: ["91%"]))
-        try move(to: .zero)
-        RunLoop.main.run(until: Date().addingTimeInterval(PaceHoverTiming.exitDebounce + 0.05))
-        XCTAssertNil(slider.debugCurrentValuePopoverText)
-        XCTAssertEqual(slider.debugCurrentValueTick.bodyLayer.bounds.height, atRest)
+        drag(0, 0)
+        drag(1, 100)
+        XCTAssertEqual(sliders.map(\.integerValue), [18, 17])
+        XCTAssertTrue(changes.isEmpty)
+        row.apply(first: 20, second: 5, canRestore: false)
+        drag(0, 0)
+        XCTAssertEqual(changes, [[10, 5]])
+        XCTAssertEqual(hint.stringValue, tr("notifications.component.firstMustExceedPercent", arguments: ["5%"]))
+        drag(0, 19.2)
+        drag(1, 100)
+        XCTAssertEqual(changes.last, [20, 15])
+        XCTAssertEqual(hint.stringValue, tr("notifications.component.secondMustBeLowerPercent", arguments: ["20%"]))
+        XCTAssertTrue(sliders[1].accessibilityPerformIncrement())
+        XCTAssertEqual(changes.count, 3)
+        XCTAssertTrue(sliders[1].accessibilityPerformDecrement())
+        XCTAssertEqual(changes.last, [20, 10])
+        let left = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: false, keyCode: 123))
+        sliders[0].keyDown(with: left)
+        sliders[0].keyDown(with: left)
+        XCTAssertEqual(changes.last, [15, 10])
+        drag(1, 0)
+        drag(0, 0)
+        XCTAssertEqual(changes.last, [0, 0])
+        XCTAssertFalse(sliders[1].isEnabled)
+        XCTAssertFalse(sliders[1].accessibilityPerformIncrement())
+        XCTAssertEqual(sliders[0].accessibilityValueDescription(), tr("notifications.component.offPlaceholder"))
+    }
 
-        for (color, value) in [(QuotaProgressColor.red, 15), (.yellow, 30)] {
-            slider.currentValueMarker = value
-            slider.layoutSubtreeIfNeeded()
-            let marker = try XCTUnwrap(slider.debugCurrentValueTrackingRect)
-            let local = NSPoint(x: marker.midX, y: marker.midY)
-            try move(to: local)
-            XCTAssertFalse(slider.debugCurrentValueTick.isHovered)
-            XCTAssertNil(slider.debugCurrentValuePopoverText)
-            let native = try XCTUnwrap(zip(slider.nativeSliderBoundaryColors, slider.nativeThumbSliders)
-                .first { $0.0 == color }?.1)
-            XCTAssertTrue(slider.hitTest(slider.convert(local, to: root)) === native)
-            slider.beginTrackingForTesting(color)
-            XCTAssertTrue(slider.debugCurrentValueMarkerExcludesActiveKnob)
-            XCTAssertNil(slider.debugCurrentValuePopoverText)
-            slider.finishTrackingForTesting(color)
-            XCTAssertFalse(slider.debugCurrentValueMarkerExcludesActiveKnob)
-        }
+    func testNotificationBalanceDraftSurvivesRefreshUntilEscapeAndStepsRespectBounds() throws {
+        let row = ResourceRuleRow(title: "Balance", kind: .balance, unit: "USD")
+        row.apply(first: 0.10, second: 0.05, canRestore: true)
+        let fields = try XCTUnwrap(row.balanceFields)
+        let first = fields.firstField
+        var changes: [[Double]] = []
+        row.onChange = { changes.append([$0, $1]) }
+        fields.stepForTesting(second: false, up: false)
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertEqual(first.stringValue, "0.10")
+        XCTAssertTrue(fields.isSecondEnabledForTesting)
+        XCTAssertEqual((row.heading.titleAccessory as? NSTextField)?.stringValue,
+                       tr("notifications.component.firstMustExceedValue", arguments: ["$0.05"]))
+        first.stringValue = "oops"
+        fields.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: first))
+        XCTAssertEqual(fields.errorForTesting, "")
+        fields.enterForTesting("oops", second: false)
+        XCTAssertFalse(fields.errorForTesting.isEmpty)
+        fields.apply(first: 0.10, second: 0.05, unit: "USD")
+        XCTAssertEqual(first.stringValue, "oops")
+        XCTAssertTrue(changes.isEmpty)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 490, height: 160), styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = row
+        defer { window.orderOut(nil) }
+        XCTAssertTrue(window.makeFirstResponder(first))
+        let editor = try XCTUnwrap(first.currentEditor() as? NSTextView)
+        XCTAssertTrue(fields.control(first, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+        XCTAssertEqual(editor.string, "0.10")
+        XCTAssertEqual(fields.errorForTesting, "")
+        editor.string = "2,20"
+        XCTAssertTrue(fields.control(first, textView: editor, doCommandBy: #selector(NSResponder.moveUpAndModifySelection(_:))))
+        XCTAssertEqual(changes, [[2.20, 0.05], [3.20, 0.05]])
+        XCTAssertTrue(fields.control(first, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))))
+        XCTAssertEqual(changes.last, [3.10, 0.05])
+        XCTAssertEqual(editor.string, "3.10")
+    }
+
+    func testInvalidAmountIsDiscardedWhenProviderClosesOrIsDisabled() {
+        let provider = NotificationProviderDisclosureRow(providerName: "Relay")
+        let fields = BalanceThresholdFields(unit: "USD")
+        fields.apply(first: 5, second: 2, unit: "USD")
+        provider.contentView = fields
+        provider.isExpanded = true
+        fields.enterForTesting("invalid", second: false)
+        provider.isExpanded = false
+        XCTAssertEqual(fields.firstField.stringValue, "5.00")
+        XCTAssertEqual(fields.errorForTesting, "")
+        provider.isExpanded = true
+        fields.enterForTesting("1", second: false)
+        provider.isOn = false
+        XCTAssertEqual(fields.firstField.stringValue, "5.00")
+        XCTAssertEqual(fields.errorForTesting, "")
     }
 
     func testNotificationBalanceFieldsValidateAndStepInProviderCurrency() throws {
@@ -381,6 +311,8 @@ final class DashboardAccessibilityTests: XCTestCase {
             XCTAssertEqual(fields.errorForTesting, tr("notifications.component.invalidAmount"))
         }
         XCTAssertTrue(changes.isEmpty)
+        fields.discardDrafts()
+        XCTAssertTrue(steppers.allSatisfy(\.autorepeat))
         fields.enterForTesting("2,15", second: true)
         fields.stepForTesting(second: true, up: true)
         fields.stepForTesting(second: false, up: false)
@@ -502,6 +434,79 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertTrue(second.hitTest(contentPoint) === contentButton)
     }
 
+    func testProviderSummaryTogglesOnReleaseInsideHeaderOnly() throws {
+        let row = NotificationProviderDisclosureRow(providerName: "Provider", subtitle: "Summary")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 80), styleMask: .titled, backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = row
+        window.layoutIfNeeded()
+        let summary = try XCTUnwrap(descendants(of: row, as: NSTextField.self).first { $0.stringValue == "Summary" })
+        let point = summary.convert(NSPoint(x: summary.bounds.midX, y: summary.bounds.midY), to: nil)
+        let parent = try XCTUnwrap(row.superview)
+        XCTAssertTrue(row.hitTest(parent.convert(point, from: nil)) === row)
+        func mouse(_ type: NSEvent.EventType, _ location: NSPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        row.mouseDown(with: try mouse(.leftMouseDown, point))
+        XCTAssertFalse(row.isExpanded)
+        row.mouseUp(with: try mouse(.leftMouseUp, NSPoint(x: -10, y: -10)))
+        XCTAssertFalse(row.isExpanded)
+        row.mouseDown(with: try mouse(.leftMouseDown, point))
+        row.mouseUp(with: try mouse(.leftMouseUp, point))
+        XCTAssertTrue(row.isExpanded)
+        row.subtitleUsesWarningColor = true
+        let warning = try XCTUnwrap(descendants(of: row, as: NSImageView.self).first { $0.contentTintColor == .systemOrange })
+        XCTAssertFalse(warning.isHiddenOrHasHiddenAncestor)
+    }
+
+    func testQuotaReadoutsAndBoundaryHintsStayAlignedInNarrowWindows() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        for language in [AppLanguage.simplifiedChinese, .english, .german] {
+            AppLanguage.selected = language
+            let row = ResourceRuleRow(title: tr(.notificationFiveHour), kind: .quotaPercent, unit: nil)
+            let current = tr("notifications.current_remaining_full", arguments: ["88%"])
+            row.apply(first: 20, second: 5, detail: current, canRestore: false)
+            let host = NSView(frame: NSRect(x: 0, y: 0, width: 489, height: 250))
+            host.addSubview(row)
+            row.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                row.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                row.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                row.topAnchor.constraint(equalTo: host.topAnchor)
+            ])
+            let sliders = descendants(of: row, as: NSSlider.self).sorted { $0.tag < $1.tag }
+            let hint = try XCTUnwrap(row.heading.titleAccessory as? NSTextField)
+            func settle() {
+                for _ in 0..<3 {
+                    host.layoutSubtreeIfNeeded()
+                    SettingsRowView.flushPendingWrappingHeightCommits(in: host)
+                }
+            }
+            settle()
+            let height = row.heading.frame.height
+            let first = sliders[0].convert(sliders[0].bounds, to: row)
+            row.setRestoreAvailable(true)
+            for index in [0, 1] {
+                sliders[index].doubleValue = index == 0 ? 0 : 100
+                XCTAssertTrue(sliders[index].sendAction(sliders[index].action, to: sliders[index].target))
+                settle()
+                let title = row.heading.titleLabel
+                let text = hint.convert(hint.bounds, to: row)
+                let button = row.restoreButton.convert(row.restoreButton.bounds, to: row)
+                XCTAssertLessThanOrEqual(title.convert(title.bounds, to: row).maxX, text.minX)
+                XCTAssertLessThanOrEqual(text.maxX, button.minX)
+                XCTAssertEqual(row.heading.frame.height, height, accuracy: 1, "\(language)")
+                for slider in sliders {
+                    let frame = slider.convert(slider.bounds, to: row)
+                    XCTAssertEqual(frame.minX, first.minX, accuracy: 0.5)
+                    XCTAssertEqual(frame.width, first.width, accuracy: 0.5)
+                }
+            }
+        }
+    }
+
     func testProviderContentClickCommitsBalanceWithoutCollapsing() throws {
         let provider = NotificationProviderDisclosureRow(providerName: "Claude Relay")
         let amounts = BalanceThresholdFields(unit: "USD")
@@ -545,9 +550,8 @@ final class DashboardAccessibilityTests: XCTestCase {
         let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 470))
         canvas.wantsLayer = true
         canvas.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        let slider = QuotaColorThresholdSlider(configuration: .default)
-        slider.allowsZeroBoundaries = true
-        slider.currentValueMarker = 42
+        let slider = QuotaThresholdSliders(title: "Quota")
+        slider.apply(first: 20, second: 5)
         slider.frame = NSRect(x: 24, y: 390, width: 512, height: 78)
         let balances = BalanceThresholdFields(unit: "USD")
         balances.apply(first: 5, second: 2, unit: "USD")
@@ -575,7 +579,6 @@ final class DashboardAccessibilityTests: XCTestCase {
         canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
         let imageData = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         try imageData.write(to: URL(fileURLWithPath: "/tmp/BalanceBar-Issue761-components.png"), options: .atomic)
-        slider.teardown()
     }
 
     func testStandardSwitchBindsTitleUIElementAndUsesDetailAsHelp() {

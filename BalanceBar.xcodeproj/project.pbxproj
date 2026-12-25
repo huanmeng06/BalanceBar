@@ -35,6 +35,7 @@
 		A47000000000000000000006 /* DashboardNotificationPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47000000000000000000005 /* DashboardNotificationPages.swift */; };
 		B76100000000000000000002 /* NotificationSettingComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76100000000000000000001 /* NotificationSettingComponents.swift */; };
 		A47600000000000000000008 /* ResourceRuleRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47600000000000000000007 /* ResourceRuleRow.swift */; };
+		A47600000000000000000108 /* QuotaThresholdSliders.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47600000000000000000107 /* QuotaThresholdSliders.swift */; };
 		A47000000000000000000008 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A47000000000000000000007 /* UserNotifications.framework */; };
 		A4700000000000000000000E /* Notifications.strings in Resources */ = {isa = PBXBuildFile; fileRef = A4700000000000000000000D /* Notifications.strings */; };
 		A4700000000000000000000F /* Notifications.strings in Test Resources */ = {isa = PBXBuildFile; fileRef = A4700000000000000000000D /* Notifications.strings */; };
@@ -341,6 +342,7 @@
 		A47000000000000000000005 /* DashboardNotificationPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardNotificationPages.swift; sourceTree = "<group>"; };
 		B76100000000000000000001 /* NotificationSettingComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettingComponents.swift; sourceTree = "<group>"; };
 		A47600000000000000000007 /* ResourceRuleRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceRuleRow.swift; sourceTree = "<group>"; };
+		A47600000000000000000107 /* QuotaThresholdSliders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaThresholdSliders.swift; sourceTree = "<group>"; };
 		A47000000000000000000007 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		A47000000000000000000010 /* Notifications.strings (en) */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Notifications.strings; path = en.lproj/Notifications.strings; sourceTree = "<group>"; };
 		A47000000000000000000011 /* Notifications.strings (zh-Hans) */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Notifications.strings; path = zh-Hans.lproj/Notifications.strings; sourceTree = "<group>"; };
@@ -1251,6 +1253,7 @@
 			children = (
 				A47000000000000000000005 /* DashboardNotificationPages.swift */,
 				A47600000000000000000007 /* ResourceRuleRow.swift */,
+				A47600000000000000000107 /* QuotaThresholdSliders.swift */,
 				B76100000000000000000001 /* NotificationSettingComponents.swift */,
 			);
 			path = Pages/Notifications;
@@ -1692,6 +1695,7 @@
 				A47000000000000000000006 /* DashboardNotificationPages.swift in Sources */,
 				B76100000000000000000002 /* NotificationSettingComponents.swift in Sources */,
 				A47600000000000000000008 /* ResourceRuleRow.swift in Sources */,
+				A47600000000000000000108 /* QuotaThresholdSliders.swift in Sources */,
 				A100000000000000000000C3 /* DashboardProviderPages.swift in Sources */,
 				A100000000000000000000D2 /* ActivityCoordinator.swift in Sources */,
 				A100000000000000000000D4 /* CCSwitchDatabaseWatcher.swift in Sources */,

@@ -21,7 +21,7 @@
 "notifications.pause_none" = "Don’t pause";
 "notifications.pause_status" = "Paused until %1$@";
 "notifications.reminder_rules" = "Default rules";
-"notifications.global_rules_hint" = "Percentages are of remaining quota. Set to 0 to turn off. Quotas without custom rules in an Agent use these defaults.";
+"notifications.global_rules_hint" = "You’ll be reminded when the remaining amount falls below the value you set. Set to 0 to turn off. Quotas without custom rules in an Agent use these defaults.";
 "notifications.five_hour_reminder" = "5-hour quota";
 "notifications.seven_day_reminder" = "7-day quota";
 "notifications.balance_reminder" = "API balance";
@@ -35,13 +35,15 @@
 "notifications.restore_default_rules_confirm" = "Restore";
 "notifications.restore_default_rules_cancel" = "Cancel";
 
-"notifications.component.alert" = "Alert";
+"notifications.component.alert" = "Remind";
 "notifications.component.secondAlert" = "Remind again";
 "notifications.component.none" = "No reminder";
 "notifications.component.firstTitle" = "Remind when balance is below";
 "notifications.component.secondTitle" = "Remind again when balance is below";
 "notifications.component.invalidAmount" = "Enter an amount of 0 or more, with up to 2 decimal places";
 "notifications.component.secondMustBeLowerValue" = "Must be lower than the first reminder (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Must be higher than “Remind again” (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Must be lower than “Remind” (%1$@)";
 "notifications.component.firstMustExceedValue" = "Must be higher than the second reminder (%1$@)";
 "notifications.component.openSettings" = "Open System Settings";
 "notifications.component.permissionTitle" = "System notifications are off";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "Last refresh failed";
 "notifications.no_resource_data" = "No data yet. You can set reminders after a successful refresh.";
 "notifications.follows_default" = "Default";
-"notifications.resource_custom" = "Custom";
 "notifications.follows_default_named" = "Default (same as %1$@)";
 "notifications.five_hour_short" = "5-hour";
 "notifications.seven_day_short" = "7-day";
 "notifications.current_balance" = "Current %1$@";
-"notifications.current_remaining_full" = "Remaining %1$@";
+"notifications.current_remaining_full" = "Currently remaining: %1$@";
 "notifications.current_remaining_hover" = "Currently remaining: %1$@";
-"notifications.quota_once" = "Remind when remaining quota falls below %1$@";
-"notifications.quota_twice" = "Remind below %1$@ remaining and again below %2$@";
 "notifications.restore_all_detail" = "Removes all custom rules for %1$@";
 "notifications.restore_all_button" = "Restore…";
 "notifications.empty_title" = "No %1$@ providers";

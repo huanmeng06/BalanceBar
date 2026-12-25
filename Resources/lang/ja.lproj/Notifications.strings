@@ -21,7 +21,7 @@
 "notifications.pause_none" = "一時停止しない";
 "notifications.pause_status" = "%1$@まで一時停止";
 "notifications.reminder_rules" = "デフォルトルール";
-"notifications.global_rules_hint" = "割合は残りのクォータを示します。0 にすると通知しません。Agent でカスタムルールがないクォータには既定のルールが適用されます。";
+"notifications.global_rules_hint" = "残量が設定値を下回ると通知します。0 にすると通知しません。各 Agent で個別に設定していない利用枠には、このデフォルトのルールが適用されます。";
 "notifications.five_hour_reminder" = "5 時間クォータ";
 "notifications.seven_day_reminder" = "7 日間クォータ";
 "notifications.balance_reminder" = "API 残高";
@@ -42,6 +42,8 @@
 "notifications.component.secondTitle" = "残高がこれを下回ったら再通知";
 "notifications.component.invalidAmount" = "0 以上の金額を小数点以下 2 桁以内で入力してください";
 "notifications.component.secondMustBeLowerValue" = "最初の通知額（%1$@）より小さくしてください";
+"notifications.component.firstMustExceedPercent" = "「再通知」の %1$@ より高くしてください";
+"notifications.component.secondMustBeLowerPercent" = "「通知」の %1$@ より低くしてください";
 "notifications.component.firstMustExceedValue" = "再通知額（%1$@）より大きくしてください";
 "notifications.component.openSettings" = "システム設定を開く";
 "notifications.component.permissionTitle" = "システム通知はオフです";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "前回の更新に失敗";
 "notifications.no_resource_data" = "データがありません。更新に成功すると通知を設定できます。";
 "notifications.follows_default" = "既定";
-"notifications.resource_custom" = "カスタム";
 "notifications.follows_default_named" = "既定（%1$@と同じ）";
 "notifications.five_hour_short" = "5 時間";
 "notifications.seven_day_short" = "7 日間";
 "notifications.current_balance" = "現在 %1$@";
-"notifications.current_remaining_full" = "残り %1$@";
+"notifications.current_remaining_full" = "現在の残り %1$@";
 "notifications.current_remaining_hover" = "現在の残り %1$@";
-"notifications.quota_once" = "残りが %1$@ を下回ると通知";
-"notifications.quota_twice" = "残りが %1$@ を下回ると通知し、%2$@ を下回ると再通知";
 "notifications.restore_all_detail" = "%1$@のカスタムルールをすべて削除します";
 "notifications.restore_all_button" = "復元…";
 "notifications.empty_title" = "%1$@のプロバイダーなし";

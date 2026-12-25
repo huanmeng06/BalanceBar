@@ -21,7 +21,7 @@
 "notifications.pause_none" = "Non sospendere";
 "notifications.pause_status" = "In pausa fino a %1$@";
 "notifications.reminder_rules" = "Regole predefinite";
-"notifications.global_rules_hint" = "Le percentuali indicano la quota residua. Imposta 0 per disattivare il promemoria. Le quote senza regole personalizzate in un Agent usano queste regole predefinite.";
+"notifications.global_rules_hint" = "Riceverai un avviso quando la quantità residua scende sotto il valore impostato. Imposta 0 per disattivare l’avviso. Le quote senza regole personalizzate in un Agent usano questi valori predefiniti.";
 "notifications.five_hour_reminder" = "Quota di 5 ore";
 "notifications.seven_day_reminder" = "Quota di 7 giorni";
 "notifications.balance_reminder" = "Saldo API";
@@ -35,13 +35,15 @@
 "notifications.restore_default_rules_confirm" = "Ripristina";
 "notifications.restore_default_rules_cancel" = "Annulla";
 
-"notifications.component.alert" = "Avviso";
+"notifications.component.alert" = "Avvisa";
 "notifications.component.secondAlert" = "Avvisa di nuovo";
 "notifications.component.none" = "Nessun promemoria";
 "notifications.component.firstTitle" = "Ricorda quando il saldo scende sotto";
 "notifications.component.secondTitle" = "Ricorda di nuovo quando il saldo scende sotto";
 "notifications.component.invalidAmount" = "Inserisci un importo pari o superiore a 0, con al massimo 2 decimali";
 "notifications.component.secondMustBeLowerValue" = "Deve essere inferiore alla prima soglia del promemoria (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Deve superare «Avvisa di nuovo» (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Deve essere inferiore ad «Avvisa» (%1$@)";
 "notifications.component.firstMustExceedValue" = "Deve essere superiore alla seconda soglia del promemoria (%1$@)";
 "notifications.component.openSettings" = "Apri Impostazioni di Sistema";
 "notifications.component.permissionTitle" = "Le notifiche di sistema sono disattivate";
@@ -70,15 +72,12 @@
 "notifications.provider_stale" = "Ultimo aggiornamento non riuscito";
 "notifications.no_resource_data" = "Ancora nessun dato. Puoi impostare i promemoria dopo un aggiornamento riuscito.";
 "notifications.follows_default" = "Predefinito";
-"notifications.resource_custom" = "Personalizzato";
 "notifications.follows_default_named" = "Predefinito (come %1$@)";
 "notifications.five_hour_short" = "5 ore";
 "notifications.seven_day_short" = "7 giorni";
 "notifications.current_balance" = "Attuale %1$@";
-"notifications.current_remaining_full" = "Residuo %1$@";
+"notifications.current_remaining_full" = "Residuo attuale: %1$@";
 "notifications.current_remaining_hover" = "Residuo attuale: %1$@";
-"notifications.quota_once" = "Avvisa quando la quota residua scende sotto %1$@";
-"notifications.quota_twice" = "Avvisa sotto %1$@ di quota residua, poi sotto %2$@";
 "notifications.restore_all_detail" = "Rimuove tutte le regole personalizzate di %1$@";
 "notifications.restore_all_button" = "Ripristina…";
 "notifications.empty_title" = "Nessun provider %1$@";
