@@ -37,7 +37,6 @@
 
 "notifications.component.alert" = "Rappeler";
 "notifications.component.secondAlert" = "Rappeler à nouveau";
-"notifications.component.none" = "Aucun rappel";
 "notifications.component.firstTitle" = "Rappeler si le solde passe sous";
 "notifications.component.secondTitle" = "Rappeler de nouveau si le solde passe sous";
 "notifications.component.invalidAmount" = "Saisissez un montant supérieur ou égal à 0, avec 2 décimales au maximum";
@@ -48,14 +47,10 @@
 "notifications.component.openSettings" = "Ouvrir Réglages Système";
 "notifications.component.permissionTitle" = "Les notifications système sont désactivées";
 "notifications.component.permissionBody" = "BalanceBar ne peut pas envoyer de notifications. Autorisez-les dans Réglages Système.";
-"notifications.component.reminderValue" = "Alerter sous %1$@%% restant";
-"notifications.component.secondReminderValue" = "Alerter à nouveau sous %1$@%% restant";
 "notifications.component.expandProvider" = "Développer %1$@";
 "notifications.component.collapseProvider" = "Réduire %1$@";
 "notifications.component.providerReminder" = "Alerter pour %1$@";
 "notifications.component.currentUse" = "En cours d’utilisation";
-"notifications.component.alertLine" = "Seuil de rappel";
-"notifications.component.secondAlertLine" = "Second seuil de rappel";
 "notifications.pause_today_time" = "aujourd’hui à %1$@";
 "notifications.agent_toggle_title" = "Rappels de quota pour %1$@";
 "notifications.agent_global_off" = "Disponible lorsque les rappels de quota sont activés";
@@ -77,7 +72,6 @@
 "notifications.seven_day_short" = "7 jours";
 "notifications.current_balance" = "Actuel %1$@";
 "notifications.current_remaining_full" = "Restant actuellement : %1$@";
-"notifications.current_remaining_hover" = "Restant actuellement : %1$@";
 "notifications.restore_all_detail" = "Supprime toutes les règles personnalisées de %1$@";
 "notifications.restore_all_button" = "Rétablir…";
 "notifications.empty_title" = "Aucun fournisseur %1$@";

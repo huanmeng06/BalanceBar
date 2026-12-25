@@ -37,7 +37,6 @@
 
 "notifications.component.alert" = "Avisar";
 "notifications.component.secondAlert" = "Volver a avisar";
-"notifications.component.none" = "Sin aviso";
 "notifications.component.firstTitle" = "Avisar si el saldo baja de";
 "notifications.component.secondTitle" = "Volver a avisar si el saldo baja de";
 "notifications.component.invalidAmount" = "Introduce un importe de 0 o más con hasta 2 decimales";
@@ -48,14 +47,10 @@
 "notifications.component.openSettings" = "Abrir Ajustes del Sistema";
 "notifications.component.permissionTitle" = "Las notificaciones del sistema están desactivadas";
 "notifications.component.permissionBody" = "BalanceBar no puede enviar notificaciones. Permítelas en los ajustes del sistema.";
-"notifications.component.reminderValue" = "Avisar cuando quede menos del %1$@%%";
-"notifications.component.secondReminderValue" = "Volver a avisar cuando quede menos del %1$@%%";
 "notifications.component.expandProvider" = "Expandir %1$@";
 "notifications.component.collapseProvider" = "Contraer %1$@";
 "notifications.component.providerReminder" = "Avisos de %1$@";
 "notifications.component.currentUse" = "En uso";
-"notifications.component.alertLine" = "Umbral de aviso";
-"notifications.component.secondAlertLine" = "Segundo umbral de aviso";
 "notifications.pause_today_time" = "hoy a las %1$@";
 "notifications.agent_toggle_title" = "Avisos de cuota de %1$@";
 "notifications.agent_global_off" = "Disponible al activar los avisos de cuota";
@@ -77,7 +72,6 @@
 "notifications.seven_day_short" = "7 días";
 "notifications.current_balance" = "Actual %1$@";
 "notifications.current_remaining_full" = "Restante actual: %1$@";
-"notifications.current_remaining_hover" = "Restante actual: %1$@";
 "notifications.restore_all_detail" = "Elimina todas las reglas personalizadas de %1$@";
 "notifications.restore_all_button" = "Restaurar…";
 "notifications.empty_title" = "No hay proveedores de %1$@";

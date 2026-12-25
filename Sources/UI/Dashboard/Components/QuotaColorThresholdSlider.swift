@@ -99,50 +99,6 @@ private final class QuotaThresholdTrackView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-private final class QuotaCurrentValueMarkerView: NSView {
-    let tick = PaceTickLayer()
-    var centerX: CGFloat { tick.position.x }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.addSublayer(tick)
-        tick.updateColors(for: effectiveAppearance)
-        setAccessibilityElement(false)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        tick.updateColors(for: effectiveAppearance)
-    }
-
-    func place(at x: CGFloat, trackHeight: CGFloat) {
-        tick.updateGeometry(
-            center: CGPoint(x: x, y: bounds.midY), scale: window?.backingScaleFactor ?? 1,
-            extraTrackHeight: max(0, trackHeight - 5)
-        )
-    }
-
-    func excludeActiveKnob(_ knob: NSRect?) {
-        guard let knob, knob.intersects(tick.frame), knob.intersects(bounds) else {
-            layer?.mask = nil
-            return
-        }
-        let mask = CAShapeLayer()
-        mask.frame = bounds
-        let path = CGMutablePath()
-        path.addRect(bounds)
-        path.addRect(knob.intersection(bounds))
-        mask.path = path
-        mask.fillRule = .evenOdd
-        layer?.mask = mask
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
 /// A physical slice of the visual cover. During native tracking, the sibling
 /// slices leave a real view gap around the active stock knob instead of
 /// relying on a transparent hole that must be erased from a full-size backing
@@ -467,12 +423,6 @@ final class QuotaColorThresholdSlider: NSControl {
     private let leftTrackCover = QuotaThresholdTrackCoverSliceView()
     private let rightTrackCover = QuotaThresholdTrackCoverSliceView()
     private let scaleView = DashboardSliderScaleView()
-    private let currentValueMarkerView = QuotaCurrentValueMarkerView(frame: .zero)
-    private var markerTrackingArea: NSTrackingArea?
-    private var markerHoverTask: DispatchWorkItem?
-    private var markerExitPending = false
-    private var markerPopover: NSPopover?
-    private var displayedMarkerText: String?
     private var activeBoundaryColor: QuotaProgressColor?
     private var activePopoverColor: QuotaProgressColor?
     private var trackingColor: QuotaProgressColor?
@@ -504,48 +454,13 @@ final class QuotaColorThresholdSlider: NSControl {
         }
     }
 
-    var allowsZeroBoundaries = false {
-        didSet {
-            guard oldValue != allowsZeroBoundaries else { return }
-            let previousColors = configurationStorage.enabledColors
-            configurationStorage = normalizedConfiguration(configurationStorage)
-            refreshConfigurationPresentation(reconcile: previousColors != configurationStorage.enabledColors)
-        }
-    }
-
-    var currentValueMarker: Int? {
-        didSet {
-            if let currentValueMarker {
-                let clamped = min(100, max(0, currentValueMarker))
-                if clamped != currentValueMarker {
-                    self.currentValueMarker = clamped
-                    return
-                }
-            }
-            currentValueMarkerView.isHidden = currentValueMarker == nil
-            if currentValueMarker == nil {
-                dismissCurrentValueHover()
-                refreshMarkerTrackingArea()
-            }
-            needsLayout = true
-            synchronizeBoundarySliders()
-        }
-    }
-
-    var allowsCurrentValueHover = true {
-        didSet {
-            if !allowsCurrentValueHover { dismissCurrentValueHover() }
-            refreshMarkerTrackingArea()
-        }
-    }
-
     // The complement is its own inverse: use it at both boundaries between the UI and storage.
     private func axisValue(_ value: Int) -> Int { axis == .used ? 100 - value : value }
 
     var onChange: ((QuotaProgressColorConfiguration) -> Void)?
     var configuration: QuotaProgressColorConfiguration {
         get { configurationStorage }
-        set { applyExternalConfiguration(normalizedConfiguration(newValue)) }
+        set { applyExternalConfiguration(newValue.normalized()) }
     }
     /// Logical thumb count: one boundary between each adjacent enabled colour.
     var thumbCount: Int { activeBoundaries.count }
@@ -610,20 +525,6 @@ final class QuotaColorThresholdSlider: NSControl {
     }
     var debugTooltipText: String { popoverLabel.stringValue }
     var debugTooltipColor: QuotaProgressColor? { activePopoverColor }
-    var debugCurrentValueMarkerCenter: CGFloat { currentValueMarkerView.centerX }
-    var debugCurrentValueTick: PaceTickLayer { currentValueMarkerView.tick }
-    var debugCurrentValueTrackingRect: NSRect? { markerTrackingArea?.rect }
-    var debugCurrentValuePopoverText: String? { markerPopover?.isShown == true ? displayedMarkerText : nil }
-    var debugCurrentValueMarkerDrawsAboveCoversAndBelowPassiveKnobs: Bool {
-        guard let marker = subviews.firstIndex(of: currentValueMarkerView) else { return false }
-        return [trackView, leftTrackCover, rightTrackCover].allSatisfy {
-            (subviews.firstIndex(of: $0) ?? Int.max) < marker
-        } && passiveKnobViews.values.allSatisfy { (subviews.firstIndex(of: $0) ?? -1) > marker }
-    }
-    var debugCurrentValueMarkerExcludesActiveKnob: Bool { currentValueMarkerView.layer?.mask != nil }
-    var debugCurrentValueMarkerReceivesEvents: Bool {
-        currentValueMarkerView.hitTest(NSPoint(x: currentValueMarkerView.bounds.midX, y: currentValueMarkerView.bounds.midY)) != nil
-    }
     var debugNativeSliderAlphaByColor: [QuotaProgressColor: CGFloat] {
         Dictionary(uniqueKeysWithValues: boundarySliders.map { ($0.key, $0.value.alphaValue) })
     }
@@ -695,8 +596,6 @@ final class QuotaColorThresholdSlider: NSControl {
         reconcileBoundarySliders()
         addSubview(leftTrackCover)
         addSubview(rightTrackCover)
-        currentValueMarkerView.isHidden = true
-        addSubview(currentValueMarkerView, positioned: .above, relativeTo: rightTrackCover)
         reconcilePassiveKnobViews()
         scaleView.positionForValue = { [weak self] value in
             guard let self else { return nil }
@@ -734,7 +633,6 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     func teardown() {
-        dismissCurrentValueHover()
         trackingColor = nil
         synchronizePassiveKnobVisibility()
         dismissPopover()
@@ -743,159 +641,6 @@ final class QuotaColorThresholdSlider: NSControl {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { teardown() }
-        refreshMarkerTrackingArea()
-    }
-
-    override func viewDidHide() {
-        super.viewDidHide()
-        dismissCurrentValueHover()
-        refreshMarkerTrackingArea()
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        refreshMarkerTrackingArea()
-    }
-
-    private var markerHitRect: NSRect {
-        guard currentValueMarker != nil, allowsCurrentValueHover, isEnabled,
-              trackingColor == nil, !isHiddenOrHasHiddenAncestor else { return .zero }
-        return NSRect(
-            x: currentValueMarkerView.centerX - 8, y: currentValueMarkerView.frame.midY - 9,
-            width: 16, height: 18
-        ).intersection(visibleRect)
-    }
-
-    private func refreshMarkerTrackingArea() {
-        let rect = markerHitRect
-        if markerTrackingArea?.rect == rect { return }
-        if let area = markerTrackingArea { removeTrackingArea(area) }
-        markerTrackingArea = nil
-        guard window != nil, !rect.isEmpty else { return }
-        let area = NSTrackingArea(
-            rect: rect, options: [.activeInKeyWindow, .mouseEnteredAndExited, .mouseMoved],
-            owner: self, userInfo: nil
-        )
-        addTrackingArea(area)
-        markerTrackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        updateMarkerHover(at: convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        updateMarkerHover(at: convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        updateMarkerHover(at: nil)
-    }
-
-    private func updateMarkerHover(at point: NSPoint?) {
-        if let point, markerHitRect.contains(point) {
-            if activeBoundaries.contains(where: { knobRect(for: $0.0)?.contains(point) == true }) {
-                dismissCurrentValueHover()
-                return
-            }
-            if currentValueMarkerView.tick.isHovered {
-                if markerExitPending {
-                    markerHoverTask?.cancel()
-                    markerHoverTask = nil
-                    markerExitPending = false
-                    if markerPopover == nil {
-                        scheduleMarkerHoverTask(after: PaceHoverTiming.tooltipDelay) {
-                            $0.showCurrentValuePopover()
-                        }
-                    }
-                }
-                return
-            }
-            currentValueMarkerView.tick.setHovered(true, reduceMotion: reduceMarkerMotion)
-            if let scroll = enclosingScrollView {
-                NotificationCenter.default.addObserver(
-                    self, selector: #selector(markerScrollDidChange),
-                    name: NSScrollView.willStartLiveScrollNotification, object: scroll
-                )
-                NotificationCenter.default.addObserver(
-                    self, selector: #selector(markerScrollDidChange),
-                    name: NSView.boundsDidChangeNotification, object: scroll.contentView
-                )
-            }
-            scheduleMarkerHoverTask(after: PaceHoverTiming.tooltipDelay) { $0.showCurrentValuePopover() }
-        } else if currentValueMarkerView.tick.isHovered && !markerExitPending {
-            markerExitPending = true
-            scheduleMarkerHoverTask(after: PaceHoverTiming.exitDebounce) {
-                $0.dismissCurrentValueHover(immediately: false)
-            }
-        }
-    }
-
-    private var reduceMarkerMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-
-    private func scheduleMarkerHoverTask(
-        after delay: TimeInterval, action: @escaping (QuotaColorThresholdSlider) -> Void
-    ) {
-        markerHoverTask?.cancel()
-        let task = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            markerHoverTask = nil
-            action(self)
-        }
-        markerHoverTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: task)
-    }
-
-    private func showCurrentValuePopover() {
-        guard window != nil, !markerHitRect.isEmpty else {
-            dismissCurrentValueHover()
-            return
-        }
-        let popover = DashboardTextTooltip.makePopover()
-        popover.animates = !reduceMarkerMotion
-        markerPopover = popover
-        updateCurrentValuePopover(popover)
-        popover.show(relativeTo: currentValuePopoverAnchor, of: self, preferredEdge: .maxY)
-    }
-
-    private var currentValuePopoverAnchor: NSRect {
-        let frame = currentValueMarkerView.frame
-        return NSRect(x: currentValueMarkerView.centerX - 1, y: frame.midY - 4, width: 2, height: 8)
-    }
-
-    private var currentValueTooltipText: String? {
-        currentValueMarker.map { tr("notifications.current_remaining_hover", arguments: ["\($0)%"]) }
-    }
-
-    private func updateCurrentValuePopover(_ popover: NSPopover) {
-        guard let text = currentValueTooltipText else { return }
-        if displayedMarkerText != text {
-            let controller = DashboardTextTooltipViewController(text: text)
-            controller.loadViewIfNeeded()
-            popover.contentViewController = controller
-            popover.contentSize = controller.view.frame.size
-            displayedMarkerText = text
-        }
-        if popover.isShown { popover.positioningRect = currentValuePopoverAnchor }
-    }
-
-    @objc private func markerScrollDidChange() {
-        dismissCurrentValueHover()
-    }
-
-    private func dismissCurrentValueHover(immediately: Bool = true) {
-        guard currentValueMarkerView.tick.isHovered || markerHoverTask != nil || markerPopover != nil else { return }
-        markerHoverTask?.cancel()
-        markerHoverTask = nil
-        markerExitPending = false
-        for name in [NSScrollView.willStartLiveScrollNotification, NSView.boundsDidChangeNotification] {
-            NotificationCenter.default.removeObserver(self, name: name, object: nil)
-        }
-        markerPopover?.animates = false
-        markerPopover?.close()
-        markerPopover = nil
-        displayedMarkerText = nil
-        currentValueMarkerView.tick.setHovered(false, reduceMotion: reduceMarkerMotion, immediately: immediately)
     }
 
     override var intrinsicContentSize: NSSize {
@@ -968,21 +713,8 @@ final class QuotaColorThresholdSlider: NSControl {
         for slider in boundarySliders.values { slider.frame = sliderFrame }
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
-        if let currentValueMarker {
-            let track = stableNativeTrackRect
-            let markerHeight = max(18, track.height + 10)
-            currentValueMarkerView.frame = NSRect(
-                x: 0, y: track.midY - markerHeight / 2, width: bounds.width, height: markerHeight
-            )
-            currentValueMarkerView.place(
-                at: stableKnobCenter(for: axisValue(currentValueMarker)) ?? bounds.midX,
-                trackHeight: track.height
-            )
-        }
         layoutPassiveKnobViews()
         updateTrackCoverGeometry()
-        refreshMarkerTrackingArea()
-        if let markerPopover { updateCurrentValuePopover(markerPopover) }
         if let activePopoverColor { updatePopoverAnchor(for: activePopoverColor) }
         invalidateVisuals()
     }
@@ -1033,7 +765,7 @@ final class QuotaColorThresholdSlider: NSControl {
         for color in orderedColors where passiveKnobViews[color] == nil {
             let passiveKnob = QuotaPassiveKnobSlider(frame: .zero)
             passiveKnobViews[color] = passiveKnob
-            addSubview(passiveKnob, positioned: .above, relativeTo: currentValueMarkerView)
+            addSubview(passiveKnob, positioned: .above, relativeTo: rightTrackCover)
         }
         synchronizePassiveKnobVisibility()
         synchronizeInteractionSliderVisibility()
@@ -1073,44 +805,6 @@ final class QuotaColorThresholdSlider: NSControl {
         refreshConfigurationPresentation(reconcile: colorsChanged)
     }
 
-    private func normalizedConfiguration(_ value: QuotaProgressColorConfiguration) -> QuotaProgressColorConfiguration {
-        guard allowsZeroBoundaries else { return value.normalized() }
-        var copy = value
-        copy.enabledColors = [.red, .yellow, .green]
-        // Saved notification thresholds predate the five-point drag increments.
-        copy.yellowUpperBound = min(100, max(0, value.yellowUpperBound))
-        copy.redUpperBound = min(max(0, value.redUpperBound), max(0, copy.yellowUpperBound - 1))
-        return copy
-    }
-
-    private func boundaryRange(for color: QuotaProgressColor) -> ClosedRange<Double> {
-        guard allowsZeroBoundaries else { return 0...100 }
-        switch color {
-        case .red:
-            let upper = max(0, (configurationStorage.yellowUpperBound - 1) / 5 * 5)
-            return 0...Double(upper)
-        case .yellow:
-            let lower = configurationStorage.redUpperBound == 0 ? 0 : (configurationStorage.redUpperBound / 5 + 1) * 5
-            return Double(lower)...100
-        case .orange, .green:
-            return 0...100
-        }
-    }
-
-    private func settingBoundary(after color: QuotaProgressColor, to value: Int) -> QuotaProgressColorConfiguration {
-        guard allowsZeroBoundaries else { return configurationStorage.settingBoundary(after: color, to: value) }
-        var copy = configurationStorage
-        let range = boundaryRange(for: color)
-        let snapped = Int((Double(value) / 5).rounded()) * 5
-        let legal = min(Int(range.upperBound), max(Int(range.lowerBound), snapped))
-        switch color {
-        case .red: copy.redUpperBound = legal
-        case .yellow: copy.yellowUpperBound = legal
-        case .orange, .green: break
-        }
-        return normalizedConfiguration(copy)
-    }
-
     private func refreshConfigurationPresentation(reconcile: Bool) {
         if reconcile {
             trackingColor = nil
@@ -1138,11 +832,9 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func beginTracking(color: QuotaProgressColor) {
-        dismissCurrentValueHover()
         activeBoundaryColor = color
         focusedColor = color
         trackingColor = color
-        refreshMarkerTrackingArea()
         trackingChangeIndex = 0
         synchronizeInteractionSliderVisibility()
         passiveKnobViews[color]?.isHidden = true
@@ -1156,7 +848,7 @@ final class QuotaColorThresholdSlider: NSControl {
         let old = configurationStorage.boundary(after: color) ?? 0
         let previousSnappedValue = lastSnappedValues[color]
         let snappedValue = axisValue(QuotaThresholdSliderMath.snapped(value))
-        let updated = settingBoundary(after: color, to: snappedValue)
+        let updated = configurationStorage.settingBoundary(after: color, to: snappedValue)
         guard let actual = updated.boundary(after: color) else { return }
         if trackingColor == color { trackingChangeIndex += 1 }
         slider(for: color)?.doubleValue = Double(axisValue(actual))
@@ -1193,7 +885,6 @@ final class QuotaColorThresholdSlider: NSControl {
         guard trackingColor == color else { return }
         defer {
             trackingColor = nil
-            refreshMarkerTrackingArea()
             synchronizeInteractionSliderVisibility()
             layoutPassiveKnobViews()
             updateTrackCoverGeometry()
@@ -1212,8 +903,6 @@ final class QuotaColorThresholdSlider: NSControl {
         isEnabled = enabled
         alphaValue = enabled ? 1 : 0.45
         boundarySliders.values.forEach { $0.isEnabled = enabled }
-        if !enabled { dismissCurrentValueHover() }
-        refreshMarkerTrackingArea()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1324,9 +1013,6 @@ final class QuotaColorThresholdSlider: NSControl {
             guard let rect = knobRect(for: color), rect.insetBy(dx: -4, dy: -4).contains(point) else { return nil }
             return (color, abs(rect.midX - point.x))
         }.min { lhs, rhs in
-            if abs(lhs.1 - rhs.1) < 0.01, allowsZeroBoundaries {
-                return lhs.0 == .yellow
-            }
             return lhs.1 < rhs.1
         }?.0
     }
@@ -1335,30 +1021,11 @@ final class QuotaColorThresholdSlider: NSControl {
         activeBoundaries.min { lhs, rhs in
             let leftDistance = abs((knobRect(for: lhs.0)?.midX ?? 0) - x)
             let rightDistance = abs((knobRect(for: rhs.0)?.midX ?? 0) - x)
-            if abs(leftDistance - rightDistance) < 0.01, allowsZeroBoundaries {
-                return lhs.0 == .yellow
-            }
             return leftDistance < rightDistance
         }?.0
     }
 
     private func updateInteractionAccessibility(for color: QuotaProgressColor, value: Int) {
-        if allowsZeroBoundaries, color == .red || color == .yellow {
-            let label = tr(color == .yellow ? "notifications.component.alertLine" : "notifications.component.secondAlertLine")
-            let displayValue = axisValue(value)
-            let valueDescription = displayValue == 0
-                ? tr("notifications.component.none")
-                : color == .yellow
-                    ? tr("notifications.component.reminderValue", arguments: [String(displayValue)])
-                    : tr("notifications.component.secondReminderValue", arguments: [String(displayValue)])
-            let description = currentValueMarker.map {
-                "\(valueDescription) · \(tr("notifications.current_remaining_full", arguments: ["\(axisValue($0))%"]))"
-            } ?? valueDescription
-            slider(for: color)?.setAccessibilityLabel(label)
-            slider(for: color)?.setAccessibilityValue(description)
-            slider(for: color)?.setAccessibilityValueDescription(description)
-            return
-        }
         let label: String
         switch color {
         case .red: label = tr(.keyDashboardMenuPageColorRed)
@@ -1383,9 +1050,7 @@ final class QuotaColorThresholdSlider: NSControl {
     private func updatePopoverAnchor(for color: QuotaProgressColor, value: Int? = nil) {
         guard let rect = knobRect(for: color) else { dismissPopover(); return }
         let displayValue = axisValue(value ?? configurationStorage.boundary(after: color) ?? 0)
-        popoverLabel.stringValue = allowsZeroBoundaries && displayValue == 0
-            ? tr("notifications.component.none")
-            : "\(displayValue)%"
+        popoverLabel.stringValue = "\(displayValue)%"
         let labelSize = popoverLabel.fittingSize
         popover.contentSize = NSSize(width: ceil(labelSize.width) + 14, height: ceil(labelSize.height) + 10)
         if popover.isShown { popover.positioningRect = rect }
@@ -1478,13 +1143,6 @@ final class QuotaColorThresholdSlider: NSControl {
         rightTrackCover.isHidden = geometry.hidesRightSlice
         leftTrackCover.needsDisplay = true
         rightTrackCover.needsDisplay = true
-        if currentValueMarker != nil {
-            // The stock tracking slider stays under the covers so its bar cannot
-            // repaint the color track. Cut out its knob from the marker above.
-            currentValueMarkerView.excludeActiveKnob(
-                trackingColor.flatMap(knobRect(for:)).map { currentValueMarkerView.convert($0, from: self) }
-            )
-        }
     }
 
     private static let logger = Logger(subsystem: "com.huanmeng06.BalanceBar", category: "QuotaThresholdSlider")

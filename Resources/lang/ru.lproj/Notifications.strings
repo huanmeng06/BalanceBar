@@ -37,7 +37,6 @@
 
 "notifications.component.alert" = "Напомнить";
 "notifications.component.secondAlert" = "Напомнить снова";
-"notifications.component.none" = "Без напоминания";
 "notifications.component.firstTitle" = "Напомнить при балансе ниже";
 "notifications.component.secondTitle" = "Напомнить снова при балансе ниже";
 "notifications.component.invalidAmount" = "Введите сумму от 0 с точностью до 2 знаков после запятой";
@@ -48,14 +47,10 @@
 "notifications.component.openSettings" = "Открыть системные настройки";
 "notifications.component.permissionTitle" = "Системные уведомления выключены";
 "notifications.component.permissionBody" = "BalanceBar не может отправлять уведомления. Разрешите их в системных настройках.";
-"notifications.component.reminderValue" = "Уведомить, если осталось меньше %1$@%%";
-"notifications.component.secondReminderValue" = "Повторно уведомить, если осталось меньше %1$@%%";
 "notifications.component.expandProvider" = "Развернуть %1$@";
 "notifications.component.collapseProvider" = "Свернуть %1$@";
 "notifications.component.providerReminder" = "Уведомления %1$@";
 "notifications.component.currentUse" = "Используется";
-"notifications.component.alertLine" = "Порог напоминания";
-"notifications.component.secondAlertLine" = "Порог второго напоминания";
 "notifications.pause_today_time" = "сегодня в %1$@";
 "notifications.agent_toggle_title" = "Напоминания о квоте %1$@";
 "notifications.agent_global_off" = "Доступно, когда включены напоминания о квотах";
@@ -77,7 +72,6 @@
 "notifications.seven_day_short" = "7 дней";
 "notifications.current_balance" = "Сейчас %1$@";
 "notifications.current_remaining_full" = "Сейчас осталось %1$@";
-"notifications.current_remaining_hover" = "Сейчас осталось %1$@";
 "notifications.restore_all_detail" = "Удаляет все собственные правила для %1$@";
 "notifications.restore_all_button" = "Восстановить…";
 "notifications.empty_title" = "Нет провайдеров %1$@";

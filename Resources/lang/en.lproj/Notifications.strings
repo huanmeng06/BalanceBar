@@ -37,7 +37,6 @@
 
 "notifications.component.alert" = "Remind";
 "notifications.component.secondAlert" = "Remind again";
-"notifications.component.none" = "No reminder";
 "notifications.component.firstTitle" = "Remind when balance is below";
 "notifications.component.secondTitle" = "Remind again when balance is below";
 "notifications.component.invalidAmount" = "Enter an amount of 0 or more, with up to 2 decimal places";
@@ -48,14 +47,10 @@
 "notifications.component.openSettings" = "Open System Settings";
 "notifications.component.permissionTitle" = "System notifications are off";
 "notifications.component.permissionBody" = "BalanceBar can’t send notifications. Allow notifications in System Settings.";
-"notifications.component.reminderValue" = "Remind when remaining is below %1$@%%";
-"notifications.component.secondReminderValue" = "Remind again when remaining is below %1$@%%";
 "notifications.component.expandProvider" = "Expand %1$@";
 "notifications.component.collapseProvider" = "Collapse %1$@";
 "notifications.component.providerReminder" = "Remind %1$@";
 "notifications.component.currentUse" = "In use";
-"notifications.component.alertLine" = "Reminder threshold";
-"notifications.component.secondAlertLine" = "Second reminder threshold";
 "notifications.pause_today_time" = "today at %1$@";
 "notifications.agent_toggle_title" = "%1$@ quota reminders";
 "notifications.agent_global_off" = "Available when Quota reminders is on";
@@ -77,7 +72,6 @@
 "notifications.seven_day_short" = "7-day";
 "notifications.current_balance" = "Current %1$@";
 "notifications.current_remaining_full" = "Currently remaining: %1$@";
-"notifications.current_remaining_hover" = "Currently remaining: %1$@";
 "notifications.restore_all_detail" = "Removes all custom rules for %1$@";
 "notifications.restore_all_button" = "Restore…";
 "notifications.empty_title" = "No %1$@ providers";
