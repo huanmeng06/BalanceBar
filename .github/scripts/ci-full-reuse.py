@@ -253,13 +253,18 @@ def inspect_full_run(repo, run, pr_number, expected_head, base_ref, base_sha,
     for name, job in ((FULL, full), (SMOKE, smoke), (GATE, gate)):
         if not job_identity(job, run['id'], attempt, expected_head):
             raise EvidenceError(f'{name} identity mismatch')
-        if not fresh_execution(job, since):
-            raise EvidenceError(f'{name} is not a fresh attempt execution')
+    # Full and smoke may be carried from an earlier attempt of this run; the
+    # gate must have judged them in this one, and its PASS log is checked below.
+    if not fresh_execution(gate, since):
+        raise EvidenceError(f'{GATE} is not a fresh attempt execution')
     if job_state(scope) != 'success' or job_state(full) != 'success':
         raise EvidenceError('prior scope or Full job did not succeed')
     if job_state(version) != 'skipped':
         raise EvidenceError('prior Full run did not preserve the version job boundary')
-    if job_state(smoke) not in ('success', 'failure'):
+    never_assigned = (job_state(smoke) == 'cancelled'
+                      and smoke.get('runner_name', 'unknown') in ('', None)
+                      and smoke.get('steps') == [])
+    if job_state(smoke) not in ('success', 'failure') and not never_assigned:
         raise EvidenceError('prior smoke was not completed with advisory semantics')
     if job_state(gate) != 'success':
         raise EvidenceError('prior PR merge gate did not succeed')
