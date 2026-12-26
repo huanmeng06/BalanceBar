@@ -705,10 +705,9 @@ enum DashboardSettingsSearchCatalog {
             return texts
         case .notifications:
             return [
-                tr("notifications.permission_disabled"),
-                tr("notifications.open_system_settings"),
-                tr("notifications.pause_one_hour"),
-                tr("notifications.resume")
+                DashboardSettingsFormattedCopy.restoreDefaultsTitle(),
+                tr(.notificationPause),
+                tr(.notificationReminderRules)
             ]
         }
     }

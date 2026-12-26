@@ -412,7 +412,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             guard let index = slider.nativeSliderBoundaryColors.firstIndex(of: state.color) else {
                 return XCTFail("Missing native slider for \(state.color)")
             }
-            XCTAssertTrue(slider.hitTest(NSPoint(x: state.knobMidX, y: state.knobMidY)) === slider.nativeThumbSliders[index])
+            XCTAssertTrue(slider.hitTest(slider.convert(NSPoint(x: state.knobMidX, y: state.knobMidY), to: slider.superview)) === slider.nativeThumbSliders[index])
         }
 
         slider.configuration = .default.settingBoundary(after: .red, to: 15)
@@ -660,13 +660,13 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             guard let index = slider.nativeSliderBoundaryColors.firstIndex(of: state.color) else {
                 return XCTFail("Missing native slider for \(state.color)")
             }
-            let hit = slider.hitTest(NSPoint(x: state.knobMidX, y: state.knobMidY))
+            let hit = slider.hitTest(slider.convert(NSPoint(x: state.knobMidX, y: state.knobMidY), to: slider.superview))
             XCTAssertTrue(hit === slider.nativeThumbSliders[index])
         }
 
         let emptyTrackPoint = NSPoint(x: slider.bounds.maxX - 2, y: slider.bounds.midY)
         XCTAssertTrue(emptyTrackPoint.x > slider.debugThumbStates.last!.knobMidX)
-        XCTAssertTrue(slider.hitTest(emptyTrackPoint) === slider.nativeThumbSliders.last)
+        XCTAssertTrue(slider.hitTest(slider.convert(emptyTrackPoint, to: slider.superview)) === slider.nativeThumbSliders.last)
     }
 
     private func assertTickCenters(

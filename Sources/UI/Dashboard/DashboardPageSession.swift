@@ -162,6 +162,10 @@ final class DashboardPageSession {
         windowController.attachShell(splitController, toolbar: toolbarController, accessoryHost: accessoryHost)
     }
 
+    func setExtendedNavigationTitle(_ title: String?) {
+        window?.title = title ?? section.title
+    }
+
     func showSidebarSearchResults(_ entries: [DashboardSettingsIndex.Entry]?, query: String) {
         guard let navigationSidebar, let sidebarSearchController, let sidebarSplit else { return }
         let showing = entries != nil

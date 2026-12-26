@@ -515,6 +515,9 @@ final class DashboardCompositionController {
         dashboardPreferencePages.setNotificationNavigationHandler { [weak self] route in
             self?.pageSession.navigate(to: .route(route))
         }
+        dashboardPreferencePages.setNotificationWindowTitleHandler { [weak self] title in
+            self?.pageSession.setExtendedNavigationTitle(title)
+        }
     }
     func showProvider(_ providerID: String) { pageSession.showProvider(providerID) }
     func teardown() {

@@ -217,6 +217,7 @@ struct OfficialQuotaWindow: Equatable {
     /// future value. Relative reset text remains separate so it can continue
     /// to use the API's existing countdown semantics.
     let resetAt: Date?
+    let sourceKey: String?
 
     init(
         kind: Kind,
@@ -225,7 +226,8 @@ struct OfficialQuotaWindow: Equatable {
         daysText: String,
         reset: String?,
         durationSeconds: Double?,
-        resetAt: Date? = nil
+        resetAt: Date? = nil,
+        sourceKey: String? = nil
     ) {
         self.kind = kind
         self.remaining = remaining
@@ -234,6 +236,7 @@ struct OfficialQuotaWindow: Equatable {
         self.reset = reset
         self.durationSeconds = durationSeconds
         self.resetAt = resetAt
+        self.sourceKey = sourceKey
     }
 
     /// An untouched window (100%) has no server reset yet: its clock starts at
@@ -248,7 +251,7 @@ struct OfficialQuotaWindow: Equatable {
         return OfficialQuotaWindow(
             kind: kind, remaining: remaining, label: label, daysText: daysText,
             reset: ResponseParsingSupport.resetDescription(projected.timeIntervalSince1970, now: now) ?? reset,
-            durationSeconds: durationSeconds, resetAt: projected)
+            durationSeconds: durationSeconds, resetAt: projected, sourceKey: sourceKey)
     }
 
     /// Keep unrecognized/legacy windows on the existing relative-only path.
