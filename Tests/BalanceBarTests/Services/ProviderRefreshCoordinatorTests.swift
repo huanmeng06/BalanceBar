@@ -6181,6 +6181,20 @@ extension ProviderRefreshCoordinatorTests {
         XCTAssertNil(result.officialSignal?.targetAt)
     }
 
+    func testOutOfRangeSavedDeadlineOfSamePostIsIgnoredAfterRestart() throws {
+        let url = temporaryDirectoryURL.appendingPathComponent("out-of-range-ai-deadline.json")
+        let store = CodexResetAIDeadlineStore(fileURL: url)
+        try adoptAIDeadline(into: store)
+        try AIFixture.damage("deadlineAt", to: 8.2e19, in: Data(contentsOf: url)).write(to: url)
+        let fixture = aiDeadlineFixture(service: AIFixture.serviceError)
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+            clock: TestClock(date: AIFixture.now))
+        let result = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+        XCTAssertEqual(result.officialSignal?.probability, .percent(83))
+        XCTAssertEqual(result.probability24h, .percent(10))
+        XCTAssertNil(result.officialSignal?.targetAt)
+    }
+
     func testNewDeadlineForSamePostReplacesSavedOne() throws {
         let store = makeAIDeadlineStore()
         try adoptAIDeadline(into: store)

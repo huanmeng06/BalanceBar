@@ -46,6 +46,16 @@ enum CodexResetAIDeadlineFixture {
         "observation": ["kind": "uncertain", "deadline_at": NSNull(), "evidence": NSNull(), "method": NSNull(),
             "diagnostic": "upstream_failed", "timezone_policy": "pacific-local-v1"] as [String: Any]])
 
+    /// A saved file that still decodes, with one deadline field replaced.
+    static func damage(_ field: String, to value: Any, in saved: Data) throws -> Data {
+        var file = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        var deadline = try XCTUnwrap(file["deadline"] as? [String: Any])
+        XCTAssertNotNil(deadline[field])
+        deadline[field] = value
+        file["deadline"] = deadline
+        return try JSONSerialization.data(withJSONObject: file)
+    }
+
     private static func json(_ object: [String: Any]) -> Data {
         try! JSONSerialization.data(withJSONObject: object)
     }
@@ -159,6 +169,12 @@ final class CodexResetAIDeadlineTests: XCTestCase {
         for damaged in [saved.dropLast(4), Data("not json".utf8), Data(), Data("{}".utf8), Data(futureVersion.utf8)] {
             try damaged.write(to: fileURL)
             XCTAssertNil(store.load())
+        }
+        // Still decodable, but unusable: the first value would overflow the countdown's Int.
+        for (field, value) in [("deadlineAt", 8.2e19 as Any), ("deadlineAt", -1e300),
+                               ("deadlineAt", 1e12), ("deadlineAt", 0), ("postID", ""), ("postText", " ")] {
+            try CodexResetAIDeadlineFixture.damage(field, to: value, in: saved).write(to: fileURL)
+            XCTAssertNil(store.load(), "\(field)=\(value)")
         }
         store.save(deadline)
         XCTAssertEqual(store.load(), deadline)

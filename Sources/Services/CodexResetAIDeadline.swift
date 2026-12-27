@@ -13,9 +13,14 @@ struct CodexResetAIDeadline: Codable, Equatable {
     let postText: String
     let deadlineAt: Date
 
+    /// Same absolute range as `ResponseParsingSupport.timestampDate`; anything outside it is
+    /// damaged data that could overflow the countdown.
+    private static let validTimestamps: Range<TimeInterval> = 1_000_000_000..<10_000_000_000
+
     init?(postID: String, postText: String, deadlineAt: Date) {
         let text = Self.normalized(postText)
-        guard !postID.isEmpty, !text.isEmpty, deadlineAt.timeIntervalSince1970.isFinite else { return nil }
+        guard !postID.isEmpty, !text.isEmpty,
+              Self.validTimestamps.contains(deadlineAt.timeIntervalSince1970) else { return nil }
         self.postID = postID
         self.postText = text
         self.deadlineAt = deadlineAt
@@ -96,7 +101,9 @@ struct CodexResetAIDeadlineStore {
         guard let data = try? Data(contentsOf: fileURL),
               let stored = try? JSONDecoder().decode(StoredDeadline.self, from: data),
               stored.version == 1 else { return nil }
-        return stored.deadline
+        // Decoding bypasses the validating initializer, so run the saved values through it.
+        let saved = stored.deadline
+        return CodexResetAIDeadline(postID: saved.postID, postText: saved.postText, deadlineAt: saved.deadlineAt)
     }
 
     func save(_ deadline: CodexResetAIDeadline) {
