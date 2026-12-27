@@ -2,11 +2,31 @@ import AppKit
 
 private final class ThresholdSlider: NSSlider {
     var adjust: ((Int) -> Void)?
+    /// Maps a clicked position to the value it may take.
+    var aim: ((Double) -> Double)?
     var trackingEnded: (() -> Void)?
 
+    /// A click on the track glides the knob to the click, and about a third of a second later AppKit
+    /// writes that raw position back without sending an action. Correcting the value in the action is
+    /// therefore undone, so the click itself has to land on an allowed value.
     override func mouseDown(with event: NSEvent) {
-        super.mouseDown(with: event)
+        super.mouseDown(with: aimed(event))
         trackingEnded?()
+    }
+
+    private func aimed(_ event: NSEvent) -> NSEvent {
+        guard isEnabled, let aim, let cell = cell as? NSSliderCell else { return event }
+        let knob = cell.knobRect(flipped: isFlipped), bar = cell.barRect(flipped: isFlipped)
+        let travel = bar.width - knob.width, start = bar.minX + knob.width / 2
+        var point = convert(event.locationInWindow, from: nil)
+        guard travel > 0, !(knob.minX...knob.maxX).contains(point.x) else { return event }
+        let range = maxValue - minValue
+        point.x = start + travel * CGFloat((aim(minValue + Double((point.x - start) / travel) * range) - minValue) / range)
+        return NSEvent.mouseEvent(
+            with: event.type, location: convert(point, to: nil), modifierFlags: event.modifierFlags,
+            timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+            eventNumber: event.eventNumber, clickCount: event.clickCount, pressure: event.pressure
+        ) ?? event
     }
 
     override func keyDown(with event: NSEvent) {
@@ -33,6 +53,7 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
     private let labels = [notificationLabel(tr(.notificationAlert)), notificationLabel(tr(.notificationAlertAgain))]
     private let readouts = [notificationLabel(""), notificationLabel("")]
     private let sliders = [ThresholdSlider(), ThresholdSlider()]
+    private var refusedClick: (value: Int, reason: String)?
     var firstSlider: NSSlider { sliders[0] }
     var onChange: ((Double, Double) -> Void)?
     var onLimit: ((String?) -> Void)?
@@ -78,10 +99,24 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
                 guard let self else { return }
                 change(values[index] + delta, at: index)
             }
-            slider.trackingEnded = { [weak self] in self?.onLimit?(nil) }
+            slider.aim = { [weak self] position in
+                guard let self else { return position }
+                let result = resolve(Self.tick(at: position), at: index)
+                refusedClick = result.reason.map { (result.value, $0) }
+                return Double(result.value)
+            }
+            slider.trackingEnded = { [weak self] in
+                guard let self else { return }
+                // A refused click is over at once, so its reason has to outlast the click.
+                onLimit?(refusedClick?.value == values[index] ? refusedClick?.reason : nil)
+                refusedClick = nil
+                // Safety net for a glide that is still running when the mouse is released.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.updateControls() }
+            }
             let line = NSStackView(views: [label, slider, readout])
             line.alignment = .centerY
             line.spacing = 10
+            line.edgeInsets.left = ResourceRuleRow.indent
             addArrangedSubview(line)
             line.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
@@ -101,11 +136,13 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
     }
 
     @objc private func drag(_ sender: NSSlider) {
-        change(Int((sender.doubleValue / 5).rounded()) * 5, at: sender.tag)
+        change(Self.tick(at: sender.doubleValue), at: sender.tag)
     }
 
-    private func change(_ proposed: Int, at index: Int) {
-        guard sliders[index].isEnabled else { updateControls(); return }
+    private static func tick(at position: Double) -> Int { Int((position / 5).rounded()) * 5 }
+
+    /// The closest value this slider may take, and why it is not the proposed one.
+    private func resolve(_ proposed: Int, at index: Int) -> (value: Int, reason: String?) {
         // A saved off-grid value can already be closer to its neighbour than the nearest legal tick.
         let floor = values[1] == 0 ? 0 : (values[1] / 5 + 1) * 5
         let ceiling = max(0, (values[0] - 1) / 5 * 5)
@@ -113,7 +150,13 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
         let value = index == 0 ? max(request, min(values[0], floor)) : min(request, max(values[1], ceiling))
         let limited = index == 0 ? request < floor : request > ceiling
         let key = index == 0 ? "notifications.component.firstMustExceedPercent" : "notifications.component.secondMustBeLowerPercent"
-        onLimit?(limited ? tr(key, arguments: ["\(values[1 - index])%"]) : nil)
+        return (value, limited ? tr(key, arguments: ["\(values[1 - index])%"]) : nil)
+    }
+
+    private func change(_ proposed: Int, at index: Int) {
+        guard sliders[index].isEnabled else { updateControls(); return }
+        let (value, reason) = resolve(proposed, at: index)
+        onLimit?(reason)
         let previous = values[index]
         values[index] = value
         updateControls()

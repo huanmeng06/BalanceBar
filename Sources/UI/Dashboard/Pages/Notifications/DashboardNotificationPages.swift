@@ -16,6 +16,7 @@ final class DashboardNotificationPages: NSObject {
     private let container = NSView()
     private var applyScopeEnabled: ((Bool) -> Void)?
     private weak var providerBulkButton: NSButton?
+    private weak var providerDisclosureButton: NSButton?
     private weak var permissionBanner: NotificationPermissionBanner?
     private var providerPresentation: [String: (descriptors: [BalanceNotificationResourceDescriptor], stale: Bool, custom: Bool)] = [:]
     private var currentPage: NSView?
@@ -119,7 +120,7 @@ final class DashboardNotificationPages: NSObject {
         guard parts.count != 5 || resource != nil else { return true }
         setExpanded(true, agent: agent, providerID: providerID)
         provider.isExpanded = true
-        updateProviderSubtitle(provider, agent: agent, providerID: providerID)
+        updateDisclosureButton()
         let target = resource.map { $0 as NSView } ?? provider
         container.layoutSubtreeIfNeeded()
         target.scrollToVisible(target.bounds)
@@ -140,6 +141,7 @@ final class DashboardNotificationPages: NSObject {
         pauseMenu = nil
         applyScopeEnabled = nil
         providerBulkButton = nil
+        providerDisclosureButton = nil
         permissionBanner = nil
         providerPresentation.removeAll()
         agentRows.removeAll()
@@ -310,21 +312,26 @@ final class DashboardNotificationPages: NSObject {
         }
         let heading = tr("notifications.provider_rules")
         let empty = providers.isEmpty ? makeEmptyState(agent) : nil
-        var bulkButton: NSButton?
+        var headerButtons: [NSButton] = []
         if let empty {
             sections.append(SettingsSectionView(title: heading, contentViews: [empty]))
         } else {
+            let disclosure = NSButton(title: "", target: self, action: #selector(toggleAllDisclosures))
             let button = NSButton(title: "", target: self, action: #selector(toggleAllProviders))
-            DashboardMenuPage.configureQuotaColorResetButton(button)
-            button.controlSize = .small
-            button.setAccessibilityLabel(tr("notifications.providers_all_off"))
-            bulkButton = button
+            headerButtons = [disclosure, button]
+            for button in headerButtons {
+                DashboardMenuPage.configureQuotaColorResetButton(button)
+                button.controlSize = .small
+            }
+            providerDisclosureButton = disclosure
             providerBulkButton = button
             let providerRowsForPage = providers.map { makeProviderRow(agent: agent, provider: $0, settings: settings) }
-            let section = SettingsSectionView(title: heading, contentViews: providerRowsForPage, headerAccessory: button)
+            let section = SettingsSectionView(title: heading, contentViews: providerRowsForPage,
+                                              headerAccessory: NSStackView(views: headerButtons))
             section.usesIntrinsicHeight = false
             sections.append(section)
             updateBulkProviderButton(button, rows: providerRowsForPage)
+            updateDisclosureButton()
         }
 
         let restore = NSButton(title: tr("notifications.restore_all_button"), target: self, action: #selector(restoreAll))
@@ -338,7 +345,7 @@ final class DashboardNotificationPages: NSObject {
         applyScopeEnabled = { [weak self] enabled in
             let editable = enabled && settings.globalEnabled
             self?.providerRows.values.forEach { $0.isEnabled = editable }
-            bulkButton?.isEnabled = editable
+            headerButtons.forEach { $0.isEnabled = editable }
             empty?.arrangedSubviews.compactMap { $0 as? NSTextField }.forEach { $0.alphaValue = editable ? 1 : 0.42 }
             empty?.arrangedSubviews.compactMap { $0 as? NSButton }.forEach { $0.isEnabled = editable }
             restoreRow.setDependencyEnabled(editable)
@@ -387,7 +394,7 @@ final class DashboardNotificationPages: NSObject {
         row.onToggleExpanded = { [weak self, weak row] in
             guard let self, let row else { return }
             setExpanded(row.isExpanded, agent: agent, providerID: id)
-            updateProviderSubtitle(row, agent: agent, providerID: id)
+            updateDisclosureButton()
             DashboardKeyViewLoop.invalidate(row.window)
         }
         row.onSwitchChanged = { [weak self, weak row] enabled in
@@ -419,6 +426,20 @@ final class DashboardNotificationPages: NSObject {
         DashboardKeyViewLoop.invalidate(button.window)
     }
 
+    @objc private func toggleAllDisclosures() {
+        guard let agent, let button = providerDisclosureButton, button.isEnabled else { return }
+        let expand = !providerRows.values.contains { $0.isExpanded }
+        NotificationProviderDisclosureRow.setExpanded(expand, rows: Array(providerRows.values))
+        for id in providerRows.keys { setExpanded(expand, agent: agent, providerID: id) }
+        updateDisclosureButton()
+        DashboardKeyViewLoop.invalidate(button.window)
+    }
+
+    private func updateDisclosureButton() {
+        let expanded = providerRows.values.contains { $0.isExpanded }
+        providerDisclosureButton?.title = tr(expanded ? "notifications.providers_collapse_all" : "notifications.providers_expand_all")
+    }
+
     private func updateBulkProviderButton(_ button: NSButton?, rows: [NotificationProviderDisclosureRow]) {
         guard let button else { return }
         let enabled = rows.contains { $0.isOn }
@@ -445,15 +466,15 @@ final class DashboardNotificationPages: NSObject {
         row.subtitleUsesWarningColor = row.isOn && stale
         if !row.isOn {
             row.subtitle = tr("notifications.scope_off")
-        } else if row.isExpanded && !stale && !descriptors.isEmpty {
-            row.subtitle = ""
         } else if stale {
-            row.subtitle = providerFailureReason(agent: agent, providerID: providerID)
+            let reason = providerFailureReason(agent: agent, providerID: providerID)
+            let onlyQuota = descriptors.count == 1 && descriptors[0].kind == .quotaPercent ? resourceTitle(descriptors[0]) : nil
+            row.subtitle = [onlyQuota, reason].compactMap { $0 }.joined(separator: " · ")
         } else if descriptors.isEmpty {
             row.subtitle = tr("notifications.provider_waiting")
         } else {
             let summaries = descriptors.map { descriptor in
-                let value = currentText(descriptor, stale: false)
+                let value = currentText(descriptor)
                 let name: String
                 switch descriptor.key.resourceID {
                 case "five-hour": name = tr("notifications.five_hour_short")
@@ -462,7 +483,9 @@ final class DashboardNotificationPages: NSObject {
                 }
                 return "\(name) \(value)"
             }
-            let source = tr(custom ? "notifications.provider_custom" : "notifications.follows_default")
+            let source = custom ? tr("notifications.provider_custom")
+                : descriptors.count == 1 && borrowsFiveHourDefault(descriptors[0])
+                ? tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)]) : tr("notifications.follows_default")
             row.subtitle = (summaries + [source]).joined(separator: " · ")
             if custom { row.accentSubtitleSuffix(source) }
         }
@@ -474,7 +497,7 @@ final class DashboardNotificationPages: NSObject {
     ) {
         let descriptors = providerPresentation[providerID]?.descriptors ?? []
         resourceRows = resourceRows.filter { $0.key.providerID != providerID }
-        let views: [NSView] = descriptors.map { descriptor in
+        let views: [ResourceRuleRow] = descriptors.map { descriptor in
             let key = descriptor.key
             let row = ResourceRuleRow(title: resourceTitle(descriptor), kind: descriptor.kind, unit: descriptor.unit)
             resourceRows[key] = row
@@ -523,6 +546,11 @@ final class DashboardNotificationPages: NSObject {
             }
             return row
         }
+        // One resource is already named in the summary line. Repeat names only to tell several apart.
+        let onlyRow = views.count == 1 ? views[0] : nil
+        onlyRow?.removeHeading { [weak provider] in provider?.notice = $0 }
+        provider.notice = nil
+        provider.headerAccessory = onlyRow?.restoreButton
         let messages = NotificationProviderMessages(showsWaiting: views.isEmpty)
         let stack = NSStackView(views: [messages] + views)
         stack.spacing = NotificationProviderMessages.spacing
@@ -572,15 +600,16 @@ final class DashboardNotificationPages: NSObject {
         let defaults = settings.defaultRule(for: key, kind: descriptor.kind, unit: descriptor.unit)
         let stored = settings.rule(for: key) ?? defaults
         let rule = stored.usesGlobalDefaults ? defaults : stored
-        let stale = providerPresentation[key.providerID]?.stale ?? false
-        let value = currentText(descriptor, stale: stale)
-        let currentKey = descriptor.kind == .balance ? "notifications.current_balance" : "notifications.current_remaining_full"
-        var detail = value == "—" ? value : tr(currentKey, arguments: [value])
-        if stored.usesGlobalDefaults, descriptor.kind == .quotaPercent, !["five-hour", "weekly"].contains(key.resourceID) {
-            detail += " · " + tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)])
-        }
+        // The provider summary above already shows every current value.
+        let detail = stored.usesGlobalDefaults && borrowsFiveHourDefault(descriptor)
+            ? tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)]) : ""
         row.apply(first: rule.firstThreshold, second: rule.secondEnabled ? rule.secondThreshold : 0,
                   detail: detail, canRestore: !stored.usesGlobalDefaults)
+    }
+
+    /// Quotas without a default of their own use the 5-hour one, which the page has to say.
+    private func borrowsFiveHourDefault(_ descriptor: BalanceNotificationResourceDescriptor) -> Bool {
+        descriptor.kind == .quotaPercent && !["five-hour", "weekly"].contains(descriptor.key.resourceID)
     }
 
     private func resourceTitle(_ descriptor: BalanceNotificationResourceDescriptor) -> String {
@@ -592,8 +621,8 @@ final class DashboardNotificationPages: NSObject {
         }
     }
 
-    private func currentText(_ descriptor: BalanceNotificationResourceDescriptor, stale: Bool) -> String {
-        guard !stale, let value = descriptor.value else { return "—" }
+    private func currentText(_ descriptor: BalanceNotificationResourceDescriptor) -> String {
+        guard let value = descriptor.value else { return "—" }
         return descriptor.kind == .quotaPercent ? ResourceRuleRow.percent(value)
             : ResourceRuleRow.balance(value, unit: descriptor.unit, fixedDecimals: true)
     }

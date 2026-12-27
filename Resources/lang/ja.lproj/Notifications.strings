@@ -21,14 +21,14 @@
 "notifications.pause_none" = "一時停止しない";
 "notifications.pause_status" = "%1$@まで一時停止";
 "notifications.reminder_rules" = "デフォルトルール";
-"notifications.global_rules_hint" = "残量が設定値を下回ると通知します。0 にすると通知しません。各 Agent で個別に設定していない利用枠には、このデフォルトのルールが適用されます。";
+"notifications.global_rules_hint" = "残量が設定値を下回ると通知します。0 にすると通知しません。通常はすべてのプロバイダにこのルールが適用され、個別に設定することもできます。";
 "notifications.five_hour_reminder" = "5 時間クォータ";
 "notifications.seven_day_reminder" = "7 日間クォータ";
 "notifications.balance_reminder" = "API 残高";
 "notifications.agent_follows_global" = "既定のルールを使用";
 
 "notifications.permission_state" = "システム通知はオフです";
-"notifications.agent_page_description" = "カスタムルールのないクォータには「通知」ページの既定ルールが適用されます。";
+"notifications.agent_page_description" = "通常は「通知」ページのルールが適用されます。下で個別に設定することもできます。";
 "notifications.restore_default_rules_title" = "既定のルールに戻す";
 "notifications.restore_default_rules_detail" = "すべてのプロバイダーのカスタムルールが削除されます。";
 "notifications.restore_default_rules_message" = "%1$@の既定のルールに戻しますか？";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "既定（%1$@と同じ）";
 "notifications.five_hour_short" = "5 時間";
 "notifications.seven_day_short" = "7 日間";
-"notifications.current_balance" = "現在 %1$@";
-"notifications.current_remaining_full" = "現在の残り %1$@";
 "notifications.restore_all_detail" = "%1$@のカスタムルールをすべて削除します";
 "notifications.restore_all_button" = "復元…";
 "notifications.empty_title" = "%1$@のプロバイダーなし";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "オフ";
 "notifications.providers_all_on" = "すべてオン";
 "notifications.providers_all_off" = "すべてオフ";
+"notifications.providers_expand_all" = "すべて展開";
+"notifications.providers_collapse_all" = "すべて折りたたむ";

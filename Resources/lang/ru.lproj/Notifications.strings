@@ -21,14 +21,14 @@
 "notifications.pause_none" = "Не приостанавливать";
 "notifications.pause_status" = "Пауза до %1$@";
 "notifications.reminder_rules" = "Правила по умолчанию";
-"notifications.global_rules_hint" = "Вы получите напоминание, когда остаток станет меньше заданного значения. Укажите 0, чтобы отключить напоминание. Эти правила применяются к квотам без собственных настроек в Agent.";
+"notifications.global_rules_hint" = "Вы получите напоминание, когда остаток станет меньше заданного значения. Укажите 0, чтобы отключить напоминание. По умолчанию эти правила действуют для всех провайдеров, но каждого можно настроить отдельно.";
 "notifications.five_hour_reminder" = "Квота на 5 часов";
 "notifications.seven_day_reminder" = "Квота на 7 дней";
 "notifications.balance_reminder" = "Баланс API";
 "notifications.agent_follows_global" = "Действуют правила по умолчанию";
 
 "notifications.permission_state" = "Системные уведомления выключены";
-"notifications.agent_page_description" = "Для квот без собственных правил используются значения по умолчанию на странице уведомлений.";
+"notifications.agent_page_description" = "По умолчанию действуют правила со страницы уведомлений. Ниже можно настроить каждого провайдера отдельно.";
 "notifications.restore_default_rules_title" = "Восстановить правила по умолчанию";
 "notifications.restore_default_rules_detail" = "Собственные правила всех провайдеров будут удалены.";
 "notifications.restore_default_rules_message" = "Восстановить правила по умолчанию для %1$@?";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "По умолчанию (как для %1$@)";
 "notifications.five_hour_short" = "5 часов";
 "notifications.seven_day_short" = "7 дней";
-"notifications.current_balance" = "Сейчас %1$@";
-"notifications.current_remaining_full" = "Сейчас осталось %1$@";
 "notifications.restore_all_detail" = "Удаляет все собственные правила для %1$@";
 "notifications.restore_all_button" = "Восстановить…";
 "notifications.empty_title" = "Нет провайдеров %1$@";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "Выкл.";
 "notifications.providers_all_on" = "Включить все";
 "notifications.providers_all_off" = "Выключить все";
+"notifications.providers_expand_all" = "Развернуть все";
+"notifications.providers_collapse_all" = "Свернуть все";

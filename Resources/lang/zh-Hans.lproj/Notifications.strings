@@ -21,14 +21,14 @@
 "notifications.pause_none" = "不暂停";
 "notifications.pause_status" = "已暂停，%1$@ 恢复";
 "notifications.reminder_rules" = "默认规则";
-"notifications.global_rules_hint" = "剩余低于设定值时提醒，设为 0 即不提醒。各 Agent 中未自定义的额度使用这些规则。";
+"notifications.global_rules_hint" = "剩余低于设定值时提醒，设为 0 则不提醒。服务商默认用这套规则，也可单独设置。";
 "notifications.five_hour_reminder" = "5 小时额度";
 "notifications.seven_day_reminder" = "7 日额度";
 "notifications.balance_reminder" = "API 余额";
 "notifications.agent_follows_global" = "使用默认规则";
 
 "notifications.permission_state" = "系统通知已关闭";
-"notifications.agent_page_description" = "未自定义的额度使用通知首页的默认规则。";
+"notifications.agent_page_description" = "默认使用通知首页的规则，也可以在下面单独设置";
 "notifications.restore_default_rules_title" = "恢复默认规则";
 "notifications.restore_default_rules_detail" = "所有服务商的自定义设置都会被移除。";
 "notifications.restore_default_rules_message" = "要恢复 %1$@ 的默认规则吗？";
@@ -41,8 +41,8 @@
 "notifications.component.secondTitle" = "再次提醒：余额低于";
 "notifications.component.invalidAmount" = "请输入不小于 0 的金额，最多两位小数";
 "notifications.component.secondMustBeLowerValue" = "需低于提醒金额 %1$@";
-"notifications.component.firstMustExceedPercent" = "需高于「再次提醒」的 %1$@";
-"notifications.component.secondMustBeLowerPercent" = "需低于「提醒」的 %1$@";
+"notifications.component.firstMustExceedPercent" = "需高于“再次提醒”的 %1$@";
+"notifications.component.secondMustBeLowerPercent" = "需低于“提醒”的 %1$@";
 "notifications.component.firstMustExceedValue" = "需高于再次提醒金额 %1$@";
 "notifications.component.openSettings" = "打开系统设置";
 "notifications.component.permissionTitle" = "系统通知已关闭";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "默认（同 %1$@）";
 "notifications.five_hour_short" = "5 小时";
 "notifications.seven_day_short" = "7 日";
-"notifications.current_balance" = "当前 %1$@";
-"notifications.current_remaining_full" = "当前剩余 %1$@";
 "notifications.restore_all_detail" = "清除 %1$@ 的所有自定义设置";
 "notifications.restore_all_button" = "恢复…";
 "notifications.empty_title" = "没有 %1$@ 服务商";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "不提醒";
 "notifications.providers_all_on" = "全部打开";
 "notifications.providers_all_off" = "全部关闭";
+"notifications.providers_expand_all" = "全部展开";
+"notifications.providers_collapse_all" = "全部收起";

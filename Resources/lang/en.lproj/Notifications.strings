@@ -21,14 +21,14 @@
 "notifications.pause_none" = "Don’t pause";
 "notifications.pause_status" = "Paused until %1$@";
 "notifications.reminder_rules" = "Default rules";
-"notifications.global_rules_hint" = "You’ll be reminded when the remaining amount falls below the value you set. Set to 0 to turn off. Quotas without custom rules in an Agent use these defaults.";
+"notifications.global_rules_hint" = "You’ll be reminded when the remaining amount falls below these values. Set 0 to turn a reminder off. All providers use these rules by default, and you can also set each one separately.";
 "notifications.five_hour_reminder" = "5-hour quota";
 "notifications.seven_day_reminder" = "7-day quota";
 "notifications.balance_reminder" = "API balance";
 "notifications.agent_follows_global" = "Using default rules";
 
 "notifications.permission_state" = "System notifications are off";
-"notifications.agent_page_description" = "Quotas without custom rules use the defaults on the Notifications page.";
+"notifications.agent_page_description" = "Uses the rules on the Notifications page by default. You can also set each provider below.";
 "notifications.restore_default_rules_title" = "Restore default rules";
 "notifications.restore_default_rules_detail" = "Custom rules for all providers will be removed.";
 "notifications.restore_default_rules_message" = "Restore default rules for %1$@?";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "Default (same as %1$@)";
 "notifications.five_hour_short" = "5-hour";
 "notifications.seven_day_short" = "7-day";
-"notifications.current_balance" = "Current %1$@";
-"notifications.current_remaining_full" = "Currently remaining: %1$@";
 "notifications.restore_all_detail" = "Removes all custom rules for %1$@";
 "notifications.restore_all_button" = "Restore…";
 "notifications.empty_title" = "No %1$@ providers";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "Off";
 "notifications.providers_all_on" = "Turn all on";
 "notifications.providers_all_off" = "Turn all off";
+"notifications.providers_expand_all" = "Expand all";
+"notifications.providers_collapse_all" = "Collapse all";

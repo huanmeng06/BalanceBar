@@ -2,6 +2,9 @@ import AppKit
 import QuartzCore
 
 final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
+    /// How far "Remind" and "Remind again" sit inside the title above them, for sliders and amounts alike.
+    static let indent: CGFloat = 18
+
     let heading: SettingsRowView
     let quotaSliders: QuotaThresholdSliders?
     let balanceFields: BalanceThresholdFields?
@@ -13,7 +16,9 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     private let unit: String?
     private var currentText = ""
     private var limitTimer: Timer?
+    private var showLimitElsewhere: ((String?) -> Void)?
     private var editingEnabled = true
+    private let body: NSStackView
     var pendingEdits = 0
 
     var onChange: ((Double, Double) -> Void)?
@@ -36,13 +41,12 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         current.font = .systemFont(ofSize: 12)
         current.textColor = .secondaryLabelColor
         heading = SettingsRowView(title: title, titleAccessory: current, accessoryView: slot,
-                                  minimumHeight: 25, bottomPadding: 4, alignAccessoryWithTitle: true)
+                                  minimumHeight: 25, bottomPadding: kind == .balance ? 7 : 4, alignAccessoryWithTitle: true)
+        // Balance rows explain their limits in place, beside the amount.
         let keys = kind == .quotaPercent
-            ? ["notifications.component.firstMustExceedPercent", "notifications.component.secondMustBeLowerPercent"]
-            : ["notifications.component.firstMustExceedValue", "notifications.component.secondMustBeLowerValue"]
-        let sample = kind == .quotaPercent ? "100%" : Self.balance(9999.99, unit: unit)
+            ? ["notifications.component.firstMustExceedPercent", "notifications.component.secondMustBeLowerPercent"] : []
         limitSamples = keys.map { key in
-            let label = notificationLabel(tr(key, arguments: [sample]), wraps: true)
+            let label = notificationLabel(tr(key, arguments: ["100%"]), wraps: true)
             label.font = .systemFont(ofSize: 12)
             return label
         }
@@ -61,6 +65,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             balanceFields = fields
             quotaSliders = nil
         }
+        body = NSStackView(views: [editor])
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
@@ -69,18 +74,15 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         addArrangedSubview(heading)
         heading.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         let inset = SettingsRowView.horizontalPadding
-        let body = NSStackView(views: [editor])
         body.orientation = .vertical
-        body.edgeInsets = NSEdgeInsets(top: 0, left: inset, bottom: SettingsRowView.verticalPadding, right: inset)
+        body.edgeInsets = NSEdgeInsets(top: 0, left: inset, bottom: kind == .balance ? 4 : SettingsRowView.verticalPadding, right: inset)
         addArrangedSubview(body)
         body.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         editor.widthAnchor.constraint(equalTo: widthAnchor, constant: -2 * inset).isActive = true
         let change: (Double, Double) -> Void = { [weak self] first, second in self?.onChange?(first, second) }
-        let limit: (String?) -> Void = { [weak self] message in self?.showLimit(message) }
         quotaSliders?.onChange = change
         balanceFields?.onChange = change
-        quotaSliders?.onLimit = limit
-        balanceFields?.onLimit = limit
+        quotaSliders?.onLimit = { [weak self] message in self?.showLimit(message) }
         restoreButton.target = self
         restoreButton.action = #selector(restore)
         restoreButton.setAccessibilityLabel("\(title), \(restoreButton.title)")
@@ -89,7 +91,17 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// For a provider whose own summary already names its only resource. Its header takes the restore
+    /// button and shows the limits. An empty heading left in place would keep remeasuring itself.
+    func removeHeading(showingLimitsWith show: @escaping (String?) -> Void) {
+        heading.removeFromSuperview()
+        showLimitElsewhere = show
+        body.edgeInsets.top = 10
+        if balanceFields != nil { body.edgeInsets.bottom = 0 }
+    }
+
     override func layout() {
+        guard heading.superview != nil else { super.layout(); return }
         // Allow long translations to wrap beside the title. Reserve the space before tracking starts.
         let available = bounds.width - 2 * SettingsRowView.horizontalPadding - SettingsRowView.contentSpacing
             - restoreButton.fittingSize.width - SettingsRowView.titleAccessorySpacing
@@ -122,8 +134,9 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     private func showLimit(_ message: String?) {
         limitTimer?.invalidate()
         limitTimer = nil
+        showLimitElsewhere?(message)
         let text = message ?? currentText
-        if current.stringValue != text {
+        if showLimitElsewhere == nil, current.stringValue != text {
             current.stringValue = text
             heading.invalidateAfterContentChange()
         }

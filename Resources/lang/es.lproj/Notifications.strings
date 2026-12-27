@@ -21,14 +21,14 @@
 "notifications.pause_none" = "No pausar";
 "notifications.pause_status" = "En pausa hasta %1$@";
 "notifications.reminder_rules" = "Reglas predeterminadas";
-"notifications.global_rules_hint" = "Recibirás un aviso cuando la cantidad restante sea inferior al valor indicado. Usa 0 para desactivar el aviso. Las cuotas sin reglas personalizadas en un Agent usan estos valores predeterminados.";
+"notifications.global_rules_hint" = "Recibirás un aviso cuando la cantidad restante sea inferior al valor indicado. Usa 0 para desactivar el aviso. Estas reglas se aplican de forma predeterminada a todos los proveedores. También puedes ajustar cada uno por separado.";
 "notifications.five_hour_reminder" = "Cuota de 5 horas";
 "notifications.seven_day_reminder" = "Cuota de 7 días";
 "notifications.balance_reminder" = "Saldo de API";
 "notifications.agent_follows_global" = "Usa las reglas predeterminadas";
 
 "notifications.permission_state" = "Las notificaciones del sistema están desactivadas";
-"notifications.agent_page_description" = "Las cuotas sin reglas personalizadas usan las reglas predeterminadas de Notificaciones.";
+"notifications.agent_page_description" = "De forma predeterminada se aplican las reglas de Notificaciones. También puedes ajustar cada proveedor abajo.";
 "notifications.restore_default_rules_title" = "Restaurar reglas predeterminadas";
 "notifications.restore_default_rules_detail" = "Se eliminarán las reglas personalizadas de todos los proveedores.";
 "notifications.restore_default_rules_message" = "¿Restaurar las reglas predeterminadas de %1$@?";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "Predeterminado (igual que %1$@)";
 "notifications.five_hour_short" = "5 horas";
 "notifications.seven_day_short" = "7 días";
-"notifications.current_balance" = "Actual %1$@";
-"notifications.current_remaining_full" = "Restante actual: %1$@";
 "notifications.restore_all_detail" = "Elimina todas las reglas personalizadas de %1$@";
 "notifications.restore_all_button" = "Restaurar…";
 "notifications.empty_title" = "No hay proveedores de %1$@";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "Desactivado";
 "notifications.providers_all_on" = "Activar todo";
 "notifications.providers_all_off" = "Desactivar todo";
+"notifications.providers_expand_all" = "Expandir todo";
+"notifications.providers_collapse_all" = "Contraer todo";

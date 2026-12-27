@@ -11,105 +11,175 @@ protocol NotificationProviderRowContent: AnyObject {
     func setProviderRowEnabled(_ enabled: Bool)
 }
 
+/// One "Remind" amount, laid out like a value row in System Settings. The whole row is the
+/// text input: there is no bezel, focus ring or background, only the caret and the selection.
+final class BalanceAmountRow: NSView, DashboardTextInputRegion {
+    private static let minimumHeight: CGFloat = 37
+    static var offTitle: String { tr("notifications.component.offPlaceholder") }
+
+    let field: NSTextField
+    private let editor: DashboardSettingsComponents.CompactNumericFieldAccessory
+    private let label: NSTextField
+    private let message = notificationLabel("", wraps: true)
+    /// The currency symbol before the digits, or "Off" in place of an empty amount.
+    private let unitLabel = notificationLabel("")
+    private var unitTrailing: NSLayoutConstraint!
+    private var fieldWidth: CGFloat = 0
+    private var symbol = ""
+    private var messageTimer: Timer?
+    var messageText: String { message.isHidden ? "" : message.stringValue }
+
+    init(title: String, accessibilityTitle: String, index: Int, delegate: NSTextFieldDelegate) {
+        label = notificationLabel(title)
+        editor = DashboardSettingsComponents.makeNumericTextField(capacityTemplate: "0000000000.00", delegate: delegate)
+        field = editor.field
+        super.init(frame: .zero)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .regular)
+        field.isBezeled = false
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = font
+        field.tag = index
+        field.setAccessibilityLabel(accessibilityTitle)
+        field.setAccessibilityPlaceholderValue(Self.offTitle)
+        fieldWidth = DashboardSettingsComponents.compactNumericWidth(for: field, capacityTemplate: editor.capacityTemplate)
+        editor.setFieldWidth(fieldWidth)
+        label.font = .systemFont(ofSize: 14)
+        label.setAccessibilityElement(false)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        unitLabel.font = font
+        unitLabel.setAccessibilityElement(false)
+        message.font = .systemFont(ofSize: 12)
+        message.alignment = .right
+        message.isHidden = true
+        message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        message.setContentCompressionResistancePriority(.required, for: .vertical)
+        let separator = NSBox()
+        separator.boxType = .separator
+        for view in [separator, label, message, editor, unitLabel] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        unitTrailing = unitLabel.trailingAnchor.constraint(equalTo: trailingAnchor)
+        let naturalHeight = heightAnchor.constraint(equalToConstant: Self.minimumHeight)
+        naturalHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            separator.topAnchor.constraint(equalTo: topAnchor),
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor, constant: index == 0 ? 0 : ResourceRuleRow.indent),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+            separator.heightAnchor.constraint(equalToConstant: DashboardSettingsComponents.settingsSeparatorHeight),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ResourceRuleRow.indent),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            editor.trailingAnchor.constraint(equalTo: trailingAnchor),
+            editor.centerYAnchor.constraint(equalTo: centerYAnchor),
+            unitTrailing,
+            unitLabel.firstBaselineAnchor.constraint(equalTo: field.firstBaselineAnchor),
+            message.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 12),
+            message.trailingAnchor.constraint(equalTo: unitLabel.leadingAnchor, constant: -10),
+            message.centerYAnchor.constraint(equalTo: centerYAnchor),
+            heightAnchor.constraint(greaterThanOrEqualToConstant: Self.minimumHeight),
+            heightAnchor.constraint(greaterThanOrEqualTo: message.heightAnchor, constant: 6),
+            naturalHeight
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+    deinit { messageTimer?.invalidate() }
+
+    override func layout() {
+        super.layout()
+        // Wrapping is measured in the alignment rect, which is narrower than the frame.
+        let width = message.alignmentRect(forFrame: message.frame).width
+        if width > 0, abs(message.preferredMaxLayoutWidth - width) > 0.5 { message.preferredMaxLayoutWidth = width }
+    }
+
+    /// While editing, clicks on the digits still place the caret. Everywhere else the row answers.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return field.currentEditor() != nil && hit.isDescendant(of: field) ? hit : self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard field.currentEditor() == nil else { return }
+        // Leaving the other row first can change whether this one is available.
+        window?.makeFirstResponder(nil)
+        if field.isEnabled { field.selectText(nil) }
+    }
+
+    override func resetCursorRects() {
+        if field.isEnabled { addCursorRect(bounds, cursor: .iBeam) }
+    }
+
+    func update(available: Bool, symbol: String) {
+        self.symbol = symbol
+        let color: NSColor = available ? .labelColor : .disabledControlTextColor
+        label.textColor = color
+        field.textColor = color
+        if field.isEnabled != available {
+            field.isEnabled = available
+            window?.invalidateCursorRects(for: self)
+            DashboardKeyViewLoop.invalidate(window)
+        }
+        showUnit(for: field.currentEditor()?.string ?? field.stringValue)
+    }
+
+    /// Keeps the symbol against the digits without resizing the field under its editor.
+    /// "Off" is drawn here too: a field placeholder ignores the disabled color.
+    func showUnit(for input: String) {
+        let width = ceil(input.size(withAttributes: [.font: field.font ?? .systemFont(ofSize: 14)]).width)
+        unitLabel.stringValue = input.isEmpty ? Self.offTitle : symbol
+        unitLabel.textColor = !field.isEnabled ? .disabledControlTextColor : input.isEmpty ? .secondaryLabelColor : .labelColor
+        unitTrailing.constant = -min(width, fieldWidth)
+    }
+
+    func showMessage(_ text: String?, color: NSColor = .systemRed, for duration: TimeInterval? = nil) {
+        messageTimer?.invalidate()
+        messageTimer = nil
+        message.stringValue = text ?? ""
+        message.textColor = color
+        message.isHidden = text == nil
+        guard let text else { return }
+        // No frame marks the row, so the reason must not depend on seeing the color.
+        NSAccessibility.post(element: field, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue
+        ])
+        guard let duration else { return }
+        let timer = Timer(timeInterval: duration, repeats: false) { [weak self] _ in self?.showMessage(nil) }
+        messageTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+}
+
 final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, NotificationProviderRowContent {
+    private static let increment = 0.10
     private var values = [0.0, 0.0]
-    private var fields: [NSTextField] = []
-    private var labels: [NSTextField] = []
-    private var editors: [DashboardSettingsComponents.CompactNumericFieldAccessory] = []
-    private var steppers: [NSStepper] = []
-    private var currencyPrefixes: [NSTextField] = []
-    private let error = notificationLabel("", wraps: true)
+    private var rows: [BalanceAmountRow] = []
     private var editingEnabled = true
     private var unit: String?
-    private var errors: [Int: String] = [:]
-    var firstField: NSTextField { fields[0] }
-    var onLimit: ((String?) -> Void)?
+    var firstField: NSTextField { rows[0].field }
     var onChange: ((Double, Double) -> Void)?
 
     init(unit: String?) {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
-        spacing = 5
-
+        spacing = 0
         for index in 0...1 {
-            let title = tr(index == 0 ? "notifications.component.firstTitle" : "notifications.component.secondTitle")
-            let label = notificationLabel(tr(index == 0 ? .notificationAlert : .notificationAlertAgain), wraps: true)
-            label.font = .systemFont(ofSize: 14)
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            label.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            labels.append(label)
-            let currency = notificationLabel("")
-            currency.font = .systemFont(ofSize: NSFont.systemFontSize)
-            currency.textColor = .secondaryLabelColor
-            currency.setAccessibilityElement(false)
-            currencyPrefixes.append(currency)
-            let stepper = NSStepper()
-            stepper.controlSize = .regular
-            stepper.minValue = 0
-            stepper.maxValue = Double.greatestFiniteMagnitude
-            stepper.increment = 0.10
-            stepper.autorepeat = true
-            stepper.isContinuous = true
-            stepper.valueWraps = false
-            stepper.tag = index
-            stepper.target = self
-            stepper.action = #selector(step(_:))
-            stepper.setAccessibilityLabel(title)
-            let editor = DashboardSettingsComponents.makeNumericTextField(
-                capacityTemplate: "0000.00", trailingViews: [stepper], delegate: self
+            let row = BalanceAmountRow(
+                title: tr(index == 0 ? .notificationAlert : .notificationAlertAgain),
+                accessibilityTitle: tr(index == 0 ? "notifications.component.firstTitle" : "notifications.component.secondTitle"),
+                index: index, delegate: self
             )
-            editor.setHuggingPriority(.required, for: .horizontal)
-            editor.addSubview(currency)
-            currency.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                currency.leadingAnchor.constraint(equalTo: editor.field.leadingAnchor, constant: 7),
-                currency.centerYAnchor.constraint(equalTo: editor.field.centerYAnchor)
-            ])
-            editor.setCustomSpacing(2, after: editor.field)
-            editors.append(editor)
-            editor.field.tag = index
-            editor.field.placeholderString = tr("notifications.component.offPlaceholder")
-            editor.field.setAccessibilityLabel(title)
-            editor.field.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(selectAmount(_:))))
-            fields.append(editor.field)
-            steppers.append(stepper)
-
-            let line = NSView()
-            for view in [label as NSView, editor] {
-                view.translatesAutoresizingMaskIntoConstraints = false
-                line.addSubview(view)
-            }
-            addArrangedSubview(line)
-            let minimumHeight = line.heightAnchor.constraint(equalTo: editor.heightAnchor)
-            minimumHeight.priority = .defaultHigh
-            NSLayoutConstraint.activate([
-                line.widthAnchor.constraint(equalTo: widthAnchor),
-                label.leadingAnchor.constraint(equalTo: line.leadingAnchor),
-                label.trailingAnchor.constraint(equalTo: editor.leadingAnchor, constant: -8),
-                editor.trailingAnchor.constraint(equalTo: line.trailingAnchor),
-                label.centerYAnchor.constraint(equalTo: line.centerYAnchor),
-                editor.centerYAnchor.constraint(equalTo: line.centerYAnchor),
-                line.heightAnchor.constraint(greaterThanOrEqualTo: label.heightAnchor),
-                line.heightAnchor.constraint(greaterThanOrEqualTo: editor.heightAnchor),
-                minimumHeight
-            ])
+            rows.append(row)
+            addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
-        editors[0].leadingAnchor.constraint(equalTo: editors[1].leadingAnchor).isActive = true
-        addArrangedSubview(error)
-        error.font = .systemFont(ofSize: 12)
-        error.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-        error.textColor = .systemRed
-        error.isHidden = true
         apply(first: 0, second: 0, unit: unit)
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    @objc private func selectAmount(_ click: NSClickGestureRecognizer) {
-        guard let field = click.view as? NSTextField, field.isEnabled else { return }
-        field.selectText(nil)
-    }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { discardDrafts() }
@@ -120,39 +190,18 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
         window?.makeFirstResponder(nil)
     }
 
-    override func layout() {
-        super.layout()
-        labels.forEach(updateWrapWidth)
-        updateWrapWidth(error)
-    }
-
-    private func updateWrapWidth(_ label: NSTextField) {
-        let width = label.bounds.width
-        guard width > 0, abs(label.preferredMaxLayoutWidth - width) > 0.5 else { return }
-        label.preferredMaxLayoutWidth = width
-    }
-
     func apply(first: Double, second: Double, unit: String?) {
         self.unit = unit
         values = [first, first > 0 ? second : 0]
-        let symbol = ResourceRuleRow.balanceSymbol(for: unit)
-        let widths = zip(editors, currencyPrefixes).map { editor, currency -> CGFloat in
-            let field = editor.field
-            let font = field.font ?? .systemFont(ofSize: NSFont.systemFontSize)
-            let baseWidth = DashboardSettingsComponents.compactNumericWidth(
-                for: field, capacityTemplate: editor.capacityTemplate
-            )
-            let symbolWidth = ceil(symbol.size(withAttributes: [.font: currency.font ?? font]).width)
-            let placeholderWidth = ceil((field.placeholderString ?? "").size(withAttributes: [.font: font]).width)
-            return max(baseWidth + symbolWidth + 10, placeholderWidth + 20)
-        }
-        let fieldWidth = widths.max() ?? 1
-        editors.forEach { $0.setFieldWidth(fieldWidth) }
         updateControls()
     }
 
     private func formattedInput(_ value: Double) -> String {
         value > 0 ? String(format: "%.2f", value) : ""
+    }
+
+    private func money(_ value: Double) -> String {
+        ResourceRuleRow.balance(value, unit: unit, fixedDecimals: true)
     }
 
     func setProviderRowEnabled(_ enabled: Bool) {
@@ -161,61 +210,40 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     }
 
     func discardDrafts() {
-        for field in fields where field.currentEditor() != nil { field.abortEditing() }
-        errors.removeAll()
-        showError(nil)
+        for row in rows {
+            if row.field.currentEditor() != nil { row.field.abortEditing() }
+            row.showMessage(nil)
+        }
         updateControls()
     }
 
     private func updateControls() {
-        for index in fields.indices {
+        for (index, row) in rows.enumerated() {
             let available = editingEnabled && (index == 0 || values[0] > 0)
-            let field = fields[index]
-            if !available {
-                if field.currentEditor() != nil { field.abortEditing() }
-                if errors.removeValue(forKey: index) != nil { showError(errors.values.first) }
-            }
-            if field.currentEditor() == nil && errors[index] == nil {
-                field.stringValue = formattedInput(values[index])
-            }
-            let input = field.currentEditor()?.string ?? field.stringValue
-            let prefix = currencyPrefixes[index]
-            prefix.stringValue = input.isEmpty ? "" : ResourceRuleRow.balanceSymbol(for: unit)
-            prefix.textColor = available ? .secondaryLabelColor : .disabledControlTextColor
-            labels[index].textColor = available ? .labelColor : .disabledControlTextColor
-            if field.isEnabled != available {
-                field.isEnabled = available
-                DashboardKeyViewLoop.invalidate(window)
-            }
-            steppers[index].isEnabled = available
-            steppers[index].doubleValue = values[index]
-            let value = values[index] == 0 ? tr("notifications.component.offPlaceholder")
-                : ResourceRuleRow.balance(values[index], unit: unit, fixedDecimals: true)
-            steppers[index].setAccessibilityValueDescription(value)
+            if !available, row.field.currentEditor() != nil { row.field.abortEditing() }
+            // A refresh must not replace what is being typed.
+            if row.field.currentEditor() == nil { row.field.stringValue = formattedInput(values[index]) }
+            row.update(available: available, symbol: ResourceRuleRow.balanceSymbol(for: unit))
+            row.field.setAccessibilityValueDescription(
+                values[index] == 0 ? BalanceAmountRow.offTitle : money(values[index])
+            )
         }
     }
 
-    @objc private func step(_ sender: NSStepper) {
-        let index = sender.tag
-        defer { sender.doubleValue = values[index] }
-        guard sender.doubleValue != values[index] else { return }
-        adjust(at: index, up: sender.doubleValue > values[index], shift: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
-    }
-
     private func adjust(at index: Int, up: Bool, shift: Bool) {
-        let field = fields[index]
-        guard field.isEnabled else { return }
-        if let editor = field.currentEditor(), !commit(amount(from: editor.string), at: index) { return }
-        guard errors[index] == nil else { return }
-        let delta = steppers[index].increment * (shift ? 10 : 1)
+        let row = rows[index]
+        guard row.field.isEnabled else { return }
+        if let editor = row.field.currentEditor(), !submit(editor.string, at: index) { return }
+        let delta = Self.increment * (shift ? 10 : 1)
         let proposed = max(0, ((values[index] + (up ? delta : -delta)) * 100).rounded() / 100)
-        if index == 0, proposed == 0, values[1] > 0 {
-            onLimit?(tr("notifications.component.firstMustExceedValue", arguments: [ResourceRuleRow.balance(values[1], unit: unit)]))
-        } else if let reason = validationError(proposed, at: index) {
-            onLimit?(reason)
+        let reason = index == 0 && proposed == 0 && values[1] > 0
+            ? tr("notifications.component.firstMustExceedValue", arguments: [money(values[1])])
+            : validationError(proposed, at: index)
+        if let reason {
+            row.showMessage(reason, color: .systemOrange, for: 1.8)
         } else {
-            onLimit?(nil)
-            commit(proposed, at: index)
+            row.showMessage(nil)
+            save(proposed, at: index)
         }
     }
 
@@ -232,84 +260,81 @@ final class BalanceThresholdFields: NSStackView, NSTextFieldDelegate, Notificati
     private func validationError(_ amount: Double?, at index: Int) -> String? {
         guard let amount, amount >= 0, (amount * 100).isFinite else { return tr("notifications.component.invalidAmount") }
         if index == 0, amount > 0, amount <= values[1] {
-            return tr("notifications.component.firstMustExceedValue", arguments: [ResourceRuleRow.balance(values[1], unit: unit)])
+            return tr("notifications.component.firstMustExceedValue", arguments: [money(values[1])])
         }
         if index == 1, amount > 0, amount >= values[0] {
-            return tr("notifications.component.secondMustBeLowerValue", arguments: [ResourceRuleRow.balance(values[0], unit: unit)])
+            return tr("notifications.component.secondMustBeLowerValue", arguments: [money(values[0])])
         }
         return nil
     }
 
-    private func showError(_ message: String?) {
-        error.stringValue = message ?? ""
-        error.isHidden = message == nil
+    /// Saves valid input. Otherwise keeps it in place with the reason, so it can be corrected.
+    private func submit(_ input: String, at index: Int) -> Bool {
+        let amount = amount(from: input)
+        let reason = validationError(amount, at: index)
+        rows[index].showMessage(reason)
+        guard let amount, reason == nil else { return false }
+        save(amount, at: index)
+        return true
     }
 
-    @discardableResult
-    private func commit(_ amount: Double?, at index: Int) -> Bool {
-        guard fields[index].isEnabled else { return false }
-        let message = validationError(amount, at: index)
-        errors[index] = message
-        showError(message ?? errors.values.first)
-        guard let amount, message == nil else { return false }
+    private func save(_ amount: Double, at index: Int) {
         let before = values
         values[index] = amount
         if values[0] == 0 { values[1] = 0 }
-        fields[index].currentEditor()?.string = formattedInput(amount)
+        rows[index].field.currentEditor()?.string = formattedInput(amount)
         updateControls()
         if before != values { onChange?(values[0], values[1]) }
-        return true
     }
 
     func controlTextDidChange(_ notification: Notification) {
         guard let field = notification.object as? NSTextField else { return }
-        let input = field.currentEditor()?.string ?? field.stringValue
-        currencyPrefixes[field.tag].stringValue = input.isEmpty ? "" : ResourceRuleRow.balanceSymbol(for: unit)
-        errors[field.tag] = nil
-        showError(errors.values.first)
-        onLimit?(nil)
+        rows[field.tag].showUnit(for: field.currentEditor()?.string ?? field.stringValue)
+        rows[field.tag].showMessage(nil)
     }
 
+    /// Leaving the row. An amount on screen outside editing is always the one in effect,
+    /// so rejected input goes back to the saved amount and the row says why.
     func controlTextDidEndEditing(_ notification: Notification) {
-        guard let field = notification.object as? NSTextField else { return }
-        if commit(amount(from: field.stringValue), at: field.tag) {
-            field.stringValue = formattedInput(values[field.tag])
+        guard let field = notification.object as? NSTextField, field.isEnabled else { return }
+        let index = field.tag
+        if let reason = validationError(amount(from: field.stringValue), at: index) {
+            rows[index].showMessage(reason, for: 4)
+        } else {
+            _ = submit(field.stringValue, at: index)
         }
+        field.stringValue = formattedInput(values[index])
+        rows[index].showUnit(for: field.stringValue)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        let index = control.tag
         switch commandSelector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if submit(textView.string, at: index) { window?.makeFirstResponder(nil) }
         case #selector(NSResponder.cancelOperation(_:)):
-            textView.string = formattedInput(values[control.tag])
-            fields[control.tag].stringValue = textView.string
-            errors[control.tag] = nil
-            showError(errors.values.first)
-            updateControls()
+            textView.string = formattedInput(values[index])
+            rows[index].showMessage(nil)
+            window?.makeFirstResponder(nil)
         case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)),
              #selector(NSResponder.moveUpAndModifySelection(_:)), #selector(NSResponder.moveDownAndModifySelection(_:)):
             let shiftUp = commandSelector == #selector(NSResponder.moveUpAndModifySelection(_:))
             let shiftDown = commandSelector == #selector(NSResponder.moveDownAndModifySelection(_:))
             let up = shiftUp || commandSelector == #selector(NSResponder.moveUp(_:))
             let shift = shiftUp || shiftDown || NSApp.currentEvent?.modifierFlags.contains(.shift) == true
-            adjust(at: control.tag, up: up, shift: shift)
+            adjust(at: index, up: up, shift: shift)
         default: return false
         }
         return true
     }
 
-    var isSecondEnabledForTesting: Bool { fields[1].isEnabled }
-    var errorForTesting: String { error.stringValue }
+    var isSecondEnabledForTesting: Bool { rows[1].field.isEnabled }
+    func messageForTesting(second: Bool) -> String { rows[second ? 1 : 0].messageText }
+    /// Types an amount, then leaves the row.
     func enterForTesting(_ input: String, second: Bool) {
-        let field = fields[second ? 1 : 0]
+        let field = rows[second ? 1 : 0].field
         field.stringValue = input
         controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
-    }
-
-    func stepForTesting(second: Bool, up: Bool) {
-        let stepper = steppers[second ? 1 : 0]
-        guard stepper.isEnabled else { return }
-        stepper.doubleValue = max(stepper.minValue, stepper.doubleValue + (up ? stepper.increment : -stepper.increment))
-        stepper.sendAction(stepper.action, to: stepper.target)
     }
 }
 
@@ -322,19 +347,30 @@ final class NotificationProviderMessages: NSStackView, NotificationProviderRowCo
 
     static let spacing: CGFloat = 7
 
+    /// Extra inset that lines the copy up with the summary text beside a warning icon.
+    var textIndent: CGFloat = 0 {
+        didSet {
+            edgeInsets.left = SettingsRowView.horizontalPadding + textIndent
+            textWidth?.constant = -(2 * SettingsRowView.horizontalPadding + textIndent)
+            needsLayout = true
+        }
+    }
+    private var textWidth: NSLayoutConstraint?
+
     init(showsWaiting: Bool) {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
         spacing = Self.spacing
-        edgeInsets.left = SettingsRowView.horizontalPadding
+        edgeInsets = NSEdgeInsets(top: 10, left: SettingsRowView.horizontalPadding, bottom: 5, right: 0)
         detachesHiddenViews = true
         if showsWaiting {
             let waiting = notificationLabel(tr("notifications.no_resource_data"), wraps: true)
             waiting.textColor = .secondaryLabelColor
             waiting.font = .systemFont(ofSize: 12)
             addArrangedSubview(waiting)
-            waiting.widthAnchor.constraint(equalTo: widthAnchor, constant: -SettingsRowView.horizontalPadding).isActive = true
+            textWidth = waiting.widthAnchor.constraint(equalTo: widthAnchor, constant: -2 * SettingsRowView.horizontalPadding)
+            textWidth?.isActive = true
         } else {
             isHidden = true
         }
@@ -344,7 +380,7 @@ final class NotificationProviderMessages: NSStackView, NotificationProviderRowCo
 
     override func layout() {
         super.layout()
-        let width = bounds.width - SettingsRowView.horizontalPadding
+        let width = bounds.width - 2 * SettingsRowView.horizontalPadding - textIndent
         guard width > 0 else { return }
         for case let label as NSTextField in arrangedSubviews where abs(label.preferredMaxLayoutWidth - width) > 0.5 {
             label.preferredMaxLayoutWidth = width
@@ -431,10 +467,53 @@ private final class NotificationProviderContentContainer: NSView {
     }
 }
 
+/// Moves every row that is opening or closing, then lays the window out once.
+private final class ProviderDisclosureClock: NSObject {
+    static let shared = ProviderDisclosureClock()
+    private var rows: [NotificationProviderDisclosureRow] = []
+    private var link: CADisplayLink?
+    private var timer: Timer?
+    private var lastTick: CFTimeInterval = 0
+
+    func add(_ row: NotificationProviderDisclosureRow) {
+        if !rows.contains(where: { $0 === row }) { rows.append(row) }
+        guard timer == nil else { return }
+        lastTick = CACurrentMediaTime()
+        let link = row.displayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        // Display links stop while the display sleeps or the window is off screen. Carry on without one.
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            guard let self, CACurrentMediaTime() - lastTick > 0.03 else { return }
+            tick()
+        }
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func remove(_ row: NotificationProviderDisclosureRow) {
+        rows.removeAll { $0 === row }
+        guard rows.isEmpty else { return }
+        link?.invalidate()
+        link = nil
+        timer?.invalidate()
+        timer = nil
+    }
+
+    @objc private func tick() {
+        lastTick = CACurrentMediaTime()
+        let moving = rows
+        moving.forEach { $0.stepDisclosure() }
+        moving.first?.window?.layoutIfNeeded()
+        moving.forEach { $0.followContent() }
+    }
+}
+
 final class NotificationProviderDisclosureRow: NSView {
     private static let disclosureSize: CGFloat = 16
     private static let headerSpacing: CGFloat = 7
     private static let titleInset = disclosureSize + headerSpacing
+    private static let accessorySpacing: CGFloat = 14
 
     private let disclosure = NSButton(title: "", target: nil, action: nil)
     private let chevron = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
@@ -445,17 +524,27 @@ final class NotificationProviderDisclosureRow: NSView {
     private let contentContainer = NotificationProviderContentContainer()
     private var clipHeight: NSLayoutConstraint!
     private var contentBottom: NSLayoutConstraint?
-    private var disclosureTimer: Timer?
-    private var defersSubtitle = false
+    private var disclosureTransition: (start: CFTimeInterval, height: CGFloat, angle: CGFloat, opacity: CGFloat)?
+    /// Follows the content into view while it opens. Off when many rows move together.
+    private var keepsContentVisible = false
+    private let accessorySlot = NSView()
+    private var accessoryObservation: NSKeyValueObservation?
     private let warning = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil) ?? NSImage())
     private var pressedHeader = false
     private var tagWidth: CGFloat = 0
+    private var accessoryWidth: CGFloat {
+        accessorySlot.isHidden ? 0 : accessorySlot.fittingSize.width + Self.accessorySpacing
+    }
     private var headerLine: NSView?
     var onToggleExpanded: (() -> Void)?
     var onSwitchChanged: ((Bool) -> Void)?
     var contentView: NSView? { didSet { installContentView() } }
+    /// A control for the expanded content, shown beside the switch only while expanded.
+    var headerAccessory: NSView? { didSet { installHeaderAccessory() } }
+    /// A short-lived reason shown in place of the summary.
+    var notice: String? { didSet { if notice != oldValue { showSubtitle() } } }
     var subtitle: String = "" {
-        didSet { subtitleCopy = nil; if !defersSubtitle { showSubtitle() } }
+        didSet { subtitleCopy = nil; showSubtitle() }
     }
     var isExpanded = false {
         didSet {
@@ -465,8 +554,9 @@ final class NotificationProviderDisclosureRow: NSView {
                     for case let row as ResourceRuleRow in stack.arrangedSubviews { row.balanceFields?.discardDrafts() }
                 }
             }
+            updateAccessoryVisibility()
             updateDisclosureAccessibility()
-            if disclosureTimer == nil && !defersSubtitle { finishDisclosure() }
+            if disclosureTransition == nil { finishDisclosure() }
         }
     }
     var isOn = true {
@@ -490,13 +580,13 @@ final class NotificationProviderDisclosureRow: NSView {
         guard range.location != NSNotFound else { return }
         copy.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: range)
         subtitleCopy = copy
-        if !defersSubtitle { subtitleLabel.attributedStringValue = copy }
+        showSubtitle()
     }
     private var subtitleCopy: NSAttributedString?
 
     private func showSubtitle() {
-        subtitleLabel.stringValue = subtitle
-        if let subtitleCopy, subtitleCopy.string == subtitle {
+        subtitleLabel.stringValue = notice ?? subtitle
+        if notice == nil, let subtitleCopy, subtitleCopy.string == subtitle {
             subtitleLabel.attributedStringValue = subtitleCopy
         }
         subtitleLine.isHidden = subtitle.isEmpty
@@ -541,11 +631,13 @@ final class NotificationProviderDisclosureRow: NSView {
         }
         tagLabel.isHidden = tag == nil
         if tag != nil { tagWidth = tagLabel.fittingSize.width + Self.headerSpacing }
-        let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), toggle])
+        accessorySlot.isHidden = true
+        let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), accessorySlot, toggle])
         titleLine.orientation = .horizontal
         titleLine.distribution = .fill
         titleLine.alignment = .centerY
         titleLine.spacing = Self.headerSpacing
+        titleLine.setCustomSpacing(Self.accessorySpacing, after: accessorySlot)
         titleLine.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
         subtitleLabel.isHidden = subtitle.isEmpty
         warning.contentTintColor = .systemOrange
@@ -587,11 +679,16 @@ final class NotificationProviderDisclosureRow: NSView {
         finishDisclosure()
     }
 
-    deinit { disclosureTimer?.invalidate() }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, disclosureTransition != nil { finishDisclosure() }
+        super.viewWillMove(toWindow: newWindow)
+    }
 
     required init?(coder: NSCoder) { nil }
     private func isHeader(_ point: NSPoint) -> Bool {
         guard let headerLine, bounds.contains(point), !toggle.convert(toggle.bounds, to: self).contains(point) else { return false }
+        if let headerAccessory, !headerAccessory.isHiddenOrHasHiddenAncestor,
+           headerAccessory.convert(headerAccessory.bounds, to: self).contains(point) { return false }
         var frame = headerLine.convert(headerLine.bounds, to: self)
         if !subtitleLine.isHidden { frame = frame.union(subtitleLine.convert(subtitleLine.bounds, to: self)) }
         return frame.contains(point)
@@ -614,56 +711,71 @@ final class NotificationProviderDisclosureRow: NSView {
 
     @objc private func toggleExpanded() {
         guard isEnabled else { return }
-        guard let window, window.isVisible, contentView != nil,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            disclosureTimer?.invalidate()
-            disclosureTimer = nil
-            defersSubtitle = false
-            isExpanded.toggle()
-            onToggleExpanded?()
-            if isExpanded {
-                self.window?.layoutIfNeeded()
-                keepExpandedContentVisible()
+        Self.setExpanded(!isExpanded, rows: [self], keepingContentVisible: true)
+        onToggleExpanded?()
+    }
+
+    /// Opens or closes any number of rows together, with one layout pass per frame.
+    static func setExpanded(_ expanded: Bool, rows: [NotificationProviderDisclosureRow], keepingContentVisible: Bool = false) {
+        let rows = rows.filter { $0.isExpanded != expanded }
+        guard let window = rows.first?.window, window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            for row in rows {
+                row.finishDisclosure()
+                row.isExpanded = expanded
+            }
+            if expanded, keepingContentVisible {
+                rows.first?.window?.layoutIfNeeded()
+                rows.first?.keepExpandedContentVisible()
             }
             return
         }
-
         window.layoutIfNeeded()
-        let previousSubtitleHeight = visibleSubtitleHeight
-        let previousContentHeight = contentContainer.bounds.height
-        let previousAngle = chevron.frameCenterRotation
-        disclosureTimer?.invalidate()
-        contentBottom?.isActive = false
-        contentContainer.isHidden = false
-        contentView?.isHidden = false
-        // Keep the current geometry until the first frame, even when reversing mid-transition.
-        clipHeight.constant = previousContentHeight
-        clipHeight.isActive = true
-        defersSubtitle = true
-        isExpanded.toggle()
-        onToggleExpanded?()
-        if isExpanded {
-            defersSubtitle = false
-            showSubtitle()
-            window.layoutIfNeeded()
+        for row in rows {
+            row.keepsContentVisible = keepingContentVisible
+            row.beginDisclosure()
         }
-        let from = max(0, previousContentHeight + previousSubtitleHeight - visibleSubtitleHeight)
-        clipHeight.constant = from
+        window.layoutIfNeeded()
         let start = CACurrentMediaTime()
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self, weak window] timer in
-            guard let self else { timer.invalidate(); return }
-            let progress = min(1, (CACurrentMediaTime() - start) / 0.2)
-            let fraction = CGFloat(progress * progress * (3 - 2 * progress))
-            let target = self.isExpanded ? (self.contentView?.bounds.height ?? 0)
-                : max(0, self.measuredSubtitleHeight - self.visibleSubtitleHeight)
-            self.clipHeight.constant = from + (target - from) * fraction
-            self.chevron.frameCenterRotation = previousAngle + ((self.isExpanded ? 90 : 0) - previousAngle) * fraction
-            if progress == 1 { self.finishDisclosure() }
-            window?.layoutIfNeeded()
-            if self.isExpanded { self.keepExpandedContentVisible() }
+        for row in rows where row.disclosureTransition != nil {
+            row.disclosureTransition?.start = start
+            ProviderDisclosureClock.shared.add(row)
         }
-        disclosureTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func beginDisclosure() {
+        guard contentView != nil else { isExpanded.toggle(); return }
+        // Start from what is on screen, even when reversing mid-transition.
+        let height = contentContainer.bounds.height
+        let opacity = height > 0 ? contentContainer.alphaValue : 0
+        disclosureTransition = (0, height, chevron.frameCenterRotation, opacity)
+        contentBottom?.isActive = false
+        contentView?.isHidden = false
+        contentContainer.alphaValue = opacity
+        clipHeight.constant = height
+        clipHeight.isActive = true
+        isExpanded.toggle()
+    }
+
+    private var disclosureDuration: TimeInterval { isExpanded ? 0.28 : 0.24 }
+
+    /// Opening makes room first and then reveals the content; closing hides the content first.
+    /// Text is therefore never readable while the clip edge cuts through it.
+    fileprivate func stepDisclosure() {
+        guard let transition = disclosureTransition else { return }
+        let elapsed = CACurrentMediaTime() - transition.start
+        guard elapsed < disclosureDuration else { finishDisclosure(); return }
+        let progress = CGFloat(elapsed / disclosureDuration)
+        let movement = isExpanded ? 1 - pow(1 - progress, 4) : progress * progress * (3 - 2 * progress)
+        let fade = CGFloat(min(1, max(0, isExpanded ? (elapsed - 0.09) / 0.18 : elapsed / 0.09)))
+        let height = isExpanded ? contentView?.bounds.height ?? 0 : 0
+        let angle: CGFloat = isExpanded ? 90 : 0
+        clipHeight.constant = transition.height + (height - transition.height) * movement
+        chevron.frameCenterRotation = transition.angle + (angle - transition.angle) * movement
+        contentContainer.alphaValue = transition.opacity + ((isExpanded ? 1 : 0) - transition.opacity) * fade
+    }
+
+    fileprivate func followContent() {
+        if isExpanded, keepsContentVisible { keepExpandedContentVisible() }
     }
 
     private func keepExpandedContentVisible() {
@@ -688,19 +800,6 @@ final class NotificationProviderDisclosureRow: NSView {
 
     private var warningWidth: CGFloat { warning.isHidden ? 0 : warning.intrinsicContentSize.width + subtitleLine.spacing }
 
-    private var visibleSubtitleHeight: CGFloat {
-        subtitleLine.isHidden ? 0 : subtitleLine.bounds.height
-    }
-
-    private var measuredSubtitleHeight: CGFloat {
-        guard !subtitle.isEmpty else { return 0 }
-        if subtitleLabel.stringValue == subtitle && !subtitleLine.isHidden { return visibleSubtitleHeight }
-        let label = notificationLabel(subtitle, wraps: true)
-        label.font = subtitleLabel.font
-        return ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0,
-                    width: max(1, contentContainer.bounds.width - Self.titleInset), height: 1000)).height ?? 0)
-    }
-
     @objc private func switchChanged() {
         guard isEnabled else { return }
         isOn = toggle.state == .on
@@ -714,10 +813,9 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 
     private func finishDisclosure() {
-        disclosureTimer?.invalidate()
-        disclosureTimer = nil
-        defersSubtitle = false
-        showSubtitle()
+        ProviderDisclosureClock.shared.remove(self)
+        disclosureTransition = nil
+        contentContainer.alphaValue = 1
         let showsContent = isExpanded && contentView != nil
         chevron.frameCenterRotation = isExpanded ? 90 : 0
         contentView?.isHidden = !showsContent
@@ -733,7 +831,7 @@ final class NotificationProviderDisclosureRow: NSView {
         super.layout()
         let innerWidth = bounds.width - 2 * SettingsRowView.horizontalPadding - Self.titleInset
         let subtitleWidth = innerWidth - warningWidth
-        let nameWidth = innerWidth - toggle.intrinsicContentSize.width - 2 * Self.headerSpacing - tagWidth
+        let nameWidth = innerWidth - toggle.intrinsicContentSize.width - 2 * Self.headerSpacing - tagWidth - accessoryWidth
         for (label, width) in [(providerLabel, nameWidth), (subtitleLabel, subtitleWidth)]
             where width > 1 && abs(label.preferredMaxLayoutWidth - width) > 0.5 {
             label.preferredMaxLayoutWidth = width
@@ -755,8 +853,42 @@ final class NotificationProviderDisclosureRow: NSView {
     }
     private func updateSubtitleColor() {
         warning.isHidden = !subtitleUsesWarningColor
-        subtitleLabel.textColor = subtitleUsesWarningColor ? .systemOrange : .secondaryLabelColor
+        subtitleLabel.textColor = subtitleUsesWarningColor || notice != nil ? .systemOrange : .secondaryLabelColor
+        alignMessages()
     }
+
+    private func alignMessages() {
+        guard let stack = contentView as? NSStackView else { return }
+        for case let messages as NotificationProviderMessages in stack.arrangedSubviews where messages.textIndent != warningWidth {
+            messages.textIndent = warningWidth
+        }
+    }
+
+    private func installHeaderAccessory() {
+        accessorySlot.subviews.forEach { $0.removeFromSuperview() }
+        accessoryObservation = nil
+        defer { updateAccessoryVisibility() }
+        guard let headerAccessory else { return }
+        headerAccessory.removeFromSuperview()
+        headerAccessory.translatesAutoresizingMaskIntoConstraints = false
+        accessorySlot.addSubview(headerAccessory)
+        NSLayoutConstraint.activate([
+            headerAccessory.leadingAnchor.constraint(equalTo: accessorySlot.leadingAnchor),
+            headerAccessory.trailingAnchor.constraint(equalTo: accessorySlot.trailingAnchor),
+            headerAccessory.topAnchor.constraint(equalTo: accessorySlot.topAnchor),
+            headerAccessory.bottomAnchor.constraint(equalTo: accessorySlot.bottomAnchor)
+        ])
+        accessoryObservation = headerAccessory.observe(\.isHidden) { [weak self] _, _ in self?.updateAccessoryVisibility() }
+    }
+
+    /// The name keeps the whole line until the accessory is really there.
+    private func updateAccessoryVisibility() {
+        let hidden = !isExpanded || headerAccessory?.isHidden != false
+        guard accessorySlot.isHidden != hidden else { return }
+        accessorySlot.isHidden = hidden
+        needsLayout = true
+    }
+
     private func installContentView() {
         restoreContentControlStates()
         contentContainer.subviews.forEach { $0.removeFromSuperview() }
@@ -768,10 +900,13 @@ final class NotificationProviderDisclosureRow: NSView {
             NSLayoutConstraint.activate([
                 contentView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor,
                                                      constant: Self.titleInset - SettingsRowView.horizontalPadding),
-                contentView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+                // The content brings its own trailing inset; line its controls up with the switch.
+                contentView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor,
+                                                      constant: SettingsRowView.horizontalPadding),
                 contentView.topAnchor.constraint(equalTo: contentContainer.topAnchor)
             ])
         }
+        alignMessages()
         updateOnState()
         finishDisclosure()
     }

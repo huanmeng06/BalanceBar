@@ -21,14 +21,14 @@
 "notifications.pause_none" = "Nicht pausieren";
 "notifications.pause_status" = "Pausiert bis %1$@";
 "notifications.reminder_rules" = "Standardregeln";
-"notifications.global_rules_hint" = "Du wirst erinnert, wenn der Restwert unter den eingestellten Wert fällt. Mit 0 deaktivierst du die Erinnerung. Für Kontingente ohne eigene Regel im Agent gelten diese Standardwerte.";
+"notifications.global_rules_hint" = "Du wirst erinnert, wenn der Restwert unter den eingestellten Wert fällt. Mit 0 deaktivierst du die Erinnerung. Diese Regeln gelten standardmäßig für alle Anbieter. Du kannst jeden Anbieter auch einzeln einstellen.";
 "notifications.five_hour_reminder" = "5-Stunden-Kontingent";
 "notifications.seven_day_reminder" = "7-Tage-Kontingent";
 "notifications.balance_reminder" = "API-Guthaben";
 "notifications.agent_follows_global" = "Standardregeln aktiv";
 
 "notifications.permission_state" = "Systemmitteilungen sind deaktiviert";
-"notifications.agent_page_description" = "Kontingente ohne eigene Regeln verwenden die Standardregeln der Mitteilungen.";
+"notifications.agent_page_description" = "Standardmäßig gelten die Regeln der Mitteilungen. Du kannst jeden Anbieter unten auch einzeln einstellen.";
 "notifications.restore_default_rules_title" = "Standardregeln wiederherstellen";
 "notifications.restore_default_rules_detail" = "Die eigenen Regeln aller Anbieter werden entfernt.";
 "notifications.restore_default_rules_message" = "Standardregeln für %1$@ wiederherstellen?";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "Standard (wie %1$@)";
 "notifications.five_hour_short" = "5 Stunden";
 "notifications.seven_day_short" = "7 Tage";
-"notifications.current_balance" = "Aktuell %1$@";
-"notifications.current_remaining_full" = "Aktuell verbleibend: %1$@";
 "notifications.restore_all_detail" = "Entfernt alle eigenen Regeln für %1$@";
 "notifications.restore_all_button" = "Wiederherstellen…";
 "notifications.empty_title" = "Keine %1$@-Anbieter";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "Aus";
 "notifications.providers_all_on" = "Alle aktivieren";
 "notifications.providers_all_off" = "Alle deaktivieren";
+"notifications.providers_expand_all" = "Alle aufklappen";
+"notifications.providers_collapse_all" = "Alle zuklappen";

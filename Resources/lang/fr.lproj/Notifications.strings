@@ -21,14 +21,14 @@
 "notifications.pause_none" = "Ne pas suspendre";
 "notifications.pause_status" = "En pause jusqu’à %1$@";
 "notifications.reminder_rules" = "Règles par défaut";
-"notifications.global_rules_hint" = "Vous recevrez un rappel lorsque le solde restant passera sous la valeur définie. Saisissez 0 pour désactiver le rappel. Les quotas sans règle personnalisée dans un Agent utilisent ces valeurs par défaut.";
+"notifications.global_rules_hint" = "Vous recevrez un rappel lorsque le solde restant passera sous la valeur définie. Saisissez 0 pour désactiver le rappel. Ces règles s’appliquent par défaut à tous les fournisseurs. Vous pouvez aussi régler chacun séparément.";
 "notifications.five_hour_reminder" = "Quota sur 5 heures";
 "notifications.seven_day_reminder" = "Quota sur 7 jours";
 "notifications.balance_reminder" = "Solde API";
 "notifications.agent_follows_global" = "Règles par défaut utilisées";
 
 "notifications.permission_state" = "Les notifications système sont désactivées";
-"notifications.agent_page_description" = "Les quotas sans règle personnalisée utilisent les règles par défaut de Notifications.";
+"notifications.agent_page_description" = "Les règles de Notifications s’appliquent par défaut. Vous pouvez aussi régler chaque fournisseur ci-dessous.";
 "notifications.restore_default_rules_title" = "Rétablir les règles par défaut";
 "notifications.restore_default_rules_detail" = "Les règles personnalisées de tous les fournisseurs seront supprimées.";
 "notifications.restore_default_rules_message" = "Rétablir les règles par défaut de %1$@ ?";
@@ -41,8 +41,8 @@
 "notifications.component.secondTitle" = "Rappeler de nouveau si le solde passe sous";
 "notifications.component.invalidAmount" = "Saisissez un montant supérieur ou égal à 0, avec 2 décimales au maximum";
 "notifications.component.secondMustBeLowerValue" = "Doit être inférieur au premier seuil de rappel (%1$@)";
-"notifications.component.firstMustExceedPercent" = "Doit dépasser « Rappeler à nouveau » (%1$@)";
-"notifications.component.secondMustBeLowerPercent" = "Doit être inférieur à « Rappeler » (%1$@)";
+"notifications.component.firstMustExceedPercent" = "Doit dépasser « Rappeler à nouveau » (%1$@)";
+"notifications.component.secondMustBeLowerPercent" = "Doit être inférieur à « Rappeler » (%1$@)";
 "notifications.component.firstMustExceedValue" = "Doit être supérieur au second seuil de rappel (%1$@)";
 "notifications.component.openSettings" = "Ouvrir Réglages Système";
 "notifications.component.permissionTitle" = "Les notifications système sont désactivées";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "Par défaut (identique à %1$@)";
 "notifications.five_hour_short" = "5 heures";
 "notifications.seven_day_short" = "7 jours";
-"notifications.current_balance" = "Actuel %1$@";
-"notifications.current_remaining_full" = "Restant actuellement : %1$@";
 "notifications.restore_all_detail" = "Supprime toutes les règles personnalisées de %1$@";
 "notifications.restore_all_button" = "Rétablir…";
 "notifications.empty_title" = "Aucun fournisseur %1$@";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "Désactivé";
 "notifications.providers_all_on" = "Tout activer";
 "notifications.providers_all_off" = "Tout désactiver";
+"notifications.providers_expand_all" = "Tout développer";
+"notifications.providers_collapse_all" = "Tout réduire";

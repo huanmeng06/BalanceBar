@@ -21,14 +21,14 @@
 "notifications.pause_none" = "不暫停";
 "notifications.pause_status" = "已暫停，%1$@ 恢復";
 "notifications.reminder_rules" = "預設規則";
-"notifications.global_rules_hint" = "剩餘低於設定值時提醒，設為 0 即不提醒。各 Agent 中未自訂的額度使用這些規則。";
+"notifications.global_rules_hint" = "剩餘低於設定值時提醒，設為 0 則不提醒。服務商預設用這套規則，也可單獨設定。";
 "notifications.five_hour_reminder" = "5 小時額度";
 "notifications.seven_day_reminder" = "7 日額度";
 "notifications.balance_reminder" = "API 餘額";
 "notifications.agent_follows_global" = "使用預設規則";
 
 "notifications.permission_state" = "系統通知已關閉";
-"notifications.agent_page_description" = "未自訂的配額使用通知首頁的預設規則。";
+"notifications.agent_page_description" = "預設使用通知首頁的規則，也可以在下方單獨設定";
 "notifications.restore_default_rules_title" = "恢復預設規則";
 "notifications.restore_default_rules_detail" = "所有供應商的自訂設定都會被移除。";
 "notifications.restore_default_rules_message" = "要恢復 %1$@ 的預設規則嗎？";
@@ -53,7 +53,7 @@
 "notifications.component.currentUse" = "使用中";
 "notifications.pause_today_time" = "今天 %1$@";
 "notifications.agent_toggle_title" = "%1$@ 額度提醒";
-"notifications.agent_global_off" = "開啟「配額提醒」後可用";
+"notifications.agent_global_off" = "開啟「額度提醒」後可用";
 "notifications.scope_off" = "已關閉";
 "notifications.agent_no_providers" = "沒有服務商";
 "notifications.agent_provider_count_one" = "%1$@ 個服務商";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "預設（同 %1$@）";
 "notifications.five_hour_short" = "5 小時";
 "notifications.seven_day_short" = "7 日";
-"notifications.current_balance" = "目前 %1$@";
-"notifications.current_remaining_full" = "目前剩餘 %1$@";
 "notifications.restore_all_detail" = "清除 %1$@ 的所有自訂設定";
 "notifications.restore_all_button" = "恢復…";
 "notifications.empty_title" = "沒有 %1$@ 供應商";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "關閉";
 "notifications.providers_all_on" = "全部開啟";
 "notifications.providers_all_off" = "全部關閉";
+"notifications.providers_expand_all" = "全部展開";
+"notifications.providers_collapse_all" = "全部收合";

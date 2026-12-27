@@ -21,14 +21,14 @@
 "notifications.pause_none" = "Não pausar";
 "notifications.pause_status" = "Em pausa até %1$@";
 "notifications.reminder_rules" = "Regras padrão";
-"notifications.global_rules_hint" = "Você receberá um aviso quando a quantidade restante ficar abaixo do valor definido. Use 0 para desativar o aviso. As cotas sem regras personalizadas em um Agent usam estes valores padrão.";
+"notifications.global_rules_hint" = "Você receberá um aviso quando a quantidade restante ficar abaixo do valor definido. Use 0 para desativar o aviso. Estas regras valem por padrão para todos os provedores. Você também pode ajustar cada um separadamente.";
 "notifications.five_hour_reminder" = "Cota de 5 horas";
 "notifications.seven_day_reminder" = "Cota de 7 dias";
 "notifications.balance_reminder" = "Saldo da API";
 "notifications.agent_follows_global" = "Usando regras padrão";
 
 "notifications.permission_state" = "As notificações do sistema estão desativadas";
-"notifications.agent_page_description" = "As cotas sem regras personalizadas usam as regras padrão da página Notificações.";
+"notifications.agent_page_description" = "Por padrão, valem as regras da página Notificações. Você também pode ajustar cada provedor abaixo.";
 "notifications.restore_default_rules_title" = "Restaurar regras padrão";
 "notifications.restore_default_rules_detail" = "As regras personalizadas de todos os provedores serão removidas.";
 "notifications.restore_default_rules_message" = "Restaurar as regras padrão de %1$@?";
@@ -70,8 +70,6 @@
 "notifications.follows_default_named" = "Padrão (igual a %1$@)";
 "notifications.five_hour_short" = "5 horas";
 "notifications.seven_day_short" = "7 dias";
-"notifications.current_balance" = "Atual %1$@";
-"notifications.current_remaining_full" = "Restante atual: %1$@";
 "notifications.restore_all_detail" = "Remove todas as regras personalizadas de %1$@";
 "notifications.restore_all_button" = "Restaurar…";
 "notifications.empty_title" = "Nenhum provedor de %1$@";
@@ -79,3 +77,5 @@
 "notifications.component.offPlaceholder" = "Desativado";
 "notifications.providers_all_on" = "Ativar tudo";
 "notifications.providers_all_off" = "Desativar tudo";
+"notifications.providers_expand_all" = "Expandir tudo";
+"notifications.providers_collapse_all" = "Recolher tudo";
