@@ -54,6 +54,16 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(workflow['concurrency']['cancel-in-progress'])
         self.assertNotIn('pull_request_target', json.dumps(workflow))
 
+    def test_backup_schedule_remains_and_trigger_tests_run_only_on_pull_requests(self):
+        workflow = yaml.safe_load((ROOT.parents[1] / '.github/workflows/reset-service.yml').read_text())
+        triggers = workflow[True]  # YAML 1.1 reads the bare key `on` as a boolean
+        self.assertEqual(triggers['schedule'], [{'cron': '2-57/5 * * * *'}])
+        self.assertFalse(triggers['workflow_dispatch']['inputs']['initialize_state']['default'])
+        job = workflow['jobs']['trigger-test']
+        self.assertEqual(job['if'], "github.event_name == 'pull_request'")
+        self.assertNotIn('secrets.', json.dumps(job))
+        self.assertEqual(workflow['jobs']['collect']['needs'], 'test')
+
 
 if __name__ == '__main__':
     unittest.main()

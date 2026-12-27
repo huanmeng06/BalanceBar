@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from main import run
-from runtime import Analyzer, GitHubState, HTTP, Retryable, atomic_json, empty_state
+from runtime import Analyzer, GitHubState, HTTP, Retryable, atomic_json, empty_state, validate_state
 from service import (Invalid, candidates, checked_deadline, document, encode, evaluate,
                      instant, interpret, iso, local_instant, normalize, validate_public)
 
@@ -336,6 +336,139 @@ class AnalyzerTests(unittest.TestCase):
             self.assertEqual(ai(self.signal)['kind'], 'uncertain')
             ai(self.signal)
             self.assertEqual(self.http.json.call_count, 1)
+
+    def later_run(self, minutes=15, save=None):
+        """A fresh process: state is re-read (and validated) from the saved ledger."""
+        now = NOW + timedelta(minutes=minutes)
+        state = validate_state(json.loads(encode(self.store.load())))
+        return Analyzer(state, save or self.store.save, self.http, 'secret-sentinel', now, sleep=lambda _: None)
+
+    def entry(self):
+        return self.store.state['analyses'][self.signal['version']]
+
+    def test_failed_analysis_recovers_in_later_run_then_stays_cached(self):
+        ai = self.setup_analyzer()
+        good = self.http.json.return_value
+        self.http.json.side_effect = Retryable('http_transport')
+        self.assertEqual(ai(self.signal)['kind'], 'uncertain')
+        self.assertEqual(self.http.json.call_count, 2)
+        self.http.json.side_effect = lambda *args: good
+        self.assertEqual(self.later_run(15)(self.signal)['kind'], 'explicit_deadline')
+        self.assertEqual(self.http.json.call_count, 3)
+        self.assertEqual(self.entry()['status'], 'done')
+        self.assertEqual(self.later_run(30)(self.signal)['kind'], 'explicit_deadline')
+        self.assertEqual(self.http.json.call_count, 3)
+
+    def test_next_run_publishes_deadline_after_failed_analysis(self):
+        body = 'By midnight PST'
+        analysis = answer(normalize(post(body), {})['signal'])
+        outcomes = [Invalid('http_rejected'),
+                    {'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(analysis)}}]}]
+        def respond(url, *args, **kwargs):
+            if 'deepseek' not in url:
+                return inputs(body)[0 if url.endswith('/forecast') else 1]
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        store, http = Store(), Mock()
+        http.json.side_effect = respond
+        self.assertEqual(run(store, http, 'key', NOW)['status'], 'uncertain')
+        second = run(store, http, 'key', NOW + timedelta(minutes=15))
+        self.assertEqual(second['observation']['deadline_at'], '2026-10-25T07:00:00Z')
+        self.assertEqual(run(store, http, 'key', NOW + timedelta(minutes=20))['status'], 'deadline')
+        self.assertEqual(outcomes, [])
+
+    def test_later_retries_stop_after_two_single_requests(self):
+        for failure, first in [(Retryable('http_transport'), 2), (Invalid('http_rejected'), 1)]:
+            with self.subTest(failure=str(failure)):
+                ai = self.setup_analyzer()
+                self.http.json.side_effect = failure
+                ai(self.signal)
+                counts = [self.http.json.call_count]
+                for minutes in (15, 30, 45, 60):
+                    self.later_run(minutes)(self.signal)
+                    counts.append(self.http.json.call_count)
+                self.assertEqual(counts, [first, first + 1, first + 2, first + 2, first + 2])
+                self.assertEqual(self.entry()['retries'], 2)
+                self.assertEqual(self.store.state['days'][NOW.date().isoformat()]['attempts'], first + 2)
+
+    def test_later_retry_is_counted_before_payment_and_crash_is_terminal(self):
+        ai = self.setup_analyzer()
+        self.http.json.side_effect = Invalid('http_rejected')
+        ai(self.signal)
+
+        def crash(*args):
+            self.assertEqual((self.entry()['status'], self.entry()['retries']), ('reserved', 1))
+            raise KeyboardInterrupt
+
+        self.http.json.side_effect = crash
+        with self.assertRaises(KeyboardInterrupt):
+            self.later_run(15)(self.signal)
+        calls = self.http.json.call_count
+        self.assertEqual(self.later_run(30)(self.signal)['kind'], 'uncertain')
+        self.assertEqual(self.http.json.call_count, calls)
+
+    def test_later_retry_is_not_paid_when_count_cannot_be_saved(self):
+        ai = self.setup_analyzer()
+        self.http.json.side_effect = Invalid('http_rejected')
+        ai(self.signal)
+        with self.assertRaises(Invalid):
+            self.later_run(save=Mock(side_effect=Invalid('write_failed')))(self.signal)
+        self.assertEqual(self.http.json.call_count, 1)
+
+    def test_later_retry_honors_retry_after(self):
+        for delay in (3600, 10 ** 30):
+            with self.subTest(delay=delay):
+                ai = self.setup_analyzer()
+                self.http.json.side_effect = Retryable('http_rate_or_server', delay)
+                ai(self.signal)
+                self.later_run(15)(self.signal)
+                self.later_run(60)(self.signal)
+                self.assertEqual(self.http.json.call_count, 1)
+                self.assertNotIn('retries', self.entry())
+                self.later_run(61)(self.signal)
+                self.assertEqual(self.http.json.call_count, 2 if delay == 3600 else 1)
+
+    def test_later_retry_respects_budgets_without_using_a_retry(self):
+        for reason in ['daily', 'money', 'run', 'key']:
+            with self.subTest(reason=reason):
+                ai = self.setup_analyzer()
+                self.http.json.side_effect = Invalid('http_rejected')
+                ai(self.signal)
+                again = self.later_run()
+                day = again.state['days'][NOW.date().isoformat()]
+                if reason == 'daily':
+                    day['attempts'] = 20
+                elif reason == 'money':
+                    day['reserved_microusd'] = 100_000
+                elif reason == 'run':
+                    again.attempts = 3
+                else:
+                    again.key = None
+                self.assertEqual(again(self.signal)['kind'], 'uncertain')
+                self.assertEqual(self.http.json.call_count, 1)
+                self.assertNotIn('retries', again.state['analyses'][self.signal['version']])
+
+    def test_ledger_without_retry_fields(self):
+        old = {'at': iso(NOW), 'model': 'deepseek-flash', 'post_id': '123', 'reserved_microusd': 1500}
+        for status, calls in [('failed', 1), ('reserved', 0), ('done', 0)]:
+            with self.subTest(status=status):
+                self.setup_analyzer()
+                item = dict(old, status=status)
+                if status == 'done':
+                    item['result'] = {'kind': 'uncertain'}
+                self.store.state['analyses'][self.signal['version']] = item
+                self.later_run()(self.signal)
+                self.assertEqual(self.http.json.call_count, calls)
+
+    def test_ledger_rejects_invalid_retry_fields(self):
+        for extra in [{'retries': -1}, {'retries': 3}, {'retries': True}, {'retries': '1'}, {'retries': None},
+                      {'retry_after': None}, {'retry_after': 'soon'}]:
+            state = empty_state()
+            state['analyses']['v'] = dict({'status': 'failed'}, **extra)
+            with self.subTest(extra=extra), self.assertRaises(Invalid):
+                validate_state(state)
 
     def test_state_read_failure_no_network(self):
         store, http = Mock(), Mock()
