@@ -319,10 +319,7 @@ final class DashboardNotificationPages: NSObject {
             let disclosure = NSButton(title: "", target: self, action: #selector(toggleAllDisclosures))
             let button = NSButton(title: "", target: self, action: #selector(toggleAllProviders))
             headerButtons = [disclosure, button]
-            for button in headerButtons {
-                DashboardMenuPage.configureQuotaColorResetButton(button)
-                button.controlSize = .small
-            }
+            headerButtons.forEach(DashboardMenuPage.configureQuotaColorResetButton)
             providerDisclosureButton = disclosure
             providerBulkButton = button
             let providerRowsForPage = providers.map { makeProviderRow(agent: agent, provider: $0, settings: settings) }

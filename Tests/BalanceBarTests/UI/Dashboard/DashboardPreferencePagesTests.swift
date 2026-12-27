@@ -530,6 +530,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
         try press()
         XCTAssertEqual(rows.map(\.isExpanded), [false, false, false])
         XCTAssertEqual(try button().title, tr("notifications.providers_expand_all"))
+        let restore = try XCTUnwrap(rows.first?.headerAccessory)
+        XCTAssertGreaterThan(try button().fittingSize.height, restore.fittingSize.height, "one item never outweighs the whole list")
         let closed = rows.map(\.frame.height)
         try press()
         XCTAssertEqual(rows.map(\.isExpanded), [true, true, true])

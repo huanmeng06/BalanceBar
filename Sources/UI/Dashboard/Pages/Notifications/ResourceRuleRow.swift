@@ -28,6 +28,8 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         self.unit = unit
         restoreButton = NSButton(title: DashboardSettingsFormattedCopy.restoreDefaultsTitle(), target: nil, action: nil)
         DashboardMenuPage.configureQuotaColorResetButton(restoreButton)
+        // It resets one item, so it stays below the buttons that act on a whole section.
+        restoreButton.controlSize = .small
         // The slot keeps the title and controls stationary when the button disappears.
         let slot = NSView()
         slot.addSubview(restoreButton)
@@ -110,8 +112,10 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             let titleWidth = heading.titleLabel.cell?.cellSize.width ?? 0
             let width = floor(available - min(titleWidth, available * 0.47))
             current.preferredMaxLayoutWidth = width
-            let rect = NSRect(x: 0, y: 0, width: width, height: 1000)
-            minimumTitleHeight.constant = limitSamples.map { ceil($0.cell?.cellSize(forBounds: rect).height ?? 0) }.max() ?? 0
+            // A wide hint can also push the title onto a second line, so its height counts as well.
+            minimumTitleHeight.constant = (limitSamples.map { ($0, width) } + [(heading.titleLabel, available - width)]).map {
+                ceil($0.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: $1, height: 1000)).height ?? 0)
+            }.max() ?? 0
         }
         super.layout()
     }
