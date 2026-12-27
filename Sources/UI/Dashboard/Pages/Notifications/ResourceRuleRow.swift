@@ -43,7 +43,8 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         current.font = .systemFont(ofSize: 12)
         current.textColor = .secondaryLabelColor
         heading = SettingsRowView(title: title, titleAccessory: current, accessoryView: slot,
-                                  minimumHeight: 25, bottomPadding: kind == .balance ? 7 : 4, alignAccessoryWithTitle: true)
+                                  minimumHeight: 25, allowsCompactHeight: true,
+                                  bottomPadding: kind == .balance ? 7 : 4, alignAccessoryWithTitle: true)
         // Balance rows explain their limits in place, beside the amount.
         let keys = kind == .quotaPercent
             ? ["notifications.component.firstMustExceedPercent", "notifications.component.secondMustBeLowerPercent"] : []

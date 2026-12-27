@@ -336,6 +336,7 @@ final class SettingsRowView: NSView {
         titleAccessory: NSView? = nil,
         accessoryView: NSView? = nil,
         minimumHeight: CGFloat = SettingsRowView.minimumHeight,
+        allowsCompactHeight: Bool = false,
         verticalPadding: CGFloat = SettingsRowView.verticalPadding,
         forceDedicatedControlRow: Bool = false,
         leadingAccessory: NSView? = nil,
@@ -349,7 +350,8 @@ final class SettingsRowView: NSView {
         self.detailLabel = detailLabel ?? SettingsWrappingLabel(string: detail ?? "")
         self.titleAccessory = titleAccessory
         self.accessoryView = accessoryView
-        rowMinimumHeight = max(0, minimumHeight)
+        // Rows keep the standard height unless they opt out, whatever minimum the caller passes.
+        rowMinimumHeight = max(allowsCompactHeight ? 0 : SettingsRowView.minimumHeight, minimumHeight)
         rowVerticalPadding = max(0, verticalPadding)
         rowBottomPadding = max(0, bottomPadding ?? verticalPadding)
         self.alignAccessoryWithTitle = alignAccessoryWithTitle
