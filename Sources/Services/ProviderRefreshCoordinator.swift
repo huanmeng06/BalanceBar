@@ -438,6 +438,7 @@ final class ProviderRefreshCoordinator {
     private let actions: ProviderRefreshActions
     private let codexResetObservationStore: CodexResetObservationStore
     private let codexResetCardCache: CodexResetCardCacheStore
+    private let codexResetAIDeadlineStore: CodexResetAIDeadlineStore
     // Cadence timestamps are owned by `queue`; public entry points never read
     // or write them until their work reaches that serial boundary.
     private var lastBalanceFetch: Date?
@@ -500,6 +501,11 @@ final class ProviderRefreshCoordinator {
     private var inFlightForecastCompletions: [(CodexResetForecast) -> Void] = []
     private var forecastRequestInFlight = false
     private var lastForecastAttempt: Date?
+    /// The adopted AI deadline, read from disk on first use and rechecked against the
+    /// current official post before every use.
+    private lazy var codexResetAIDeadline: CodexResetAIDeadline? = codexResetAIDeadlineStore.load()
+    private var aiDeadlineRequestInFlight = false
+    private var aiDeadlineCompletions: [(CodexResetForecast) -> Void] = []
     // Response ownership is independent of quota values. The token is also read
     // on the main queue, so validity is synchronized instead of reading the map.
     private final class OfficialResponseGeneration {
@@ -520,6 +526,7 @@ final class ProviderRefreshCoordinator {
         balanceProgressStore: ProviderBalanceProgressStore = ProviderBalanceProgressStore(),
         codexResetObservationStore: CodexResetObservationStore = CodexResetObservationStore(),
         codexResetCardCache: CodexResetCardCacheStore = CodexResetCardCacheStore(),
+        codexResetAIDeadlineStore: CodexResetAIDeadlineStore = CodexResetAIDeadlineStore(),
         queue: DispatchQueue = DispatchQueue(label: "local.balancebar.provider-refresh"),
         actions: ProviderRefreshActions,
         refreshPreferences: AppPreferences? = nil,
@@ -534,6 +541,7 @@ final class ProviderRefreshCoordinator {
         self.balanceProgressStore = balanceProgressStore
         self.codexResetObservationStore = codexResetObservationStore
         self.codexResetCardCache = codexResetCardCache
+        self.codexResetAIDeadlineStore = codexResetAIDeadlineStore
         self.queue = queue
         self.now = now
         self.refreshPreferences = refreshPreferences
@@ -2395,6 +2403,7 @@ final class ProviderRefreshCoordinator {
             if let cached = self.cachedCodexResetForecast,
                now.timeIntervalSince(cached.fetchedAt) < Self.codexResetForecastTTL {
                 completion(cached.forecast.markingCached())
+                if self.aiDeadlineRequestInFlight { self.aiDeadlineCompletions.append(completion) }
                 return
             }
 
@@ -2413,6 +2422,7 @@ final class ProviderRefreshCoordinator {
             self.officialQuotaClient.fetchCodexResetForecast { [weak self] forecast in
                 guard let self else { return }
                 self.performOnQueue {
+                    let forecast = self.applyingSavedAIDeadline(to: forecast)
                     if forecast.hasAnyValue {
                         self.cachedCodexResetForecast = CachedCodexResetForecast(
                             forecast: forecast.markingFresh(),
@@ -2433,9 +2443,66 @@ final class ProviderRefreshCoordinator {
                     for pending in completions {
                         pending(resolved)
                     }
+                    if forecast.officialSignal?.acceptsAIDeadline == true {
+                        self.refreshCodexResetAIDeadline(completions: completions)
+                    }
                 }
             }
         }
+    }
+
+    /// Reuses the saved AI deadline while the official post is unchanged and drops it once the
+    /// post is withdrawn, replaced or edited. A failed forecast request proves none of these.
+    private func applyingSavedAIDeadline(to forecast: CodexResetForecast) -> CodexResetForecast {
+        guard forecast.hasAnyValue, let saved = codexResetAIDeadline else { return forecast }
+        guard let signal = forecast.officialSignal, saved.matches(signal) else {
+            codexResetAIDeadline = nil
+            codexResetAIDeadlineStore.clear()
+            return forecast
+        }
+        return forecast.applyingAIDeadline(saved)
+    }
+
+    /// Runs after the forecast has been delivered, so a slow or failing service never delays
+    /// it. Callers hear back a second time only when the deadline changes what they show.
+    private func refreshCodexResetAIDeadline(completions: [(CodexResetForecast) -> Void]) {
+        aiDeadlineCompletions.append(contentsOf: completions)
+        guard !aiDeadlineRequestInFlight else { return }
+        aiDeadlineRequestInFlight = true
+        officialQuotaClient.fetchCodexResetAIDeadline { [weak self] deadline in
+            guard let self else { return }
+            self.performOnQueue {
+                let completions = self.aiDeadlineCompletions
+                self.aiDeadlineCompletions = []
+                self.aiDeadlineRequestInFlight = false
+                guard let deadline, let cached = self.cachedCodexResetForecast,
+                      let signal = cached.forecast.officialSignal, deadline.matches(signal) else { return }
+                if self.codexResetAIDeadline != deadline {
+                    self.codexResetAIDeadline = deadline
+                    self.codexResetAIDeadlineStore.save(deadline)
+                }
+                let updated = cached.forecast.applyingAIDeadline(deadline)
+                guard updated != cached.forecast else { return }
+                self.cachedCodexResetForecast = CachedCodexResetForecast(forecast: updated, fetchedAt: cached.fetchedAt)
+                // Marked cached: the first delivery already applied this forecast to the
+                // reset-confirmation evidence.
+                for pending in completions { pending(updated.markingCached()) }
+                self.applyAIDeadlineToAggregation(deadline)
+            }
+        }
+    }
+
+    /// An aggregation row finishes its request on the first forecast delivery, so its
+    /// snapshot takes the late deadline directly instead of waiting for the next refresh.
+    private func applyAIDeadlineToAggregation(_ deadline: CodexResetAIDeadline) {
+        var changed = false
+        for (identity, display) in aggregationDisplays {
+            let updated = display.snapshot.resetForecast.applyingAIDeadline(deadline)
+            guard updated != display.snapshot.resetForecast else { continue }
+            aggregationDisplays[identity]?.snapshot.resetForecast = updated
+            changed = true
+        }
+        if changed { publishAggregation() }
     }
 
     private func renderForCurrentProvider(
