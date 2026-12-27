@@ -239,7 +239,7 @@
 "dashboard.general.and.refresh.pages.launch_at_login" = "Abrir ao iniciar sessão";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Inicia o BalanceBar automaticamente depois de iniciar sessão no Mac";
 "dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Permita o BalanceBar em Definições do Sistema > Geral > Elementos de início de sessão";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Não foi possível atualizar «Abrir ao iniciar sessão». Verifique Definições do Sistema > Geral > Elementos de início de sessão e tente novamente.";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Não foi possível atualizar “Abrir ao iniciar sessão”. Verifique Definições do Sistema > Geral > Elementos de início de sessão e tente novamente.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Não foi possível ler o estado do elemento de início de sessão";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Abrir definições";
 "dashboard.general.and.refresh.pages.startup" = "Arranque";
@@ -857,7 +857,7 @@
 "mod.sync.status.detecting" = "A detetar…";
 "mod.sync.status.claude_missing" = "O comando claude não foi encontrado. Instale o Claude Code e tente novamente";
 "mod.sync.status.version_too_old" = "O Claude Code %1$@ é demasiado antigo; é necessária a v2.1.287 ou posterior";
-"mod.sync.status.inbox_not_ready" = "A caixa de entrada de instantâneos não está disponível (permissões insuficientes ou proprietário incorreto). «Instalar» recria-a";
+"mod.sync.status.inbox_not_ready" = "A caixa de entrada de instantâneos não está disponível (permissões insuficientes ou proprietário incorreto). “Instalar” recria-a";
 "mod.sync.status.other_scope" = "Não instalado ao nível do utilizador (foi detetada uma instalação ao nível do projeto; aplica-se apenas a esse projeto)";
 "mod.sync.status.disabled" = "Instalado mas desativado; a sincronização em tempo real não será executada";
 "mod.sync.status.rejected_account" = "Instantâneo recusado: a conta de login do Claude não coincide com a conta atual do BalanceBar";

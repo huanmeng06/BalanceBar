@@ -431,11 +431,11 @@
 "dashboard.menu.page.open_cc_switch" = "Открыть CC Switch";
 "dashboard.menu.page.show_the_cc_switch_main_window" = "Показывать главное окно CC Switch";
 "dashboard.menu.page.view_status" = "Просмотреть статус";
-"dashboard.menu.page.show_customizable_service_status_links" = "Настроить ссылки «Посмотреть состояние»";
+"dashboard.menu.page.show_customizable_service_status_links" = "Настроить ссылки «Просмотреть статус»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar" = "Показывать ссылки на состояние сервисов в строке меню";
 "dashboard.menu.page.open_project" = "Быстрые ссылки";
 "dashboard.menu.page.status_links" = "Ссылки статуса";
-"dashboard.menu.page.show_customizable_service_status_links.2" = "Настроить ссылки «Посмотреть состояние»";
+"dashboard.menu.page.show_customizable_service_status_links.2" = "Настроить ссылки «Просмотреть статус»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar.2" = "Показывать ссылки на состояние сервисов в строке меню";
 "dashboard.provider.pages.select_this_provider_to_display_detailed_reset_information" = "Выберите этого провайдера, чтобы посмотреть подробные сведения о времени сброса квоты";
 "dashboard.provider.pages.usage" = "Использование";

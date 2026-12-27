@@ -5869,7 +5869,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             ),
             (
                 .french,
-                "« Uniquement pendant l’exécution » est activé et le délai de masquage après la tâche est écoulé ; l’icône de la barre des menus est donc temporairement masquée.",
+                "« Uniquement pendant l’exécution » est activé et le délai de masquage après la tâche est écoulé ; l’icône de la barre des menus est donc temporairement masquée.",
                 "Configurer maintenant"
             ),
             (

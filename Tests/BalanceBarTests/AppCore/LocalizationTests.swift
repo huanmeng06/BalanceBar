@@ -3,12 +3,35 @@ import XCTest
 @testable import BalanceBar
 
 final class LocalizationTests: XCTestCase {
+    /// French keeps a no-break space inside its marks, so they never end up alone on a line.
+    private let quotationMarks = [
+        "zh-Hans": ("“", "”"), "zh-Hant-TW": ("「", "」"), "zh-Hant-HK": ("「", "」"),
+        "ja": ("「", "」"), "ko": ("‘", "’"), "en": ("“", "”"), "pt": ("“", "”"),
+        "de": ("„", "“"), "fr": ("«\u{A0}", "\u{A0}»"), "es": ("«", "»"), "it": ("«", "»"), "ru": ("«", "»")
+    ]
+
+    func testEveryStringUsesItsLanguagesQuotationMarks() throws {
+        for (directory, _) in resourceDirectories {
+            let (open, close) = try XCTUnwrap(quotationMarks[directory])
+            let folder = try XCTUnwrap(testBundle.url(forResource: directory, withExtension: "lproj"))
+            for table in ["Localizable", "Notifications"] {
+                let data = try Data(contentsOf: folder.appendingPathComponent("\(table).strings"))
+                let strings = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])
+                for (key, value) in strings {
+                    // What is left after removing whole pairs is a foreign, unpaired or badly spaced mark.
+                    let pair = NSRegularExpression.escapedPattern(for: open) + ".+?" + NSRegularExpression.escapedPattern(for: close)
+                    let rest = value.replacingOccurrences(of: pair, with: "", options: .regularExpression)
+                    // ’ is also the apostrophe.
+                    XCTAssertNil(rest.rangeOfCharacter(from: CharacterSet(charactersIn: "“”„«»「」『』‘\"")),
+                                 "\(directory) \(key): \(value)")
+                }
+            }
+        }
+    }
+
     func testDiagnosticHintsQuoteTheLocalizedExportTitle() {
-        let quotes = ["zh-Hans": ("“", "”"), "zh-Hant-TW": ("「", "」"), "zh-Hant-HK": ("「", "」"),
-                      "ja": ("「", "」"), "ko": ("‘", "’"), "en": ("“", "”"), "pt": ("“", "”"),
-                      "de": ("„", "“"), "fr": ("« ", " »"), "es": ("«", "»"), "it": ("«", "»"), "ru": ("«", "»")]
         for language in AppLanguage.allCases where language != .system {
-            let (open, close) = quotes[language.resourceLocalization]!
+            let (open, close) = quotationMarks[language.resourceLocalization]!
             let title = tr(.keyDashboardLogsPageExport, language: language)
             for key in [LocalizationKey.keyDashboardLogsPageRecentLimit, .keyDashboardLogsPageHistoryScanned,
                         .keyDashboardLogsPageHistoryLimited] {
@@ -952,7 +975,7 @@ final class LocalizationTests: XCTestCase {
                 "%1$@", "Ursprüngliches Kontingent"
             ],
             .french: [
-                "Quota à privilégier", "Choisissez si la barre des menus et le menu « Changement rapide » doivent privilégier le quota de 5 heures ou celui de 7 jours", "Quota sur 5 heures", "Quota sur 7 jours",
+                "Quota à privilégier", "Choisissez si la barre des menus et le menu « Changement rapide » doivent privilégier le quota de 5 heures ou celui de 7 jours", "Quota sur 5 heures", "Quota sur 7 jours",
                 "Format de l’heure de réinitialisation", "Choisissez d’afficher le temps restant, l’heure exacte de réinitialisation ou les deux", "Temps restant", "Heure de réinitialisation", "Afficher les deux",
                 "Basculement automatique vers %1$@", "Après l’entrée dans %1$@, le quota affiché dans la barre des menus bascule automatiquement",
                 "Heure de réinitialisation de %1$@", "Après l’entrée dans %1$@, choisissez d’afficher l’heure de réinitialisation du quota d’origine ou celle de %1$@",
@@ -973,7 +996,7 @@ final class LocalizationTests: XCTestCase {
                 "%1$@", "Исходная квота"
             ],
             .italian: [
-                "Dai priorità alla quota", "Scegli se la barra dei menu e il menu “Cambio rapido” devono dare priorità alla quota di 5 ore o di 7 giorni", "Quota di 5 ore", "Quota di 7 giorni",
+                "Dai priorità alla quota", "Scegli se la barra dei menu e il menu «Cambio rapido» devono dare priorità alla quota di 5 ore o di 7 giorni", "Quota di 5 ore", "Quota di 7 giorni",
                 "Visualizzazione dell'orario di ripristino", "Scegli se mostrare il tempo rimanente, un orario di ripristino specifico o entrambi", "Tempo rimanente", "Orario di ripristino", "Mostra entrambi",
                 "Passaggio automatico a %1$@", "Dopo aver attivato %1$@, cambia automaticamente la quota mostrata nella barra dei menu",
                 "Orario di ripristino di %1$@", "Dopo aver attivato %1$@, scegli se continuare a mostrare l'orario di ripristino della quota originale o quello di %1$@",
@@ -2499,10 +2522,10 @@ final class LocalizationTests: XCTestCase {
             .korean: ("상태 보기", "‘상태 보기’ 링크 사용자 지정"),
             .spanish: ("Ver estado", "Personalizar los enlaces de «Ver estado»"),
             .german: ("Status anzeigen", "Links für „Status anzeigen“ anpassen"),
-            .french: ("Voir l’état", "Personnaliser les liens « Voir l’état »"),
+            .french: ("Voir l’état", "Personnaliser les liens « Voir l’état »"),
             .portuguese: ("Ver status", "Personalizar links de “Ver status”"),
-            .russian: ("Просмотреть статус", "Настроить ссылки «Посмотреть состояние»"),
-            .italian: ("Visualizza stato", "Personalizza i link “Visualizza stato”")
+            .russian: ("Просмотреть статус", "Настроить ссылки «Просмотреть статус»"),
+            .italian: ("Visualizza stato", "Personalizza i link «Visualizza stato»")
         ]
 
         for language in allLanguages {
