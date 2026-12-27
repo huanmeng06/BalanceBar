@@ -539,6 +539,7 @@ final class SettingsSectionView: NSView {
     }
 
     /// Test hook: treat the section as being in a live resize.
+    var usesIntrinsicHeight = true
     var liveResizeOverrideForTesting: Bool?
     private var pendingWrappingRows: [SettingsRowView] = []
 
@@ -551,7 +552,7 @@ final class SettingsSectionView: NSView {
     override var intrinsicContentSize: NSSize {
         NSSize(
             width: NSView.noIntrinsicMetric,
-            height: isInLiveResize ? NSView.noIntrinsicMetric : naturalHeight
+            height: isInLiveResize || !usesIntrinsicHeight ? NSView.noIntrinsicMetric : naturalHeight
         )
     }
 

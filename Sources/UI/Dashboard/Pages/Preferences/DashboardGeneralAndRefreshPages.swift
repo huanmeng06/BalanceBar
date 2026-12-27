@@ -1968,6 +1968,8 @@ final class SourceAudienceTagView: NSView {
     static let horizontalPadding: CGFloat = 6
     static let height: CGFloat = 16
     let text: String
+    private let tagHeight: CGFloat
+    private let tagHorizontalPadding: CGFloat
     private var attributedText: NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
@@ -1975,8 +1977,11 @@ final class SourceAudienceTagView: NSView {
         ])
     }
 
-    init(text: String) {
+    init(text: String, height: CGFloat = SourceAudienceTagView.height,
+         horizontalPadding: CGFloat = SourceAudienceTagView.horizontalPadding) {
         self.text = text
+        tagHeight = height
+        tagHorizontalPadding = horizontalPadding
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
@@ -1988,7 +1993,7 @@ final class SourceAudienceTagView: NSView {
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(attributedText.size().width) + Self.horizontalPadding * 2, height: Self.height)
+        NSSize(width: ceil(attributedText.size().width) + tagHorizontalPadding * 2, height: tagHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {

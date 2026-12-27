@@ -248,7 +248,7 @@
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Avvia con ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Se BalanceBar non è già in esecuzione, verrà avviato automaticamente all’avvio di ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Attiva BalanceBar in Impostazioni di Sistema > Generali > Elementi login > Attività in background delle app";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossibile aggiornare “Avvia con ChatGPT”. Controlla Impostazioni di Sistema > Generali > Elementi login e riprova.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossibile aggiornare «Avvia con ChatGPT». Controlla Impostazioni di Sistema > Generali > Elementi login e riprova.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Impossibile leggere lo stato del servizio di avvio con ChatGPT";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Provider attuale: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
@@ -309,7 +309,7 @@
 "dashboard.menu.bar.page.icon_display_delay_two_minutes" = "2 minuti";
 "dashboard.menu.bar.page.icon_display_delay_three_minutes" = "3 minuti";
 "dashboard.menu.bar.page.quota_display_priority" = "Dai priorità alla quota";
-"dashboard.menu.bar.page.quota_display_priority_description" = "Scegli se la barra dei menu e il menu “Cambio rapido” devono dare priorità alla quota di 5 ore o di 7 giorni";
+"dashboard.menu.bar.page.quota_display_priority_description" = "Scegli se la barra dei menu e il menu «Cambio rapido» devono dare priorità alla quota di 5 ore o di 7 giorni";
 "dashboard.menu.bar.page.five_hour_quota" = "Quota di 5 ore";
 "dashboard.menu.bar.page.seven_day_quota" = "Quota di 7 giorni";
 "dashboard.menu.bar.page.quota_value_mode" = "Percentuale della quota";
@@ -422,8 +422,8 @@
 "dashboard.menu.page.quick_switch" = "Cambio rapido";
 "dashboard.menu.page.show_the_cc_switch_provider_submenu" = "Mostra nel menu il selettore di provider di CC Switch";
 "dashboard.menu.page.keep_open_after_refresh" = "Mantieni aperto il menu dopo l'aggiornamento";
-"dashboard.menu.page.reopen_the_menu_after_refresh_now" = "Riapri il menu dopo aver fatto clic su “Aggiorna ora”";
-"dashboard.menu.page.the_open_main_window_item_is_always_shown" = "La voce “Apri finestra principale” è sempre mostrata";
+"dashboard.menu.page.reopen_the_menu_after_refresh_now" = "Riapri il menu dopo aver fatto clic su «Aggiorna ora»";
+"dashboard.menu.page.the_open_main_window_item_is_always_shown" = "La voce «Apri finestra principale» è sempre mostrata";
 "dashboard.menu.page.open_main_window" = "Apri finestra principale";
 "dashboard.menu.page.show_the_balancebar_main_window" = "Mostra la finestra principale di BalanceBar";
 "dashboard.menu.page.open_chatgpt" = "Apri l’Agent attuale";
@@ -431,11 +431,11 @@
 "dashboard.menu.page.open_cc_switch" = "Apri CC Switch";
 "dashboard.menu.page.show_the_cc_switch_main_window" = "Mostra la finestra principale di CC Switch";
 "dashboard.menu.page.view_status" = "Visualizza stato";
-"dashboard.menu.page.show_customizable_service_status_links" = "Personalizza i link “Visualizza stato”";
+"dashboard.menu.page.show_customizable_service_status_links" = "Personalizza i link «Visualizza stato»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar" = "Mostra nella barra dei menu i link allo stato";
 "dashboard.menu.page.open_project" = "Link rapidi";
 "dashboard.menu.page.status_links" = "Collegamenti di stato";
-"dashboard.menu.page.show_customizable_service_status_links.2" = "Personalizza i link “Visualizza stato”";
+"dashboard.menu.page.show_customizable_service_status_links.2" = "Personalizza i link «Visualizza stato»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar.2" = "Mostra nella barra dei menu i link allo stato";
 "dashboard.provider.pages.select_this_provider_to_display_detailed_reset_information" = "Seleziona questo provider per visualizzare informazioni dettagliate sugli orari di ripristino della quota";
 "dashboard.provider.pages.usage" = "Utilizzo";

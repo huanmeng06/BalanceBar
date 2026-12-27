@@ -133,7 +133,8 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
                 label: label,
                 daysText: label,
                 reset: nil,
-                durationSeconds: nil
+                durationSeconds: nil,
+                sourceKey: kind.rawValue
             )
         }
         var snapshot = Snapshot.official(

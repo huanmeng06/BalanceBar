@@ -327,6 +327,10 @@ final class DashboardPreferencePages {
         notificationsPage?.onNavigateRoute = handler
     }
 
+    func setNotificationWindowTitleHandler(_ handler: @escaping (String?) -> Void) {
+        notificationsPage?.onAgentTitleChanged = handler
+    }
+
     @discardableResult
     func showNotificationRoute(_ route: String) -> Bool {
         notificationsPage?.showNavigationRoute(route) ?? false

@@ -204,6 +204,8 @@ final class DashboardScrollablePageViewController: NSViewController {
         contentHost.clipsToBounds = false
         contentHost.setContentHuggingPriority(.required, for: .vertical)
         contentHost.setContentCompressionResistancePriority(.required, for: .vertical)
+        let preferMinimalContentHostHeight = contentHost.heightAnchor.constraint(equalToConstant: 0)
+        preferMinimalContentHostHeight.priority = NSLayoutConstraint.Priority(100)
         contentHost.addSubview(contentView)
 
         let documentFill = DashboardSettingsDocumentFillView()
@@ -244,6 +246,7 @@ final class DashboardScrollablePageViewController: NSViewController {
                 greaterThanOrEqualTo: scrollView.safeAreaLayoutGuide.heightAnchor
             ),
             contentHost.topAnchor.constraint(equalTo: documentView.topAnchor),
+            preferMinimalContentHostHeight,
             contentHost.leadingAnchor.constraint(equalTo: documentView.leadingAnchor),
             contentHost.trailingAnchor.constraint(equalTo: documentView.trailingAnchor),
             documentFill.topAnchor.constraint(equalTo: contentHost.bottomAnchor),

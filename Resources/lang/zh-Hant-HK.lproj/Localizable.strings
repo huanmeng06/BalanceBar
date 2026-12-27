@@ -857,7 +857,7 @@
 "mod.sync.status.detecting" = "正在偵測…";
 "mod.sync.status.claude_missing" = "未找到 claude 指令。請安裝 Claude Code 後重試";
 "mod.sync.status.version_too_old" = "Claude Code %1$@ 過舊，需要 v2.1.287 或更新版本";
-"mod.sync.status.inbox_not_ready" = "快照收件匣不可用（權限不足或擁有者不符）。點擊安裝可重建";
+"mod.sync.status.inbox_not_ready" = "快照收件匣不可用（權限不足或擁有者不符）。點擊「安裝」可重建";
 "mod.sync.status.other_scope" = "使用者層級未安裝（偵測到專案層級安裝，僅該專案生效）";
 "mod.sync.status.disabled" = "已安裝但已停用，即時同步不會執行";
 "mod.sync.status.rejected_account" = "快照被拒：Claude 登入帳戶與 BalanceBar 目前帳戶不一致";

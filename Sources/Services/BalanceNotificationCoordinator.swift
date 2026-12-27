@@ -109,7 +109,7 @@ final class SystemBalanceNotificationClient: NSObject, BalanceNotificationClient
 }
 
 final class BalanceNotificationCoordinator {
-    private struct SnapshotKey: Hashable {
+    private struct SnapshotKey: Hashable, Codable {
         let agent: BalanceNotificationAgent
         let providerID: String
     }
@@ -120,6 +120,21 @@ final class BalanceNotificationCoordinator {
     }
 
     private let store: BalanceNotificationSettingsStore
+    private struct ResourceMetadata: Codable, Equatable {
+        let key: BalanceNotificationResourceKey
+        let title: String
+        let kind: BalanceNotificationResourceKind
+        let unit: String?
+
+        var descriptor: BalanceNotificationResourceDescriptor {
+            .init(key: key, title: title, kind: kind, value: nil, unit: unit)
+        }
+    }
+
+    private static let resourceMetadataKey = "balancebar.notificationResources.v1"
+    private let defaults: UserDefaults
+    private var resourceMetadata: [SnapshotKey: [ResourceMetadata]] = [:]
+    private var failureReasons: [SnapshotKey: String] = [:]
     private let client: BalanceNotificationClient
     private let queue = DispatchQueue(label: "local.balancebar.notifications")
     private let queueKey = DispatchSpecificKey<Void>()
@@ -144,6 +159,11 @@ final class BalanceNotificationCoordinator {
     ) {
         store = BalanceNotificationSettingsStore(defaults: defaults)
         self.client = client
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.resourceMetadataKey),
+           let stored = try? JSONDecoder().decode([SnapshotKey: [ResourceMetadata]].self, from: data) {
+            resourceMetadata = stored
+        }
         queue.setSpecific(key: queueKey, value: ())
         client.onResponse = { [weak self] userInfo in
             guard let self,
@@ -288,6 +308,16 @@ final class BalanceNotificationCoordinator {
         }
     }
 
+    func setProvidersEnabled(_ enabled: Bool, agent: BalanceNotificationAgent, providerIDs: [String]) {
+        onQueue {
+            self.store.update { settings in
+                for providerID in providerIDs {
+                    settings.setProviderEnabled(enabled, for: agent, providerID: providerID)
+                }
+            }
+        }
+    }
+
     /// Updates one shared window rule. Existing Agent/resource overrides remain
     /// untouched; inherited rules immediately follow the new values.
     func updateGlobalRule(
@@ -413,7 +443,7 @@ final class BalanceNotificationCoordinator {
 
     /// Changes only the source of one resource rule. Inherited rules continue
     /// to resolve from the shared Default Rules values; custom rules retain
-    /// their saved thresholds and can be edited on the Provider page.
+    /// their saved thresholds and can be edited on the Agent page.
     func setRuleUsesGlobalDefaults(
         _ usesGlobalDefaults: Bool,
         key: BalanceNotificationResourceKey,
@@ -435,17 +465,6 @@ final class BalanceNotificationCoordinator {
                 }
                 settings.upsert(rule)
             }
-        }
-    }
-
-    func setResourceEnabled(
-        _ enabled: Bool,
-        key: BalanceNotificationResourceKey,
-        kind: BalanceNotificationResourceKind,
-        unit: String?
-    ) {
-        updateRule(key: key, kind: kind, unit: unit) { rule in
-            rule.enabled = enabled
         }
     }
 
@@ -481,7 +500,28 @@ final class BalanceNotificationCoordinator {
         providerID: String
     ) -> [BalanceNotificationResourceDescriptor] {
         onQueue {
-            resourceDescriptors[SnapshotKey(agent: agent, providerID: providerID)] ?? []
+            let key = SnapshotKey(agent: agent, providerID: providerID)
+            if let descriptors = resourceDescriptors[key] { return descriptors }
+            // Older adapter snapshots stored the source kind as the title.
+            return resourceMetadata[key]?.filter {
+                $0.kind != .quotaPercent || !Self.excludesQuotaWindow($0.title, agent: agent)
+            }.map(\.descriptor) ?? []
+        }
+    }
+
+    func isProviderStale(agent: BalanceNotificationAgent, providerID: String) -> Bool {
+        onQueue { staleSampleKeys.contains(SnapshotKey(agent: agent, providerID: providerID)) }
+    }
+
+    func refreshFailureReason(agent: BalanceNotificationAgent, providerID: String) -> String? {
+        onQueue { failureReasons[SnapshotKey(agent: agent, providerID: providerID)] }
+    }
+
+    private func markSampleStale(_ key: SnapshotKey, reason: String? = nil) {
+        let changedReason = reason != nil && failureReasons[key] != reason
+        if let reason { failureReasons[key] = reason }
+        if staleSampleKeys.insert(key).inserted || changedReason {
+            notifyResourceDescriptorsChanged(key.agent, providerID: key.providerID)
         }
     }
 
@@ -500,8 +540,8 @@ final class BalanceNotificationCoordinator {
         let key = SnapshotKey(agent: agent, providerID: providerID)
         // Data kept on screen after a failed refresh must neither trigger an
         // alert nor replace the last real sample used for later evaluation.
-        guard snapshot.staleReason == nil else {
-            onQueue { self.staleSampleKeys.insert(key) }
+        if let reason = snapshot.staleReason {
+            onQueue { self.markSampleStale(key, reason: reason) }
             return
         }
         onQueue {
@@ -513,8 +553,8 @@ final class BalanceNotificationCoordinator {
                 // persist an inherited rule even while the target is disabled.
                 self.adoptLocalOfficialSettings(agent: agent, from: localProviderID, to: providerID)
             }
-            self.staleSampleKeys.remove(key)
-            self.storeSnapshotOnQueue(snapshot, agent: agent, providerID: providerID)
+            let wasStale = self.staleSampleKeys.remove(key) != nil
+            self.storeSnapshotOnQueue(snapshot, agent: agent, providerID: providerID, wasStale: wasStale)
             self.processSnapshotOnQueue(snapshot, agent: agent, providerID: providerID)
         }
     }
@@ -522,10 +562,10 @@ final class BalanceNotificationCoordinator {
     /// The latest request for these providers failed. Rules and the stored
     /// sample stay; until a real refresh arrives, the sample is not
     /// re-evaluated as current.
-    func invalidateCurrentSamples(agent: BalanceNotificationAgent, providerIDs: Set<String>) {
+    func invalidateCurrentSamples(agent: BalanceNotificationAgent, providerIDs: Set<String>, reason: String? = nil) {
         onQueue {
             for providerID in providerIDs {
-                self.staleSampleKeys.insert(SnapshotKey(agent: agent, providerID: providerID))
+                self.markSampleStale(SnapshotKey(agent: agent, providerID: providerID), reason: reason)
             }
         }
     }
@@ -548,7 +588,8 @@ final class BalanceNotificationCoordinator {
     private func storeSnapshotOnQueue(
         _ snapshot: Snapshot,
         agent: BalanceNotificationAgent,
-        providerID: String
+        providerID: String,
+        wasStale: Bool
     ) {
         let key = SnapshotKey(agent: agent, providerID: providerID)
         let previous = resourceDescriptors[key] ?? []
@@ -559,7 +600,15 @@ final class BalanceNotificationCoordinator {
             providerID: providerID
         )
         resourceDescriptors[key] = descriptors
-        if previous != descriptors {
+        failureReasons.removeValue(forKey: key)
+        let metadata = descriptors.map { ResourceMetadata(key: $0.key, title: $0.title, kind: $0.kind, unit: $0.unit) }
+        if resourceMetadata[key] != metadata {
+            resourceMetadata[key] = metadata
+            if let data = try? JSONEncoder().encode(resourceMetadata) {
+                defaults.set(data, forKey: Self.resourceMetadataKey)
+            }
+        }
+        if wasStale || previous != descriptors {
             notifyResourceDescriptorsChanged(agent, providerID: providerID)
         }
     }
@@ -584,7 +633,6 @@ final class BalanceNotificationCoordinator {
         }
 
         let descriptors = Self.descriptors(from: snapshot, agent: agent, providerID: providerID)
-        resourceDescriptors[SnapshotKey(agent: agent, providerID: providerID)] = descriptors
         let canDeliver = store.settings.globalEnabled
             && store.settings.isAgentEnabled(agent)
             && store.settings.isProviderEnabled(agent, providerID: providerID)
@@ -723,6 +771,10 @@ final class BalanceNotificationCoordinator {
         return queue.sync(execute: work)
     }
 
+    private static func excludesQuotaWindow(_ sourceKey: String?, agent: BalanceNotificationAgent) -> Bool {
+        agent == .claude && (sourceKey == "seven_day_sonnet" || sourceKey == "seven_day_opus")
+    }
+
     private static func descriptors(
         from snapshot: Snapshot,
         agent: BalanceNotificationAgent,
@@ -730,7 +782,8 @@ final class BalanceNotificationCoordinator {
     ) -> [BalanceNotificationResourceDescriptor] {
         switch snapshot.kind {
         case .official:
-            return snapshot.officialQuotaWindows.enumerated().map { index, window in
+            return snapshot.officialQuotaWindows.enumerated().compactMap { index, window in
+                if excludesQuotaWindow(window.sourceKey, agent: agent) { return nil }
                 let id: String
                 switch window.kind {
                 case .fiveHour: id = "five-hour"

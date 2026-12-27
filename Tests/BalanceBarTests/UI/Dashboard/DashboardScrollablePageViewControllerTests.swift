@@ -4,6 +4,66 @@ import XCTest
 
 @MainActor
 final class DashboardScrollablePageViewControllerTests: XCTestCase {
+    func testLiveResizeKeepsNotificationAndSettingsSectionsAtNaturalHeight() throws {
+        let suite = "DashboardScrollablePageViewControllerTests.Notifications.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: DashboardNotificationTestClient())
+        coordinator.setGlobalEnabled(true)
+        let notifications = DashboardNotificationPages(configuration: .init(
+            coordinator: coordinator,
+            providerChoices: { agent in
+                guard agent == .claude else { return [] }
+                return [
+                    ProviderChoice(id: "relay", name: "Relay", isCurrent: true),
+                    ProviderChoice(id: "backup", name: "Backup", isCurrent: false)
+                ]
+            }
+        ))
+        coordinator.process(snapshot: .balance("Relay", 2.81, "USD", nil, Date()), agent: .claude, providerID: "relay")
+        let notificationContent = notifications.make()
+        let ordinarySection = SettingsSectionView(title: "General", contentViews: [
+            SettingsRowView(title: "Launch at login", accessoryView: NSSwitch())
+        ])
+        let ordinaryContent = DashboardSettingsComponents.makeSettingsPageContent([ordinarySection])
+
+        for (name, content) in [("notification home", notificationContent), ("Agent", notificationContent),
+                                ("ordinary settings", ordinaryContent)] {
+            if name == "Agent" { notifications.showAgent(.claude) }
+            let page = DashboardScrollablePageViewController(wrapping: content)
+            let window = makeWindow(width: 700, height: 1400, hosting: page)
+            defer { window.orderOut(nil) }
+            page.settleInitialLayout()
+            let sections = descendants(of: content).compactMap { $0 as? SettingsSectionView }
+                .filter { !$0.isHiddenOrHasHiddenAncestor }
+            XCTAssertEqual(sections.count, name == "ordinary settings" ? 1 : (name == "Agent" ? 2 : 3))
+            let providerSections = sections.filter { !$0.usesIntrinsicHeight }
+            XCTAssertEqual(providerSections.count, name == "Agent" ? 1 : 0)
+            if name == "Agent" { XCTAssertEqual(providerSections.first?.contentViews.count, 2) }
+            for section in providerSections {
+                XCTAssertEqual(section.bounds.height, section.contentStack.fittingSize.height, accuracy: 1)
+            }
+            for section in sections {
+                section.liveResizeOverrideForTesting = true
+                section.invalidateIntrinsicContentSize()
+            }
+
+            for width: CGFloat in [700, 560, 700, 1000, 800] {
+                window.setContentSize(NSSize(width: width, height: 1400))
+                window.layoutIfNeeded()
+                page.settleInitialLayout()
+                for section in sections {
+                    let naturalHeight = section.usesIntrinsicHeight
+                        ? section.naturalHeight : section.contentStack.fittingSize.height
+                    XCTAssertEqual(
+                        section.bounds.height, naturalHeight, accuracy: 1,
+                        "\(name) section \(section.headingLabel.stringValue) at width \(width)"
+                    )
+                }
+            }
+        }
+    }
+
     func testSettleInitialLayoutKeepsWrappingGeometryStableAcrossNextLayout() throws {
         let row = SettingsRowView(
             title: "Progress",
