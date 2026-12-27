@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ 個重新整理失敗";
 "notifications.provider_custom" = "自訂";
 "notifications.provider_waiting" = "等待首次重新整理";
+"notifications.provider_refreshing" = "等待重新整理";
 "notifications.provider_stale" = "上次重新整理失敗";
 "notifications.no_resource_data" = "尚未取得數據，重新整理成功後可設定提醒。";
 "notifications.follows_default" = "預設";

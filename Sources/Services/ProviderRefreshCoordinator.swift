@@ -432,6 +432,8 @@ final class ProviderRefreshCoordinator {
     private var claudeStandardTarget: (providerID: String, providerName: String, revision: String)?
     private var claudeObservedEpoch: AccountEpoch?
     /// Last standard snapshot published for Claude, so identical state is not rendered twice.
+    /// The newest reading handed to notifications and the Providers that received it.
+    private var lastClaudeNotification: (snapshot: Snapshot, providerIDs: Set<String>)?
     private var lastClaudePublication: (providerID: String, revision: String, snapshot: Snapshot)?
     private let actions: ProviderRefreshActions
     private let codexResetObservationStore: CodexResetObservationStore
@@ -1854,12 +1856,30 @@ final class ProviderRefreshCoordinator {
         for id in claudeOfficialProviderIDs {
             updateQuickSwitchSummary(providerID: id, client: .claude, payload: .officialWindows(state.windows))
         }
+        catchUpClaudeNotifications(state)
     }
 
     /// Official snapshots that passed the adapter reach the existing notification rules
     /// for every Claude official Provider, matching the per-Provider samples used before.
     private func forwardClaudeNotification(_ snapshot: Snapshot) {
-        for id in claudeOfficialProviderIDs { actions.notificationSnapshot?(.claude, id, snapshot) }
+        let ids = claudeOfficialProviderIDs
+        lastClaudeNotification = (snapshot, ids)
+        for id in ids { actions.notificationSnapshot?(.claude, id, snapshot) }
+    }
+
+    /// Readings can arrive before a Claude Provider is known, for example while Codex is active at
+    /// launch. Hands the newest one to Providers that missed it, unless it belongs to another
+    /// account or is no longer what the account shows.
+    private func catchUpClaudeNotifications(_ state: ClaudeQuotaState) {
+        guard let (snapshot, delivered) = lastClaudeNotification, state.failure == nil,
+              snapshot.notificationAccountScope == state.accountScope,
+              // Per-model windows all share the kind `.other`, so they cannot be matched one to one.
+              snapshot.officialQuotaWindows.filter({ $0.kind != .other }).allSatisfy({ window in
+                  state.windows.contains { $0.kind == window.kind && abs($0.remaining - window.remaining) < 0.01 }
+              }) else { return }
+        let missed = claudeOfficialProviderIDs.subtracting(delivered)
+        lastClaudeNotification = (snapshot, delivered.union(missed))
+        for id in missed { actions.notificationSnapshot?(.claude, id, snapshot) }
     }
 
     /// Drops everything derived from the previous Claude account: summary

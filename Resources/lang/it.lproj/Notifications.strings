@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ aggiornamenti non riusciti";
 "notifications.provider_custom" = "Personalizzato";
 "notifications.provider_waiting" = "In attesa del primo aggiornamento";
+"notifications.provider_refreshing" = "In attesa di aggiornamento";
 "notifications.provider_stale" = "Ultimo aggiornamento non riuscito";
 "notifications.no_resource_data" = "Ancora nessun dato. Puoi impostare i promemoria dopo un aggiornamento riuscito.";
 "notifications.follows_default" = "Predefinito";

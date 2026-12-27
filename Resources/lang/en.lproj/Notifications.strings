@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ refreshes failed";
 "notifications.provider_custom" = "Custom";
 "notifications.provider_waiting" = "Waiting for first refresh";
+"notifications.provider_refreshing" = "Waiting for refresh";
 "notifications.provider_stale" = "Last refresh failed";
 "notifications.no_resource_data" = "No data yet. You can set reminders after a successful refresh.";
 "notifications.follows_default" = "Default";

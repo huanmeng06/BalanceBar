@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ Aktualisierungen fehlgeschlagen";
 "notifications.provider_custom" = "Benutzerdefiniert";
 "notifications.provider_waiting" = "Erste Aktualisierung ausstehend";
+"notifications.provider_refreshing" = "Aktualisierung ausstehend";
 "notifications.provider_stale" = "Letzte Aktualisierung fehlgeschlagen";
 "notifications.no_resource_data" = "Noch keine Daten. Nach erfolgreicher Aktualisierung kannst du Hinweise einstellen.";
 "notifications.follows_default" = "Standard";

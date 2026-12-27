@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ actualisations en échec";
 "notifications.provider_custom" = "Personnalisé";
 "notifications.provider_waiting" = "En attente de la première actualisation";
+"notifications.provider_refreshing" = "En attente d’actualisation";
 "notifications.provider_stale" = "Échec de la dernière actualisation";
 "notifications.no_resource_data" = "Aucune donnée pour le moment. Vous pourrez configurer les rappels après une actualisation réussie.";
 "notifications.follows_default" = "Par défaut";

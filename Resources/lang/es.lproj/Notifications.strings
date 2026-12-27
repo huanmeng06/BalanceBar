@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ actualizaciones fallidas";
 "notifications.provider_custom" = "Personalizado";
 "notifications.provider_waiting" = "A la espera de la primera actualización";
+"notifications.provider_refreshing" = "A la espera de una actualización";
 "notifications.provider_stale" = "Falló la última actualización";
 "notifications.no_resource_data" = "Aún no hay datos. Puedes configurar avisos tras una actualización correcta.";
 "notifications.follows_default" = "Predeterminado";

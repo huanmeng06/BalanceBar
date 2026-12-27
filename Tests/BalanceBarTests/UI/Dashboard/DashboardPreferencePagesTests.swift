@@ -216,12 +216,16 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let restarted = makeCoordinator()
         XCTAssertEqual(restarted.resourceDescriptors(agent: .claude, providerID: "cloud").count, 1)
         XCTAssertNil(restarted.resourceDescriptors(agent: .claude, providerID: "cloud").first?.value)
-        restarted.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"])
         let pages = DashboardNotificationPages(configuration: .init(
             coordinator: restarted,
             providerChoices: { _ in [.init(id: "cloud", name: "Cloud", isCurrent: true)] }
         ))
         pages.showAgent(.claude)
+        let provider = try XCTUnwrap(notificationProviderRows(in: pages.make()).first)
+        XCTAssertEqual(provider.subtitle, [tr(.notificationFiveHour), tr("notifications.provider_refreshing"),
+                                           tr("notifications.follows_default")].joined(separator: " · "))
+        restarted.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"])
+        waitForNotificationUpdates(restarted)
         let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
         let slider = try XCTUnwrap(pages.resourceRowForTesting(key)?.quotaSliders?.firstSlider)
         XCTAssertTrue(slider.isEnabled)

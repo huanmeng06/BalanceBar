@@ -5512,6 +5512,78 @@ extension ProviderRefreshCoordinatorTests {
         XCTAssertTrue(coordinator.quickSwitchSummariesSnapshot(preferredQuotaWindow: .fiveHour, client: .codex).isEmpty)
     }
 
+    /// At launch Codex can be active while Claude readings already arrive. The Provider that
+    /// becomes known later still needs the newest one, without waiting for another reading.
+    func testClaudeReadingBeforeItsProviderIsKnownReachesNotificationsLaterExactlyOnce() throws {
+        let current = try useClaudeOfficialProvider()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_700_000_000))
+        // A per-model window must not keep the shared ones from being caught up.
+        let usage = Data(#"{"five_hour":{"utilization":23,"resets_at":"2099-01-01T05:00:00Z"},"seven_day":{"utilization":41,"resets_at":"2099-01-07T00:00:00Z"},"seven_day_opus":{"utilization":12,"resets_at":"2099-01-07T00:00:00Z"}}"#.utf8)
+        DelayedBalanceURLProtocol.setHandler { _ in .init(data: usage, statusCode: 200) }
+        let official = OfficialQuotaClient(session: session,
+            credentialReader: FixtureCredentialReader(codexToken: nil, claudeToken: "claude-fixture"), now: { clock.now })
+        let harness = try makeClaudeHarness(official: official, clock: clock)
+        let lock = NSLock()
+        var delivered: [(id: String, remaining: [Double])] = []
+        var actions = claudeActions { _ in }
+        actions.notificationSnapshot = { _, id, snapshot in
+            lock.withLock { delivered.append((id, snapshot.officialQuotaWindows.filter { $0.kind != .other }.map(\.remaining))) }
+        }
+        let coordinator = makeCoordinator(repository: repository, officialQuotaClient: official,
+            actions: actions, claudeQuota: harness.pipeline, now: { clock.now })
+
+        harness.pipeline.start()
+        harness.pipeline.setDemand(true)
+        harness.pipeline.requestFetch(reason: .initial)
+        waitUntil("the reading arrived") { harness.pipeline.latestState?.windows.isEmpty == false }
+        settle(coordinator, harness)
+        XCTAssertTrue(lock.withLock { delivered.isEmpty }, "no Claude Provider is known yet")
+
+        coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: true)
+        settleQuietly(coordinator, harness)
+        XCTAssertEqual(lock.withLock { delivered.map(\.id) }, [current.id])
+        XCTAssertEqual(lock.withLock { delivered.first?.remaining }, [77, 59])
+        XCTAssertEqual(DelayedBalanceURLProtocol.requestCount, 1, "catching up never sends a request")
+
+        coordinator.refreshQuickSwitchSummaries(force: false, for: .claude)
+        coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: false)
+        settleQuietly(coordinator, harness)
+        XCTAssertEqual(lock.withLock { delivered.count }, 1, "a delivered reading is not repeated")
+    }
+
+    /// A reading of the previous account must not reach a Provider that appears after the switch.
+    func testClaudeReadingOfAnotherAccountIsNeverCaughtUp() throws {
+        let current = try useClaudeOfficialProvider()
+        let clock = TestClock(date: Date(timeIntervalSince1970: 1_700_000_000))
+        let accountBUnavailable = AtomicFlag()
+        DelayedBalanceURLProtocol.setHandler { _ in
+            accountBUnavailable.isSet ? .init(data: Data(), statusCode: 429) : .init(data: Self.claudeUsage, statusCode: 200)
+        }
+        let official = OfficialQuotaClient(session: session,
+            credentialReader: FixtureCredentialReader(codexToken: nil, claudeToken: "claude-fixture"), now: { clock.now })
+        let harness = try makeClaudeHarness(official: official, clock: clock)
+        let delivered = AtomicFlag()
+        var actions = claudeActions { _ in }
+        actions.notificationSnapshot = { _, _, _ in delivered.set() }
+        let coordinator = makeCoordinator(repository: repository, officialQuotaClient: official,
+            actions: actions, claudeQuota: harness.pipeline, now: { clock.now })
+        harness.pipeline.start()
+        harness.pipeline.setDemand(true)
+        harness.pipeline.requestFetch(reason: .initial)
+        waitUntil("account A's reading arrived") { harness.pipeline.latestState?.windows.isEmpty == false }
+
+        accountBUnavailable.set()
+        clock.advance(by: QuotaConstants.requestTokenRefillInterval)
+        let epoch = harness.identity.accountEpoch
+        try harness.writeAccount("account-b", email: "b@example.com")
+        harness.waitForEpoch(after: epoch)
+        waitForRequestCount(2)
+        settle(coordinator, harness)
+        coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: true)
+        settleQuietly(coordinator, harness)
+        XCTAssertFalse(delivered.isSet)
+    }
+
     func testClaudeFailuresWithoutCachedDataRenderErrorsWithFailureStatus() throws {
         let current = try useClaudeOfficialProvider()
         for (token, status, data) in [

@@ -473,16 +473,20 @@ final class DashboardNotificationPages: NSObject {
         } else if descriptors.isEmpty {
             row.subtitle = tr("notifications.provider_waiting")
         } else {
-            let summaries = descriptors.map { descriptor in
-                let value = currentText(descriptor)
-                let name: String
-                switch descriptor.key.resourceID {
-                case "five-hour": name = tr("notifications.five_hour_short")
-                case "weekly": name = tr("notifications.seven_day_short")
-                default: name = resourceTitle(descriptor)
+            let waiting = descriptors.allSatisfy { $0.value == nil }
+            let summaries = waiting
+                // Several resources are named below. A lone one is named only here.
+                ? (descriptors.count == 1 ? [resourceTitle(descriptors[0])] : []) + [tr("notifications.provider_refreshing")]
+                : descriptors.map { descriptor in
+                    let value = currentText(descriptor)
+                    let name: String
+                    switch descriptor.key.resourceID {
+                    case "five-hour": name = tr("notifications.five_hour_short")
+                    case "weekly": name = tr("notifications.seven_day_short")
+                    default: name = resourceTitle(descriptor)
+                    }
+                    return "\(name) \(value)"
                 }
-                return "\(name) \(value)"
-            }
             let source = custom ? tr("notifications.provider_custom")
                 : descriptors.count == 1 && borrowsFiveHourDefault(descriptors[0])
                 ? tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)]) : tr("notifications.follows_default")

@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ 件の更新に失敗";
 "notifications.provider_custom" = "カスタム";
 "notifications.provider_waiting" = "初回更新を待機中";
+"notifications.provider_refreshing" = "更新を待機中";
 "notifications.provider_stale" = "前回の更新に失敗";
 "notifications.no_resource_data" = "データがありません。更新に成功すると通知を設定できます。";
 "notifications.follows_default" = "既定";

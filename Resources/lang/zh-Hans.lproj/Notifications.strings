@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "%1$@ 个刷新失败";
 "notifications.provider_custom" = "自定义";
 "notifications.provider_waiting" = "等待首次刷新";
+"notifications.provider_refreshing" = "等待刷新";
 "notifications.provider_stale" = "上次刷新失败";
 "notifications.no_resource_data" = "尚未获取到数据，刷新成功后可设置提醒。";
 "notifications.follows_default" = "默认";

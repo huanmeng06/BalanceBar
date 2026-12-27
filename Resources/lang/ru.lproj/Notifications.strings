@@ -64,6 +64,7 @@
 "notifications.agent_failed_count" = "Ошибок обновления: %1$@";
 "notifications.provider_custom" = "Своё правило";
 "notifications.provider_waiting" = "Ожидание первого обновления";
+"notifications.provider_refreshing" = "Ожидание обновления";
 "notifications.provider_stale" = "Последнее обновление не удалось";
 "notifications.no_resource_data" = "Данных пока нет. Напоминания можно настроить после успешного обновления.";
 "notifications.follows_default" = "По умолчанию";
