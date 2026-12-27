@@ -913,6 +913,26 @@ final class OfficialQuotaClient {
         task.resume()
     }
 
+    /// Public AI reading of the current official post (#607). No credentials. Every failure,
+    /// unknown schema or unclear result is nil, so callers keep what they already show.
+    func fetchCodexResetAIDeadline(completion: @escaping (CodexResetAIDeadline?) -> Void) {
+        var request = URLRequest(url: CodexResetAIDeadline.serviceURL)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let task = session.dataTask(with: request) { data, response, error in
+            guard error == nil,
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let data else {
+                completion(nil)
+                return
+            }
+            completion(CodexResetAIDeadline.parse(data: data))
+        }
+        task.resume()
+    }
+
     private static func parse(
         data: Data,
         client: AssistantClient,

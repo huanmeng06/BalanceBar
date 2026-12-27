@@ -453,11 +453,19 @@ struct CodexResetOfficialSignal: Equatable {
         /// No explicit target: `targetAt` is the window's `end_at`.
         case range
     }
+    /// Where `targetAt` came from. Only a structured website time outranks the AI deadline.
+    enum TargetSource: Equatable {
+        case structured
+        case aiInterpreted
+        case summaryPhrase
+    }
     var probability: CodexResetProbability
     /// Absolute future instant from `official_signal.window` or an equivalent
     /// single-instant field. Nil when the payload has no countdown target.
     var targetAt: Date? = nil
     var windowKind: WindowKind? = nil
+    /// Meaningful only while `targetAt` is set.
+    var targetSource: TargetSource = .structured
     /// Tweet/publish instant from `official_signal.at`. Used only as the
     /// progress-bar right endpoint, never as the countdown amount.
     var publishedAt: Date? = nil
@@ -465,6 +473,15 @@ struct CodexResetOfficialSignal: Equatable {
     /// When the upstream payload omits an identity, the coordinator treats
     /// the active signal as one in-process episode; it is never restored after restart.
     var episodeKey: String? = nil
+    /// Upstream post id and text, used only to match an AI deadline to this exact post.
+    var postID: String? = nil
+    var postText: String? = nil
+
+    /// False when the website already states a time, or when the post cannot be verified.
+    var acceptsAIDeadline: Bool {
+        (targetAt == nil || targetSource != .structured)
+            && postID != nil && postText != nil && publishedAt != nil
+    }
 
     static let probabilityUnavailable = CodexResetOfficialSignal(probability: .unavailable)
 }

@@ -3159,6 +3159,7 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
     private func observationCoordinator(
         _ fixture: ObservationFixture,
         store: CodexResetObservationStore,
+        aiDeadlineStore: CodexResetAIDeadlineStore? = nil,
         clock: TestClock = TestClock(date: Date(timeIntervalSince1970: 1_800_000_000))
     ) throws -> ProviderRefreshCoordinator {
         try setCurrentProvider("codex-replacement")
@@ -3167,6 +3168,7 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
             repository: repository,
             officialQuotaClient: OfficialQuotaClient(session: session, credentialReader: fixture, parser: fixture, now: { clock.now }),
             codexResetObservationStore: store,
+            codexResetAIDeadlineStore: aiDeadlineStore,
             queue: DispatchQueue(label: "test.observation.\(UUID().uuidString)"),
             actions: ProviderRefreshActions(
                 currentProvider: { [repository] in repository?.loadCurrent(appType: $0.appType) },
@@ -3194,6 +3196,10 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         CodexResetCardCacheStore(fileURL: temporaryDirectoryURL.appendingPathComponent("\(UUID().uuidString).json"))
     }
 
+    private func makeAIDeadlineStore() -> CodexResetAIDeadlineStore {
+        CodexResetAIDeadlineStore(fileURL: temporaryDirectoryURL.appendingPathComponent("\(UUID().uuidString).json"))
+    }
+
     private func makeCoordinator(
         repository: CCSwitchRepository,
         officialQuotaClient: OfficialQuotaClient,
@@ -3203,6 +3209,7 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         balanceProgressStore: ProviderBalanceProgressStore = ProviderBalanceProgressStore(),
         codexResetObservationStore: CodexResetObservationStore = CodexResetObservationStore(),
         codexResetCardCache: CodexResetCardCacheStore? = nil,
+        codexResetAIDeadlineStore: CodexResetAIDeadlineStore? = nil,
         queue: DispatchQueue = DispatchQueue(label: "test.provider-refresh.owner"),
         actions: ProviderRefreshActions,
         refreshPreferences: AppPreferences? = nil,
@@ -3213,7 +3220,9 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
             balanceAPIClient: balanceAPIClient ?? BalanceAPIClient(session: session),
             balanceProgressStore: balanceProgressStore,
             codexResetObservationStore: codexResetObservationStore,
-            codexResetCardCache: codexResetCardCache ?? makeResetCardCache(), queue: queue, actions: actions,
+            codexResetCardCache: codexResetCardCache ?? makeResetCardCache(),
+            codexResetAIDeadlineStore: codexResetAIDeadlineStore ?? makeAIDeadlineStore(),
+            queue: queue, actions: actions,
             refreshPreferences: refreshPreferences, claudeQuota: claudeQuota, now: now)
         coordinators.append(coordinator)
         return coordinator
@@ -3839,6 +3848,11 @@ private final class ObservationFixture: OfficialQuotaCredentialReading, Official
         var creditGate: (DispatchSemaphore, DispatchSemaphore)?
         var authorization: String?
         var forecastRequests = 0
+        /// Shared AI reset service (Issue #773).
+        var aiDeadline = Data()
+        var aiDeadlineStatus = 200
+        var aiDeadlineRequests = 0
+        var aiDeadlineGate: DispatchSemaphore?
         /// `~/.codex/auth.json` has no token (Issue #674).
         var signedOut = false
         /// The usage request fails at the transport level.
@@ -3852,6 +3866,7 @@ private final class ObservationFixture: OfficialQuotaCredentialReading, Official
     private func read() -> State { lock.lock(); defer { lock.unlock() }; return state }
     var lastAuthorization: String? { read().authorization }
     var forecastRequestCount: Int { read().forecastRequests }
+    var aiDeadlineRequestCount: Int { read().aiDeadlineRequests }
     var quotaRequestCount: Int { read().quotaRequests }
     func codexAccessToken() -> String? { codexRequestCredentials().accessToken }
     func codexAccountProfile() -> CodexAccountProfile? {
@@ -3879,6 +3894,10 @@ private final class ObservationFixture: OfficialQuotaCredentialReading, Official
         if request.url?.path == "/api/forecast" {
             update { $0.forecastRequests += 1 }
             return .init(data: state.forecast, statusCode: state.forecastStatus)
+        }
+        if request.url == CodexResetAIDeadline.serviceURL {
+            update { $0.aiDeadlineRequests += 1 }
+            return .init(data: state.aiDeadline, statusCode: state.aiDeadlineStatus, delayUntil: state.aiDeadlineGate)
         }
         if request.url?.path.contains("credits") == true {
             if let gate = state.creditGate { gate.0.signal() }
@@ -5957,5 +5976,285 @@ extension ProviderRefreshCoordinatorTests {
             }, claudeQuota: harness.pipeline, now: { clock.now })
         coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: false)
         wait(for: [rendered], timeout: 3)
+    }
+}
+
+/// Issue #773: the AI deadline of the shared reset service, checked against the live post.
+extension ProviderRefreshCoordinatorTests {
+    private typealias AIFixture = CodexResetAIDeadlineFixture
+
+    private func aiDeadlineFixture(service: Data = AIFixture.service(), status: Int = 200) -> ObservationFixture {
+        let fixture = ObservationFixture()
+        fixture.update {
+            $0.forecast = AIFixture.forecast()
+            $0.aiDeadline = service
+            $0.aiDeadlineStatus = status
+        }
+        return fixture
+    }
+
+    /// Adopts the captured deadline and leaves it in `store`, as an earlier launch would.
+    private func adoptAIDeadline(into store: CodexResetAIDeadlineStore) throws {
+        let fixture = aiDeadlineFixture()
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+            clock: TestClock(date: AIFixture.now))
+        let snapshot = try observationRefresh(coordinator, fixture: fixture, renders: 3)
+        XCTAssertEqual(snapshot.resetForecast.officialSignal?.targetAt, AIFixture.deadline)
+        coordinator.stop()
+    }
+
+    /// Lets a service response that must not cause another render reach the coordinator.
+    private func waitForAIDeadlineRequests(_ count: Int, _ fixture: ObservationFixture,
+                                           _ coordinator: ProviderRefreshCoordinator) {
+        let arrived = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in fixture.aiDeadlineRequestCount >= count }, object: nil)
+        wait(for: [arrived], timeout: 3)
+        XCTAssertTrue(DelayedBalanceURLProtocol.waitUntilIdle())
+        let settled = expectation(description: "session callbacks drained")
+        session.delegateQueue.addOperation { settled.fulfill() }
+        wait(for: [settled], timeout: 3)
+        waitForCoordinator(coordinator)
+        XCTAssertEqual(fixture.aiDeadlineRequestCount, count)
+    }
+
+    func testForecastIsShownBeforeSlowAIServiceAndThenGainsItsDeadline() throws {
+        let gate = DispatchSemaphore(value: 0)
+        let fixture = aiDeadlineFixture()
+        fixture.update { $0.aiDeadlineGate = gate }
+        let store = makeAIDeadlineStore()
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+            clock: TestClock(date: AIFixture.now))
+
+        let waiting = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+        XCTAssertEqual(waiting.officialSignal?.probability, .percent(83))
+        XCTAssertNil(waiting.officialSignal?.targetAt)
+
+        let updated = expectation(description: "deadline published")
+        var latest: CodexResetForecast?
+        fixture.onRender = { latest = $0.resetForecast; updated.fulfill() }
+        gate.signal()
+        wait(for: [updated], timeout: 3)
+        let result = try XCTUnwrap(latest)
+        XCTAssertEqual(result.officialSignal?.targetAt, AIFixture.deadline)
+        XCTAssertEqual(result.officialSignal?.windowKind, .deadline)
+        XCTAssertEqual(result.officialSignal?.episodeKey, waiting.officialSignal?.episodeKey)
+        XCTAssertEqual(result.officialResetObservation, waiting.officialResetObservation)
+        XCTAssertEqual(store.load()?.deadlineAt, AIFixture.deadline)
+    }
+
+    func testAIServiceFailureKeepsProbabilityOnlyResult() throws {
+        for (service, status) in [(Data(), 500), (Data(), 404), (Data("<html>".utf8), 200),
+                                  (AIFixture.serviceUncertain, 200), (AIFixture.serviceError, 200),
+                                  (AIFixture.service(schema: 2), 200), (AIFixture.service(postID: "1"), 200)] {
+            let fixture = aiDeadlineFixture(service: service, status: status)
+            let store = makeAIDeadlineStore()
+            let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+                clock: TestClock(date: AIFixture.now))
+            var last: Snapshot?
+            last = try observationRefresh(coordinator, fixture: fixture, renders: 2)
+            // A third render would over-fulfil the expectation above or replace this value.
+            fixture.onRender = { last = $0; XCTFail("a failed service must not publish again") }
+            waitForAIDeadlineRequests(1, fixture, coordinator)
+            XCTAssertNil(last?.resetForecast.officialSignal?.targetAt)
+            XCTAssertEqual(last?.resetForecast.officialSignal?.probability, .percent(83))
+            XCTAssertNil(store.load())
+            coordinator.stop()
+        }
+    }
+
+    func testStructuredTimeOrMissingSignalNeverAsksAIService() throws {
+        let window = ["target_at": "2026-12-27T23:00:00Z", "target_kind": "deadline"]
+        for forecast in [AIFixture.forecast(window: window), AIFixture.forecast(signal: false)] {
+            let fixture = aiDeadlineFixture()
+            fixture.update { $0.forecast = forecast }
+            let coordinator = try observationCoordinator(fixture, store: observationStore(),
+                clock: TestClock(date: AIFixture.now))
+            let result = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+            XCTAssertNotEqual(result.officialSignal?.targetAt, AIFixture.deadline)
+            XCTAssertEqual(fixture.aiDeadlineRequestCount, 0)
+            coordinator.stop()
+        }
+    }
+
+    func testAdoptedDeadlineStaysAtZeroWhenServiceTurnsUncertainAndEndsWithNewPost() throws {
+        let fixture = aiDeadlineFixture()
+        let store = makeAIDeadlineStore()
+        let clock = TestClock(date: AIFixture.now)
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store, clock: clock)
+        _ = try observationRefresh(coordinator, fixture: fixture, renders: 3)
+
+        fixture.update { $0.aiDeadline = AIFixture.serviceUncertain }
+        clock.advance(by: 3 * 3_600)
+        let expired = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+        waitForAIDeadlineRequests(2, fixture, coordinator)
+        XCTAssertEqual(expired.officialSignal?.targetAt, AIFixture.deadline)
+        XCTAssertEqual(expired.remainingCountdownMinutes(now: clock.now), 0)
+        XCTAssertTrue(expired.isOfficialWindowDeadlineCountdown)
+        XCTAssertEqual(store.load()?.deadlineAt, AIFixture.deadline)
+
+        fixture.update { $0.forecast = AIFixture.forecast(postID: "2137000000000000000", text: "Another one soon") }
+        clock.advance(by: ProviderRefreshCoordinator.codexResetForecastTTL + 1)
+        let replaced = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+        XCTAssertNotNil(replaced.officialSignal)
+        XCTAssertNil(replaced.officialSignal?.targetAt)
+        XCTAssertNil(store.load())
+    }
+
+    func testWithdrawnOrEditedPostDropsSavedDeadline() throws {
+        for forecast in [AIFixture.forecast(signal: false),
+                         AIFixture.forecast(text: AIFixture.text.replacingOccurrences(of: "4pm", with: "6pm"))] {
+            let store = makeAIDeadlineStore()
+            try adoptAIDeadline(into: store)
+            let fixture = aiDeadlineFixture()
+            fixture.update { $0.forecast = forecast }
+            let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+                clock: TestClock(date: AIFixture.now))
+            let result = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+            XCTAssertNil(result.officialSignal?.targetAt)
+            XCTAssertNil(store.load())
+            coordinator.stop()
+        }
+    }
+
+    func testRestartKeepsDeadlineOfUnchangedPostWhenServiceFails() throws {
+        for (service, status) in [(AIFixture.serviceError, 200), (Data(), 503)] {
+            let store = makeAIDeadlineStore()
+            try adoptAIDeadline(into: store)
+            let fixture = aiDeadlineFixture(service: service, status: status)
+            let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+                clock: TestClock(date: AIFixture.now))
+            let result = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+            waitForAIDeadlineRequests(1, fixture, coordinator)
+            XCTAssertEqual(result.officialSignal?.targetAt, AIFixture.deadline)
+            XCTAssertEqual(result.remainingCountdownMinutes(now: AIFixture.now), 120)
+            XCTAssertEqual(store.load()?.deadlineAt, AIFixture.deadline)
+            coordinator.stop()
+        }
+    }
+
+    func testRestartNeverShowsOldDeadlineForNewPost() throws {
+        let store = makeAIDeadlineStore()
+        try adoptAIDeadline(into: store)
+        let fixture = aiDeadlineFixture()
+        fixture.update { $0.forecast = AIFixture.forecast(postID: "2137000000000000000", text: "Another one soon") }
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+            clock: TestClock(date: AIFixture.now))
+        let rendered = expectation(description: "refresh publications")
+        rendered.expectedFulfillmentCount = 2
+        fixture.onRender = {
+            XCTAssertNil($0.resetForecast.officialSignal?.targetAt)
+            rendered.fulfill()
+        }
+        coordinator.refreshStandardProvider(current: try XCTUnwrap(repository.loadCurrent(appType: "codex")),
+            client: .codex, forceBalance: true, switched: false)
+        wait(for: [rendered], timeout: 3)
+        waitForAIDeadlineRequests(1, fixture, coordinator)
+        XCTAssertNil(store.load())
+    }
+
+    func testFailedForecastRequestKeepsSavedDeadlineForLaterCheck() throws {
+        let store = makeAIDeadlineStore()
+        try adoptAIDeadline(into: store)
+        let fixture = aiDeadlineFixture(service: AIFixture.serviceError)
+        fixture.update { $0.forecastStatus = 500 }
+        let clock = TestClock(date: AIFixture.now)
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store, clock: clock)
+        XCTAssertNil(try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast.officialSignal)
+        XCTAssertEqual(store.load()?.deadlineAt, AIFixture.deadline)
+        XCTAssertEqual(fixture.aiDeadlineRequestCount, 0)
+
+        fixture.update { $0.forecastStatus = 200 }
+        clock.advance(by: ProviderRefreshCoordinator.codexResetForecastTTL + 1)
+        let recovered = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+        XCTAssertEqual(recovered.officialSignal?.targetAt, AIFixture.deadline)
+    }
+
+    func testDamagedSavedDeadlineDoesNotAffectProbability() throws {
+        let url = temporaryDirectoryURL.appendingPathComponent("damaged-ai-deadline.json")
+        try Data(#"{"version":1,"deadline":{"#.utf8).write(to: url)
+        let fixture = aiDeadlineFixture(service: AIFixture.serviceError)
+        let coordinator = try observationCoordinator(fixture, store: observationStore(),
+            aiDeadlineStore: CodexResetAIDeadlineStore(fileURL: url), clock: TestClock(date: AIFixture.now))
+        let result = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+        XCTAssertEqual(result.officialSignal?.probability, .percent(83))
+        XCTAssertEqual(result.probability24h, .percent(10))
+        XCTAssertNil(result.officialSignal?.targetAt)
+    }
+
+    func testOutOfRangeSavedDeadlineOfSamePostIsIgnoredAfterRestart() throws {
+        let url = temporaryDirectoryURL.appendingPathComponent("out-of-range-ai-deadline.json")
+        let store = CodexResetAIDeadlineStore(fileURL: url)
+        try adoptAIDeadline(into: store)
+        try AIFixture.damage("deadlineAt", to: 8.2e19, in: Data(contentsOf: url)).write(to: url)
+        let fixture = aiDeadlineFixture(service: AIFixture.serviceError)
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+            clock: TestClock(date: AIFixture.now))
+        let result = try observationRefresh(coordinator, fixture: fixture, renders: 2).resetForecast
+        XCTAssertEqual(result.officialSignal?.probability, .percent(83))
+        XCTAssertEqual(result.probability24h, .percent(10))
+        XCTAssertNil(result.officialSignal?.targetAt)
+    }
+
+    func testNewDeadlineForSamePostReplacesSavedOne() throws {
+        let store = makeAIDeadlineStore()
+        try adoptAIDeadline(into: store)
+        let fixture = aiDeadlineFixture(service: AIFixture.service(deadline: "2026-12-28T02:00:00Z"))
+        let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+            clock: TestClock(date: AIFixture.now))
+        let result = try observationRefresh(coordinator, fixture: fixture, renders: 3).resetForecast
+        XCTAssertEqual(result.officialSignal?.targetAt, AIFixture.date("2026-12-28T02:00:00Z"))
+        XCTAssertEqual(store.load()?.deadlineAt, AIFixture.date("2026-12-28T02:00:00Z"))
+    }
+
+    func testAIDeadlineDoesNotChangeResetConfirmation() throws {
+        for (service, adopts) in [(AIFixture.service(), true), (AIFixture.serviceError, false)] {
+            let fixture = aiDeadlineFixture(service: service)
+            let coordinator = try observationCoordinator(fixture, store: observationStore(),
+                clock: TestClock(date: AIFixture.now))
+            let before = try observationRefresh(coordinator, fixture: fixture, renders: adopts ? 3 : 2).resetForecast
+            XCTAssertEqual(before.officialResetObservation, .watching)
+            XCTAssertFalse(before.isOfficialResetConfirmed)
+            fixture.update { $0.windows = ObservationFixture.windows(100, 100, cycle: 2) }
+            let after = try observationRefresh(coordinator, fixture: fixture).resetForecast
+            XCTAssertEqual(after.officialResetObservation, .observed)
+            XCTAssertNil(after.remainingCountdownSeconds(now: AIFixture.now))
+            coordinator.stop()
+        }
+    }
+
+    func testAggregationRowGainsDeadlineThatArrivesAfterItsRequestFinished() throws {
+        let reader = try aggregationFixture(members: [], route: "codex-replacement")
+        let gate = DispatchSemaphore(value: 0)
+        let shown = expectation(description: "forecast shown while the service is pending")
+        let updated = expectation(description: "deadline added to the same row")
+        var phase = 0
+        DelayedBalanceURLProtocol.setHandler { request in
+            if request.url == CodexResetForecastParser.forecastURL { return .init(data: AIFixture.forecast(), statusCode: 200) }
+            if request.url == CodexResetAIDeadline.serviceURL {
+                return .init(data: AIFixture.service(), statusCode: 200, delayUntil: gate)
+            }
+            return .init(data: Data("{}".utf8), statusCode: 200)
+        }
+        let official = OfficialQuotaClient(session: session,
+            credentialReader: FixtureCredentialReader(codexToken: "fixture-token", codexEmail: "local@example.com"),
+            parser: FixedOfficialQuotaParser(windows: ObservationFixture.windows(80, 45, cycle: 1),
+                bankedReset: CodexBankedReset(cards: [])))
+        let coordinator = aggregationCoordinator(official: official) { displays, _ in
+            guard let row = displays.first(where: { $0.snapshot.kind == .official }), row.status == .fresh,
+                  let signal = row.snapshot.resetForecast.officialSignal else { return }
+            if phase == 0 {
+                XCTAssertNil(signal.targetAt)
+                phase = 1
+                shown.fulfill()
+            } else if phase == 1, signal.targetAt == AIFixture.deadline {
+                XCTAssertEqual(row.snapshot.officialQuotaWindows.map(\.remaining), [80, 45])
+                phase = 2
+                updated.fulfill()
+            }
+        }
+        coordinator.performAsync { _ = coordinator.refreshAggregation(reader: reader, force: false) }
+        wait(for: [shown], timeout: 3)
+        gate.signal()
+        wait(for: [updated], timeout: 3)
     }
 }

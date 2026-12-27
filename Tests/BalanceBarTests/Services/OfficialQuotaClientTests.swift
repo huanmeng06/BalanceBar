@@ -346,6 +346,30 @@ final class OfficialQuotaClientTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
     }
 
+    func testCodexResetAIDeadlineRequestCarriesNoCredentialsAndFailuresAreNil() throws {
+        let client = makeClient(codexToken: "fixture-codex-value", claudeToken: nil)
+        func fetch(_ result: StubResult) -> CodexResetAIDeadline? {
+            StubURLProtocol.setHandler { _ in result }
+            let done = expectation(description: "service completed")
+            var captured: CodexResetAIDeadline?
+            client.fetchCodexResetAIDeadline { captured = $0; done.fulfill() }
+            wait(for: [done], timeout: 2)
+            return captured
+        }
+        XCTAssertEqual(fetch(StubResult(data: CodexResetAIDeadlineFixture.service()))?.deadlineAt,
+            CodexResetAIDeadlineFixture.deadline)
+        let request = try XCTUnwrap(StubURLProtocol.lastRequest)
+        XCTAssertEqual(request.url, CodexResetAIDeadline.serviceURL)
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.timeoutInterval, 8)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+
+        XCTAssertNil(fetch(StubResult(statusCode: 404, data: CodexResetAIDeadlineFixture.service())))
+        XCTAssertNil(fetch(StubResult(error: URLError(.timedOut))))
+        XCTAssertNil(fetch(StubResult(data: Data("<html>".utf8))))
+    }
+
     func testCodexResetForecastFailureIsUnavailable() throws {
         StubURLProtocol.setHandler { _ in
             StubResult(statusCode: 500, data: Data("{}".utf8))

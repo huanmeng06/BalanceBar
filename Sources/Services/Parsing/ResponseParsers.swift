@@ -857,13 +857,17 @@ enum CodexResetForecastParser {
         case nil, is NSNull:
             return nil
         default:
+            let official = object["official_signal"] as? [String: Any]
             let target = officialSignalTarget(from: object, now: now)
             return CodexResetOfficialSignal(
                 probability: signalProbability(from: object),
                 targetAt: target.targetAt,
                 windowKind: target.windowKind,
+                targetSource: target.source,
                 publishedAt: officialSignalPublishedAt(from: object),
-                episodeKey: officialSignalEpisodeKey(from: object, now: now)
+                episodeKey: officialSignalEpisodeKey(from: object, now: now),
+                postID: ResponseParsingSupport.stringValue(official?["tweet_id"]),
+                postText: ResponseParsingSupport.stringValue(official?["summary"])
             )
         }
     }
@@ -926,17 +930,18 @@ enum CodexResetForecastParser {
     private static func officialSignalTarget(
         from object: [String: Any],
         now: Date
-    ) -> (targetAt: Date?, windowKind: CodexResetOfficialSignal.WindowKind?) {
+    ) -> (targetAt: Date?, windowKind: CodexResetOfficialSignal.WindowKind?,
+          source: CodexResetOfficialSignal.TargetSource) {
         let official = object["official_signal"] as? [String: Any]
-        guard let official else { return (nil, nil) }
+        guard let official else { return (nil, nil, .structured) }
         if let windowTarget = windowTarget(official["window"], now: now) {
-            return windowTarget
+            return (windowTarget.targetAt, windowTarget.windowKind, .structured)
         }
         if let deadline = ResponseParsingSupport.resetDate(official["deadline"], now: now) {
-            return (deadline, .deadline)
+            return (deadline, .deadline, .structured)
         }
         if let target = ResponseParsingSupport.resetDate(official["target"], now: now) {
-            return (target, nil)
+            return (target, nil, .structured)
         }
         // The public API sometimes identifies an active announcement but omits
         // its structured window. Parse only unambiguous, documented timing
@@ -945,9 +950,9 @@ enum CodexResetForecastParser {
             summary: official["summary"] as? String,
             publishedAt: officialSignalPublishedAt(from: object)
         ) {
-            return (deadline, .deadline)
+            return (deadline, .deadline, .summaryPhrase)
         }
-        return (nil, nil)
+        return (nil, nil, .structured)
     }
 
     /// Publish instant from `official_signal.at`. Past timestamps are kept so
