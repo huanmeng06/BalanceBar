@@ -221,7 +221,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         slider.applyRawThumbValueForTesting(32.6, after: .orange)
         XCTAssertEqual(slider.configuration.orangeUpperBound, 35)
         XCTAssertEqual(slider.debugTooltipColor, .orange)
-        XCTAssertEqual(slider.debugTooltipText, "33%")
+        XCTAssertEqual(slider.debugTooltipText, "35%")
 
         slider.finishTrackingForTesting(.orange)
         XCTAssertNil(slider.debugTooltipColor)
@@ -323,7 +323,6 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertEqual(all.thumbCount, 3)
         XCTAssertEqual(all.nativeThumbSliders.count, 3)
         XCTAssertEqual(all.subviews.compactMap { $0 as? NSSlider }.count, all.nativeThumbSliders.count)
-        XCTAssertTrue(all.usesBarSuppressedNativeKnobCells)
         XCTAssertTrue(all.usesNSSliderThumbs)
         XCTAssertFalse(all.usesCustomSliderCell)
         XCTAssertTrue(all.nativeThumbSliders.allSatisfy { $0.numberOfTickMarks == 0 })
@@ -371,7 +370,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertTrue(slider.usesNSSliderThumbs)
         XCTAssertEqual(slider.nativeThumbSliders.count, 3)
         XCTAssertEqual(slider.subviews.compactMap { $0 as? NSSlider }.count, 3)
-        XCTAssertTrue(slider.usesBarSuppressedNativeKnobCells)
+        XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
         XCTAssertFalse(slider.usesCustomSliderCell)
         XCTAssertTrue(slider.nativeThumbSliders.allSatisfy { $0.cell is NSSliderCell })
         for state in initial {
@@ -392,7 +391,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         slider.beginTrackingForTesting(.red)
         slider.applyRawThumbValueForTesting(12.6, after: .red)
         XCTAssertEqual(slider.configuration.redUpperBound, 15)
-        XCTAssertEqual(slider.debugThumbStates.first?.value ?? -1, 12.6, accuracy: 0.01)
+        XCTAssertEqual(slider.debugThumbStates.first?.value ?? -1, 15, accuracy: 0.01)
         slider.finishTrackingForTesting(.red)
         XCTAssertEqual(slider.debugThumbStates.first?.value, 15)
 
@@ -487,7 +486,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         }
     }
 
-    func testNativeKnobAndColorTrackFollowTheSameContinuousValue() throws {
+    func testNativeKnobAndColorTrackStayOnFivePercentStopsDuringTracking() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 100),
             styleMask: [.borderless],
@@ -501,11 +500,13 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
 
         slider.setTrackingColorForTesting(.red)
         slider.setNativeSliderPresentationValueForTesting(12.6, after: .red)
+        slider.applyRawThumbValueForTesting(12.6, after: .red)
 
         let nativeCenter = try XCTUnwrap(slider.debugThumbStates.first(where: { $0.color == .red })?.knobMidX)
         let semanticCenter = try XCTUnwrap(slider.debugRenderedColorBoundaryCenters[.red])
         XCTAssertEqual(nativeCenter, semanticCenter, accuracy: 0.01)
-        XCTAssertEqual(slider.configuration.redUpperBound, 10)
+        XCTAssertEqual(slider.configuration.redUpperBound, 15)
+        XCTAssertEqual(slider.debugThumbStates.first(where: { $0.color == .red })?.value ?? -1, 15, accuracy: 0.01)
         XCTAssertEqual(slider.nativeThumbSliders.count, 3)
         XCTAssertTrue(slider.debugRenderedColorTrackSegments.contains {
             $0.color == .red && abs($0.frame.maxX - semanticCenter) <= 0.01
@@ -526,7 +527,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
 
         XCTAssertEqual(slider.nativeThumbSliders.count, slider.thumbCount)
         XCTAssertEqual(slider.subviews.compactMap { $0 as? NSSlider }.count, slider.thumbCount)
-        XCTAssertTrue(slider.usesBarSuppressedNativeKnobCells)
+        XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
         XCTAssertTrue(slider.debugNativeSliderAlphaByColor.values.allSatisfy { $0 == 1 })
 
         slider.setTrackingColorForTesting(.orange)
@@ -539,7 +540,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertTrue(slider.debugNativeSliderAlphaByColor.values.allSatisfy { $0 == 1 })
     }
 
-    func testTrackingKeepsRawPositionAndEmitsOneHapticPerCrossedTick() {
+    func testTrackingMovesOnlyByFivePercentAndEmitsOneHapticPerCrossedTick() {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
         slider.frame = NSRect(x: 20, y: 30, width: 420, height: 34)
@@ -551,7 +552,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         slider.applyRawThumbValueForTesting(37.6, after: .orange)
 
         XCTAssertEqual(slider.configuration.orangeUpperBound, 40)
-        XCTAssertEqual(orangeSlider.doubleValue, 37.6, accuracy: 0.01)
+        XCTAssertEqual(orangeSlider.doubleValue, 40, accuracy: 0.01)
         XCTAssertEqual(slider.debugAlignmentHapticValues, [30, 35, 40])
         slider.finishTrackingForTesting(.orange)
         XCTAssertEqual(orangeSlider.doubleValue, 40, accuracy: 0.01)

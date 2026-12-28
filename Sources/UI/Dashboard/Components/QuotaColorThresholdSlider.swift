@@ -38,7 +38,6 @@ private final class ThresholdInteractionSlider: NSSlider {
     init(boundaryColor: QuotaProgressColor) {
         self.boundaryColor = boundaryColor
         super.init(frame: .zero)
-        cell = QuotaThresholdKnobCell()
         minValue = 0
         maxValue = 100
         doubleValue = 0
@@ -298,15 +297,6 @@ final class DashboardSliderScaleView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// Keeps the native knob and tracking behavior while the parent draws the
-/// continuous semantic colour track.
-private final class QuotaThresholdKnobCell: NSSliderCell {
-    override func drawBar(inside rect: NSRect, flipped: Bool) {
-        // The parent draws the semantic colour track. This cell contributes
-        // only AppKit's native knob.
-    }
-}
-
 enum QuotaThresholdTrackGeometry {
     static func customColorTrackRect(from nativeBarRect: NSRect) -> NSRect {
         nativeBarRect
@@ -387,9 +377,6 @@ final class QuotaColorThresholdSlider: NSControl {
             slider.cell.map { (color, ObjectIdentifier($0)) }
         })
     }
-    var usesBarSuppressedNativeKnobCells: Bool {
-        boundarySliders.values.allSatisfy { $0.cell is QuotaThresholdKnobCell }
-    }
     var debugScaleTicks: [Int] { scaleView.displayTicks }
     var debugScaleTickCenters: [Int: CGFloat] { scaleView.resolvedTickCenters }
     var debugScaleGeometryTickCenters: [Int: CGFloat] {
@@ -438,7 +425,7 @@ final class QuotaColorThresholdSlider: NSControl {
     var usesCustomSliderCell: Bool { nativeThumbSliders.contains { !($0.cell is NSSliderCell) } }
     /// The single custom source for the semantic colour track.
     var debugColorTrackSourceFrames: [NSRect] { [trackView.frame] }
-    var debugNativeSliderBarIsSuppressed: Bool { usesBarSuppressedNativeKnobCells }
+    var debugNativeSliderBarIsSuppressed: Bool { boundarySliders.values.allSatisfy { $0.trackFillColor?.isEqual(NSColor.clear) == true } }
     var debugNativeTrackRect: NSRect { nativeTrackRect }
     var debugCustomColorTrackRect: NSRect {
         QuotaThresholdTrackGeometry.customColorTrackRect(from: nativeTrackRect)
@@ -716,6 +703,10 @@ final class QuotaColorThresholdSlider: NSControl {
         if abs(slider.doubleValue - rawAxisValue) > 0.01 { slider.doubleValue = rawAxisValue }
         let rawStoredValue = axisValue(rawAxisValue)
         let snappedValue = QuotaThresholdSliderMath.snapped(rawStoredValue)
+        let snappedAxisValue = Double(axisValue(snappedValue))
+        if abs(slider.doubleValue - snappedAxisValue) > 0.01 {
+            slider.doubleValue = snappedAxisValue
+        }
         let updated = configurationStorage.settingBoundary(after: color, to: snappedValue)
         guard let actual = updated.boundary(after: color) else { return }
         let didChangeConfiguration = updated != configurationStorage
@@ -726,7 +717,7 @@ final class QuotaColorThresholdSlider: NSControl {
             updateInteractionAccessibility(for: color, value: actual)
         }
         if trackingColor == color {
-            updatePopoverAnchor(for: color, value: Int(rawStoredValue.rounded()))
+            updatePopoverAnchor(for: color, value: actual)
             let movedFromTrack = trackingStartedOnTrack && !trackClickHapticEmitted &&
                 abs(rawAxisValue - (trackingInitialAxisValue ?? rawAxisValue)) > 0.01
             if movedFromTrack {
