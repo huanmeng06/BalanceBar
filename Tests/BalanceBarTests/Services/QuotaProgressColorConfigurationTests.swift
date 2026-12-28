@@ -274,8 +274,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
                 }
             }
 
-            XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
-            XCTAssertTrue(slider.debugHasContinuousColorTrackUnderNativeKnob)
+                XCTAssertTrue(slider.debugHasContinuousColorTrackUnderNativeKnob)
             for color in colors.dropLast() {
                 slider.setTrackingColorForTesting(color)
                 XCTAssertTrue(slider.debugHasContinuousColorTrackUnderNativeKnob)
@@ -370,7 +369,6 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertTrue(slider.usesNSSliderThumbs)
         XCTAssertEqual(slider.nativeThumbSliders.count, 3)
         XCTAssertEqual(slider.subviews.compactMap { $0 as? NSSlider }.count, 3)
-        XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
         XCTAssertFalse(slider.usesCustomSliderCell)
         XCTAssertTrue(slider.nativeThumbSliders.allSatisfy { $0.cell is NSSliderCell })
         for state in initial {
@@ -527,7 +525,6 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
 
         XCTAssertEqual(slider.nativeThumbSliders.count, slider.thumbCount)
         XCTAssertEqual(slider.subviews.compactMap { $0 as? NSSlider }.count, slider.thumbCount)
-        XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
         XCTAssertTrue(slider.debugNativeSliderAlphaByColor.values.allSatisfy { $0 == 1 })
 
         slider.setTrackingColorForTesting(.orange)
@@ -538,6 +535,34 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
 
         slider.setTrackingColorForTesting(nil)
         XCTAssertTrue(slider.debugNativeSliderAlphaByColor.values.allSatisfy { $0 == 1 })
+    }
+
+    /// Overriding a cell's drawing methods silently turns off the Liquid Glass
+    /// knob, so the visible slider must keep the stock cell and still show the
+    /// quota colours without the native bar on top.
+    func testVisibleSliderHidesNativeBarAndKeepsStockGlassCell() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 100),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        slider.frame = NSRect(x: 20, y: 30, width: 420, height: 34)
+        window.contentView?.addSubview(slider)
+        window.orderFrontRegardless()
+        defer { window.close() }
+
+        let deadline = Date().addingTimeInterval(3)
+        while !slider.debugNativeSliderBarIsSuppressed, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+
+        XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
+        if #available(macOS 26.0, *) {
+            XCTAssertTrue(slider.nativeThumbSliders.allSatisfy { $0.cell.map { type(of: $0) == NSSliderCell.self } ?? false })
+        }
     }
 
     func testTrackingMovesOnlyByFivePercentAndEmitsOneHapticPerCrossedTick() {
