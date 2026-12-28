@@ -63,13 +63,14 @@ private final class ThresholdInteractionSlider: NSSlider {
     }
 
     /// The bar layers are the only ones as thin as the public `barRect`; the
-    /// knob and its glass layers are all taller.
+    /// knob and its glass layers are all taller. macOS 26 puts them directly in
+    /// the slider's inner view, macOS 27 one container layer deeper.
     private var nativeBarLayers: [CALayer] {
         guard let cell = cell as? NSSliderCell else { return [] }
         let maximumHeight = cell.barRect(flipped: isFlipped).height + 1
-        return subviews.compactMap(\.layer)
-            .flatMap { $0.sublayers ?? [] }
-            .flatMap { $0.sublayers ?? [] }
+        let children: [CALayer] = subviews.compactMap(\.layer).flatMap { $0.sublayers ?? [] }
+        let grandchildren: [CALayer] = children.flatMap { $0.sublayers ?? [] }
+        return (children + grandchildren)
             .filter { $0.frame.height > 0 && $0.frame.height <= maximumHeight }
     }
 

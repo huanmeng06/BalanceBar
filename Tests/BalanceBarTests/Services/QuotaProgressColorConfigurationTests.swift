@@ -560,12 +560,17 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
         if #available(macOS 26.0, *) {
             XCTAssertTrue(slider.nativeThumbSliders.allSatisfy { $0.cell.map { type(of: $0) == NSSliderCell.self } ?? false })
-            // Clicks must land in the slider's inner view. Overriding mouseDown
-            // makes AppKit return the slider itself and use another animation.
+            // Clicks must land where a stock slider takes them: its inner view on
+            // macOS 27, the slider itself on macOS 26. Overriding mouseDown makes
+            // macOS 27 return the slider itself and use another animation.
             let state = try XCTUnwrap(slider.debugThumbStates.first)
             let point = slider.convert(NSPoint(x: state.knobMidX, y: state.knobMidY), to: slider.superview)
             let hitView = try XCTUnwrap(slider.hitTest(point))
-            XCTAssertFalse(hitView is NSSlider)
+            let stock = NSSlider(frame: slider.nativeThumbSliders[0].frame)
+            window.contentView?.addSubview(stock)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let stockHitView = try XCTUnwrap(stock.hitTest(NSPoint(x: stock.frame.midX, y: stock.frame.midY)))
+            XCTAssertEqual(hitView is NSSlider, stockHitView is NSSlider)
             XCTAssertTrue(hitView.isDescendant(of: slider.nativeThumbSliders[0]))
         }
     }
@@ -616,6 +621,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
     }
 
     func testClickingTrackThenDraggingStopsAtEveryCrossedTick() throws {
+        try XCTSkipUnless(stockSliderFollowsSimulatedDrag(), "This system's stock NSSlider ignores simulated drags")
         let (window, slider) = makeVisibleSlider()
         defer { window.close() }
         var changes: [Int] = []
@@ -633,6 +639,28 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertEqual(slider.configuration.yellowUpperBound, 70)
         XCTAssertEqual(changes, [80, 75, 70])
         slider.teardown()
+    }
+
+    /// macOS 26 sliders move on a simulated click but not on a simulated drag.
+    private func stockSliderFollowsSimulatedDrag() throws -> Bool {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let stock = NSSlider(value: 80, minValue: 0, maxValue: 100, target: nil, action: nil)
+        stock.frame = NSRect(x: 20, y: 30, width: 420, height: 34)
+        window.contentView?.addSubview(stock)
+        window.orderFrontRegardless()
+        spinEvents(for: 0.05)
+        let y = stock.frame.midY
+        try sendMouse(.leftMouseDown, at: NSPoint(x: 350, y: y), in: window)
+        spinEvents(for: 0.4)
+        for x in [320.0, 290, 260] {
+            try sendMouse(.leftMouseDragged, at: NSPoint(x: x, y: y), in: window)
+            spinEvents(for: 0.03)
+        }
+        try sendMouse(.leftMouseUp, at: NSPoint(x: 260, y: y), in: window)
+        spinEvents(for: 0.1)
+        return stock.doubleValue < 70
     }
 
     func testExternalConfigurationDuringPressSurvivesRelease() throws {
