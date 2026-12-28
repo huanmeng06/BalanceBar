@@ -38,6 +38,7 @@ private final class ThresholdInteractionSlider: NSSlider {
     init(boundaryColor: QuotaProgressColor) {
         self.boundaryColor = boundaryColor
         super.init(frame: .zero)
+        cell = QuotaThresholdKnobCell()
         minValue = 0
         maxValue = 100
         doubleValue = 0
@@ -83,6 +84,16 @@ private final class ThresholdInteractionSlider: NSSlider {
     }
 
     private static let logger = Logger(subsystem: "com.huanmeng06.BalanceBar", category: "QuotaThresholdSlider")
+}
+
+/// Leaves the semantic colour track visible while keeping AppKit's native
+/// Liquid Glass knob drawing and tracking behavior.
+private final class QuotaThresholdKnobCell: NSSliderCell {
+    override func drawBar(inside rect: NSRect, flipped: Bool) {}
+
+    override func drawKnob(_ knobRect: NSRect) {
+        super.drawKnob(knobRect)
+    }
 }
 
 /// The semantic colour track is a single continuous source beneath the native
@@ -425,7 +436,7 @@ final class QuotaColorThresholdSlider: NSControl {
     var usesCustomSliderCell: Bool { nativeThumbSliders.contains { !($0.cell is NSSliderCell) } }
     /// The single custom source for the semantic colour track.
     var debugColorTrackSourceFrames: [NSRect] { [trackView.frame] }
-    var debugNativeSliderBarIsSuppressed: Bool { boundarySliders.values.allSatisfy { $0.trackFillColor?.isEqual(NSColor.clear) == true } }
+    var debugNativeSliderBarIsSuppressed: Bool { boundarySliders.values.allSatisfy { $0.cell is QuotaThresholdKnobCell } }
     var debugNativeTrackRect: NSRect { nativeTrackRect }
     var debugCustomColorTrackRect: NSRect {
         QuotaThresholdTrackGeometry.customColorTrackRect(from: nativeTrackRect)
