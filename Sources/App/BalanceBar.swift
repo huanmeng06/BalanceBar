@@ -898,7 +898,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     private let balanceAPIClient = BalanceAPIClient()
     private let balanceProgressStore = ProviderBalanceProgressStore()
     private lazy var notificationCoordinator = BalanceNotificationCoordinator()
-    private var lastNotificationPermissionState: BalanceNotificationPermissionState?
     private var providerRefreshCoordinator: ProviderRefreshCoordinator!
     private var providerSwitchCoordinator: ProviderSwitchCoordinator!
     private let preferences = AppPreferences()
@@ -1125,9 +1124,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         }
         notificationCoordinator.onPermissionStateChanged = { [weak self] state in
             guard let self else { return }
-            let previous = self.lastNotificationPermissionState
-            self.lastNotificationPermissionState = state
-            guard state == .denied || previous == .denied else { return }
             DispatchQueue.main.async {
                 self.dashboardComposition.refreshNotificationsPage()
             }
@@ -1139,6 +1135,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                     self.currentAgentOpener.open(client: client)
                 }
             }
+        }
+        notificationCoordinator.onOpenNotificationSettings = { [weak self] route in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.openDashboard()
+                self.dashboardComposition.showNotificationRoute(route)
+            }
+        }
+        notificationCoordinator.onMenuStateChanged = { [weak self] in
+            DispatchQueue.main.async { [weak self] in self?.refreshStatusItemMenuInput() }
         }
         reloadCurrentProviderNameCache()
         refreshCCSwitchConnectionSummaries()
@@ -1205,6 +1211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                         snapshot: snapshot,
                         agent: Self.notificationAgent(for: client),
                         providerID: providerID,
+                        providerName: snapshot.provider,
                         adoptingLocalSettingsFrom: adoptionSource
                     )
                 },
@@ -1304,6 +1311,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 },
                 openDashboard: { [weak self] in
                     self?.openDashboard()
+                },
+                openNotificationSettings: { [weak self] in
+                    guard let self else { return }
+                    self.openDashboard()
+                    self.dashboardComposition.showNotificationRoute("notifications/root")
+                },
+                pauseNotificationsForOneHour: { [weak self] in
+                    self?.notificationCoordinator.pause(for: 3_600)
+                },
+                pauseNotificationsUntilTodayEnds: { [weak self] in
+                    guard let self,
+                          let deadline = BalanceNotificationPauseDeadline.todayEnd(
+                            timeZone: self.preferences.effectiveDisplayTimeZone
+                          ) else { return }
+                    self.notificationCoordinator.pause(until: deadline)
+                },
+                resumeNotificationReminders: { [weak self] in
+                    self?.notificationCoordinator.resume()
                 },
                 openChatGPT: { [weak self] in
                     self?.openCurrentAgent()
@@ -1409,6 +1434,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             unavailableReason: claudeLoginHint
         )
         let directProviderID = providerChoicesCache.first(where: \.isCurrent)?.id ?? lastProviderID
+        let notificationSettings = notificationCoordinator.settings
+        let pauseUntil = notificationSettings.pauseUntil.flatMap { $0 > Date() ? $0 : nil }
+        let pauseTime = pauseUntil.map {
+            BalanceNotificationPauseDeadline.displayText(
+                for: $0,
+                timeZone: preferences.effectiveDisplayTimeZone
+            )
+        }
+        let pauseMode = pauseUntil == nil ? nil : notificationSettings.pauseMode
+            ?? (pauseUntil == BalanceNotificationPauseDeadline.todayEnd(
+                timeZone: preferences.effectiveDisplayTimeZone
+            ) ? .today : .oneHour)
         let directProviderNotes = aggregationDisplays.isEmpty || activeClient != .codex
             ? directProviderID.flatMap { providerNotesCache[activeClient.appType]?[$0] }.map { [$0] } ?? [] : []
         return StatusItemController.MenuInput(
@@ -1436,6 +1473,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             modRow: modSyncCoordinator.menuRow(isOfficialDirect: isOfficialClaude),
             claudeLoginPrompt: isOfficialClaude ? Self.claudeLoginPrompt(claudeQuota.latestState) : nil,
             claudeLoginPromptNeedsRelogin: isOfficialClaude && claudeQuota.tokenAutoRefreshNeedsRelogin,
+            notificationRemindersEnabled: notificationSettings.globalEnabled,
+            notificationPauseTime: pauseTime,
+            notificationPauseMode: pauseMode,
             aggregatedProviders: activeClient == .codex ? aggregationDisplays : [],
             aggregationQuickSwitchBlocked: activeClient == .codex && aggregationQuickSwitchBlocked,
             quickSwitchSafety: quickSwitchSafety

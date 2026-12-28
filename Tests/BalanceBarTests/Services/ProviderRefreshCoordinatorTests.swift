@@ -3488,9 +3488,10 @@ private final class TestClock {
 }
 
 private final class RecordingBalanceNotificationClient: BalanceNotificationClient {
-    var onResponse: (([AnyHashable: Any]) -> Void)?
+    var onResponse: (([AnyHashable: Any], String) -> Void)?
     var status: BalanceNotificationPermissionState = .authorized
-    private(set) var deliveries: [(title: String, body: String, userInfo: [AnyHashable: Any])] = []
+    private(set) var deliveries: [(title: String, body: String, identifier: String, threadIdentifier: String,
+                                   categoryIdentifier: String?, userInfo: [AnyHashable: Any])] = []
 
     func authorizationStatus(completion: @escaping (BalanceNotificationPermissionState) -> Void) {
         completion(status)
@@ -3500,8 +3501,9 @@ private final class RecordingBalanceNotificationClient: BalanceNotificationClien
         completion(true)
     }
 
-    func deliver(title: String, body: String, userInfo: [AnyHashable: Any]) {
-        deliveries.append((title, body, userInfo))
+    func deliver(title: String, body: String, identifier: String, threadIdentifier: String,
+                 categoryIdentifier: String?, userInfo: [AnyHashable: Any]) {
+        deliveries.append((title, body, identifier, threadIdentifier, categoryIdentifier, userInfo))
     }
 
     func openSettings() {}

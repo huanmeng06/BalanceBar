@@ -691,15 +691,25 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(authorized.deliveries.count, 1, "same-agent resources should be coalesced")
         XCTAssertEqual(
             authorized.deliveries[0].title,
-            tr("notifications.batch_title", arguments: ["Claude", "2"])
+            tr("notifications.batch_alert_title", arguments: ["Claude", "2"])
         )
         XCTAssertEqual(
             authorized.deliveries[0].body,
             [
-                tr("notifications.quota_value", arguments: ["18"]),
-                tr("notifications.quota_value", arguments: ["17"])
+                tr("notifications.alert_line", arguments: [
+                    tr(.notificationFiveHour), "18%", tr("notifications.threshold_label_first"), "20%"
+                ]),
+                tr("notifications.alert_line", arguments: [
+                    tr(.notificationSevenDay), "17%", tr("notifications.threshold_label_first"), "20%"
+                ]),
+                "Provider A"
             ].joined(separator: "\n")
         )
+        XCTAssertEqual(authorized.deliveries[0].identifier, "balancebar.alert.claude.provider-a.batch")
+        XCTAssertEqual(authorized.deliveries[0].threadIdentifier, "balancebar.agent.claude")
+        XCTAssertEqual(authorized.deliveries[0].categoryIdentifier, SystemBalanceNotificationClient.quotaAlertCategoryIdentifier)
+        XCTAssertNil(authorized.deliveries[0].userInfo["balancebar.resource"])
+        XCTAssertEqual(authorized.deliveries[0].userInfo["balancebar.provider"] as? String, "provider-a")
         XCTAssertFalse(authorized.deliveries[0].body.contains("⟦"))
     }
 
@@ -736,12 +746,17 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(client.deliveries.count, 1)
         XCTAssertEqual(
             client.deliveries[0].title,
-            tr("notifications.first_alert_title", arguments: ["ChatGPT", "5h"])
+            tr("notifications.quota_alert_title", arguments: ["ChatGPT", tr(.notificationFiveHour), "18%"])
         )
         XCTAssertEqual(
             client.deliveries[0].body,
-            tr("notifications.quota_value", arguments: ["18"])
+            tr("notifications.threshold_first", arguments: ["20%"]) + " · OpenAI"
         )
+        XCTAssertEqual(client.deliveries[0].identifier, "balancebar.alert.gpt.openai.five-hour")
+        XCTAssertEqual(client.deliveries[0].threadIdentifier, "balancebar.agent.gpt")
+        XCTAssertEqual(client.deliveries[0].categoryIdentifier, SystemBalanceNotificationClient.quotaAlertCategoryIdentifier)
+        XCTAssertEqual(client.deliveries[0].userInfo["balancebar.resource"] as? String, "five-hour")
+        XCTAssertEqual(client.deliveries[0].userInfo["balancebar.provider"] as? String, "openai")
         XCTAssertFalse(client.deliveries[0].body.contains("⟦"))
         XCTAssertFalse(client.deliveries[0].body.contains("5h"))
 
@@ -755,23 +770,131 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(client.deliveries.count, 2)
         XCTAssertEqual(
             client.deliveries[1].title,
-            tr("notifications.first_alert_title", arguments: ["Grok", tr("notifications.balance_resource")])
+            tr("notifications.balance_alert_title", arguments: [
+                "Grok", tr("notifications.provider_balance", arguments: ["Grok Custom"]), "1.23 USD"
+            ])
         )
         XCTAssertEqual(
             client.deliveries[1].body,
-            tr("notifications.balance_value", arguments: ["1.23 USD"])
+            tr("notifications.threshold_first", arguments: ["5.00 USD"])
         )
-        XCTAssertTrue(client.deliveries[1].body.contains("1.23 USD"))
+        XCTAssertEqual(client.deliveries[1].identifier, "balancebar.alert.grok.grok-1.balance")
+        XCTAssertEqual(client.deliveries[1].categoryIdentifier, SystemBalanceNotificationClient.quotaAlertCategoryIdentifier)
+        XCTAssertFalse(client.deliveries[1].body.contains("1.23 USD"))
         XCTAssertFalse(client.deliveries[1].body.contains("USD1.23"))
         XCTAssertFalse(client.deliveries[1].body.contains("⟦"))
         XCTAssertEqual(
-            tr("notifications.first_alert_title", arguments: ["Claude", "5h"], language: .simplifiedChinese),
-            "Claude 的 5h 偏低"
+            tr("notifications.quota_alert_title", arguments: ["Claude", "5 小时额度", "18%"], language: .simplifiedChinese),
+            "Claude · 5 小时额度只剩 18%"
         )
         XCTAssertEqual(
-            tr("notifications.second_alert_title", arguments: ["Claude", "Weekly"], language: .traditionalChineseTaiwan),
-            "Claude 的 Weekly 過低"
+            tr("notifications.threshold_second", arguments: ["5%"], language: .traditionalChineseTaiwan),
+            "低於再次提醒線 5%"
         )
+    }
+
+    func testRepeatedQuotaStagesReuseIdentifierAndKeepResourceRouting() throws {
+        let suite = "BalanceNotificationCoordinatorTests.StableIdentifier.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        coordinator.setGlobalEnabled(true)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "claude-official", resourceID: "five-hour")
+
+        func sample(_ remaining: Double) -> Snapshot {
+            .official("Claude Official", remaining, "5h", nil, Date(), windows: [
+                .init(kind: .fiveHour, remaining: remaining, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil)
+            ])
+        }
+        coordinator.process(snapshot: sample(18), agent: .claude, providerID: key.providerID)
+        coordinator.process(snapshot: sample(4), agent: .claude, providerID: key.providerID)
+
+        XCTAssertEqual(client.deliveries.count, 2)
+        XCTAssertEqual(client.deliveries[0].identifier, "balancebar.alert.claude.claude-official.five-hour")
+        XCTAssertEqual(client.deliveries[1].identifier, client.deliveries[0].identifier)
+        XCTAssertEqual(client.deliveries[0].title, tr("notifications.quota_alert_title", arguments: [
+            "Claude", tr(.notificationFiveHour), "18%"
+        ]))
+        XCTAssertEqual(client.deliveries[1].title, tr("notifications.quota_alert_title", arguments: [
+            "Claude", tr(.notificationFiveHour), "4%"
+        ]))
+        XCTAssertEqual(client.deliveries[1].body,
+                       tr("notifications.threshold_second", arguments: ["5%" ]) + " · Claude Official")
+        XCTAssertEqual(client.deliveries[1].threadIdentifier, "balancebar.agent.claude")
+        XCTAssertEqual(client.deliveries[1].userInfo["balancebar.agent"] as? String, "claude")
+        XCTAssertEqual(client.deliveries[1].userInfo["balancebar.route"] as? String, "agent-window")
+        XCTAssertEqual(client.deliveries[1].userInfo["balancebar.provider"] as? String, "claude-official")
+        XCTAssertEqual(client.deliveries[1].userInfo["balancebar.resource"] as? String, "five-hour")
+    }
+
+    func testRecoveryNotificationUsesProviderScopedIdentifierAndNoActions() throws {
+        let suite = "BalanceNotificationCoordinatorTests.RecoveryDelivery.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        coordinator.setGlobalEnabled(true)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "provider-a", resourceID: "five-hour")
+        coordinator.updateRule(key: key, kind: .quotaPercent, unit: "%") { $0.recoveryEnabled = true }
+        coordinator.process(snapshot: .official("Claude Official", 18, "5h", nil, Date(), windows: [
+            .init(kind: .fiveHour, remaining: 18, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil)
+        ]), agent: .claude, providerID: "provider-a")
+        coordinator.process(snapshot: .official("Claude Official", 63, "5h", nil, Date(), windows: [
+            .init(kind: .fiveHour, remaining: 63, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil)
+        ]), agent: .claude, providerID: "provider-a")
+
+        XCTAssertEqual(client.deliveries.count, 2)
+        XCTAssertEqual(client.deliveries[1].identifier, "balancebar.recovered.claude.provider-a")
+        XCTAssertNil(client.deliveries[1].categoryIdentifier)
+        XCTAssertEqual(client.deliveries[1].body, tr("notifications.recovery_line", arguments: [
+            tr(.notificationFiveHour), "63%"
+        ]))
+    }
+
+    func testNotificationActionsAndTestReminder() throws {
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(client: client)
+        var openedAgent: BalanceNotificationAgent?
+        var openedRoute: String?
+        coordinator.onOpenAgent = { openedAgent = $0 }
+        coordinator.onOpenNotificationSettings = { openedRoute = $0 }
+        let userInfo: [AnyHashable: Any] = [
+            "balancebar.agent": "claude",
+            "balancebar.route": "agent-window",
+            "balancebar.provider": "provider A",
+            "balancebar.resource": "five-hour"
+        ]
+
+        client.simulateResponse(userInfo, actionIdentifier: "com.apple.UNNotificationDefaultActionIdentifier")
+        XCTAssertEqual(openedAgent, .claude)
+        client.simulateResponse(userInfo, actionIdentifier: SystemBalanceNotificationClient.pauseActionIdentifier)
+        XCTAssertEqual(coordinator.settings.pauseUntil?.timeIntervalSinceNow ?? 0, 3_600, accuracy: 5)
+        client.simulateResponse(userInfo, actionIdentifier: SystemBalanceNotificationClient.openSettingsActionIdentifier)
+        XCTAssertEqual(openedRoute, "notifications/agent/claude/provider%20A/five-hour")
+
+        openedRoute = nil
+        var providerOnlyInfo = userInfo
+        providerOnlyInfo.removeValue(forKey: "balancebar.resource")
+        client.simulateResponse(providerOnlyInfo, actionIdentifier: SystemBalanceNotificationClient.openSettingsActionIdentifier)
+        XCTAssertEqual(openedRoute, "notifications/agent/claude/provider%20A")
+
+        coordinator.setGlobalEnabled(false)
+        coordinator.pause(for: 3_600)
+        coordinator.sendTestNotification()
+        XCTAssertEqual(client.deliveries.count, 1)
+        XCTAssertEqual(client.deliveries[0].identifier, "balancebar.test")
+        XCTAssertEqual(client.deliveries[0].title, tr("notifications.test_title"))
+        XCTAssertEqual(client.deliveries[0].body, tr("notifications.test_body"))
+        XCTAssertEqual(client.deliveries[0].threadIdentifier, "balancebar.test")
+        XCTAssertNil(client.deliveries[0].categoryIdentifier)
+    }
+
+    func testTestReminderRequiresAuthorizedPermission() {
+        let client = FakeBalanceNotificationClient(status: .denied, requestResult: false)
+        let coordinator = BalanceNotificationCoordinator(client: client)
+        coordinator.sendTestNotification()
+        XCTAssertTrue(client.deliveries.isEmpty)
     }
 
     func testMonitoredAssistantClientsFollowGlobalAndAgentGates() {
@@ -957,13 +1080,15 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
 }
 
 final class FakeBalanceNotificationClient: BalanceNotificationClient {
-    var onResponse: (([AnyHashable: Any]) -> Void)?
+    var onResponse: (([AnyHashable: Any], String) -> Void)?
     var status: BalanceNotificationPermissionState
     let requestResult: Bool
     private let deliveriesLock = NSLock()
-    private var storedDeliveries: [(title: String, body: String, userInfo: [AnyHashable: Any])] = []
+    private var storedDeliveries: [(title: String, body: String, identifier: String, threadIdentifier: String,
+                                    categoryIdentifier: String?, userInfo: [AnyHashable: Any])] = []
     /// Delivery happens on the notification queue while tests read from another thread.
-    var deliveries: [(title: String, body: String, userInfo: [AnyHashable: Any])] {
+    var deliveries: [(title: String, body: String, identifier: String, threadIdentifier: String,
+                      categoryIdentifier: String?, userInfo: [AnyHashable: Any])] {
         deliveriesLock.lock(); defer { deliveriesLock.unlock() }
         return storedDeliveries
     }
@@ -982,14 +1107,18 @@ final class FakeBalanceNotificationClient: BalanceNotificationClient {
         completion(requestResult)
     }
 
-    func deliver(title: String, body: String, userInfo: [AnyHashable: Any]) {
+    func deliver(title: String, body: String, identifier: String, threadIdentifier: String,
+                 categoryIdentifier: String?, userInfo: [AnyHashable: Any]) {
         deliveriesLock.lock(); defer { deliveriesLock.unlock() }
-        storedDeliveries.append((title, body, userInfo))
+        storedDeliveries.append((title, body, identifier, threadIdentifier, categoryIdentifier, userInfo))
     }
 
     func openSettings() {}
 
-    func simulateResponse(_ userInfo: [AnyHashable: Any]) {
-        onResponse?(userInfo)
+    func simulateResponse(
+        _ userInfo: [AnyHashable: Any],
+        actionIdentifier: String = "com.apple.UNNotificationDefaultActionIdentifier"
+    ) {
+        onResponse?(userInfo, actionIdentifier)
     }
 }

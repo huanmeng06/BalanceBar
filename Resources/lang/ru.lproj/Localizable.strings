@@ -1030,3 +1030,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Эта версия требует ручной установки.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Установить сейчас";
+"status.item.controller.quota_reminders" = "Уведомления о квотах";
+"status.item.controller.quota_reminders_paused" = "Уведомления о квотах · пауза до %1$@";
+"status.item.controller.pause_for_one_hour" = "Приостановить на 1 час";
+"status.item.controller.pause_until_today_ends" = "Приостановить до конца дня";
+"status.item.controller.resume_reminders" = "Возобновить сейчас";
+"status.item.controller.notification_settings" = "Настройки уведомлений…";

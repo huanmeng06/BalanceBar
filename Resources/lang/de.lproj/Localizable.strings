@@ -1030,3 +1030,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Diese Version muss manuell installiert werden.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Jetzt installieren";
+"status.item.controller.quota_reminders" = "Kontingentwarnungen";
+"status.item.controller.quota_reminders_paused" = "Kontingentwarnungen · pausiert bis %1$@";
+"status.item.controller.pause_for_one_hour" = "1 Stunde pausieren";
+"status.item.controller.pause_until_today_ends" = "Bis zum Tagesende pausieren";
+"status.item.controller.resume_reminders" = "Jetzt fortsetzen";
+"status.item.controller.notification_settings" = "Erinnerungseinstellungen…";

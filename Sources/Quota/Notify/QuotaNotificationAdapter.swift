@@ -5,7 +5,12 @@ import Foundation
 /// switches, pause, permission, per-account progress and once-per-crossing
 /// deduplication; this adapter never reimplements those rules.
 protocol QuotaNotificationSnapshotProcessing: AnyObject {
-    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String)
+    func process(
+        snapshot: Snapshot,
+        agent: BalanceNotificationAgent,
+        providerID: String,
+        providerName: String?
+    )
 }
 
 extension BalanceNotificationCoordinator: QuotaNotificationSnapshotProcessing {}
@@ -37,6 +42,7 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
     private let processor: QuotaNotificationSnapshotProcessing
     private let agent: BalanceNotificationAgent
     private let providerID: String
+    private let providerName: String
     private let lock = NSLock()
     private var accountScope: String?
     private var windows: [QuotaWindowKind: WindowState] = [:]
@@ -45,11 +51,13 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
     init(
         processor: QuotaNotificationSnapshotProcessing,
         agent: BalanceNotificationAgent = .claude,
-        providerID: String
+        providerID: String,
+        providerName: String = LocalOfficialProvider.make(for: .claude).name
     ) {
         self.processor = processor
         self.agent = agent
         self.providerID = providerID
+        self.providerName = providerName
     }
 
     /// Forwards the official part of one merged display model.
@@ -106,7 +114,7 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
 
     /// Must be called with `lock` held; see the type's ordering contract.
     private func submit(_ snapshot: Snapshot) {
-        processor.process(snapshot: snapshot, agent: agent, providerID: providerID)
+        processor.process(snapshot: snapshot, agent: agent, providerID: providerID, providerName: providerName)
     }
 
     private static func officialRemaining(_ display: QuotaWindowDisplay) -> Double? {
@@ -138,7 +146,7 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
             )
         }
         var snapshot = Snapshot.official(
-            agent.title,
+            providerName,
             quotaWindows.first?.remaining ?? 0,
             "",
             nil,

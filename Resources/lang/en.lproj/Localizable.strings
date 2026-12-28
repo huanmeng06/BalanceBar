@@ -1030,3 +1030,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "This release requires manual installation.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Install Now";
+"status.item.controller.quota_reminders" = "Quota reminders";
+"status.item.controller.quota_reminders_paused" = "Quota reminders · paused until %1$@";
+"status.item.controller.pause_for_one_hour" = "Pause for 1 hour";
+"status.item.controller.pause_until_today_ends" = "Pause until end of today";
+"status.item.controller.resume_reminders" = "Resume now";
+"status.item.controller.notification_settings" = "Reminder settings…";

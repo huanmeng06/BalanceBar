@@ -78,7 +78,7 @@ final class ClaudeNotificationRouter: QuotaNotificationSnapshotProcessing {
         set { lock.withLock { handler = newValue } }
     }
 
-    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String) {
+    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String, providerName: String?) {
         onSnapshot?(snapshot)
     }
 }

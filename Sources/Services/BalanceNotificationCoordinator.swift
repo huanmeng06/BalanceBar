@@ -9,10 +9,17 @@ enum BalanceNotificationPermissionState: Equatable {
 }
 
 protocol BalanceNotificationClient: AnyObject {
-    var onResponse: (([AnyHashable: Any]) -> Void)? { get set }
+    var onResponse: (([AnyHashable: Any], String) -> Void)? { get set }
     func authorizationStatus(completion: @escaping (BalanceNotificationPermissionState) -> Void)
     func requestAuthorization(completion: @escaping (Bool) -> Void)
-    func deliver(title: String, body: String, userInfo: [AnyHashable: Any])
+    func deliver(
+        title: String,
+        body: String,
+        identifier: String,
+        threadIdentifier: String,
+        categoryIdentifier: String?,
+        userInfo: [AnyHashable: Any]
+    )
     func openSettings()
 }
 
@@ -20,12 +27,35 @@ protocol BalanceNotificationClient: AnyObject {
 /// injectable makes permission, delivery, click routing, and coalescing
 /// testable without presenting a system dialog in XCTest.
 final class SystemBalanceNotificationClient: NSObject, BalanceNotificationClient, UNUserNotificationCenterDelegate {
-    var onResponse: (([AnyHashable: Any]) -> Void)?
+    static let quotaAlertCategoryIdentifier = "balancebar.quota-alert"
+    static let pauseActionIdentifier = "balancebar.action.pause-1h"
+    static let openSettingsActionIdentifier = "balancebar.action.open-settings"
+
+    var onResponse: (([AnyHashable: Any], String) -> Void)?
     private let center: UNUserNotificationCenter
 
     init(center: UNUserNotificationCenter = .current()) {
         self.center = center
         super.init()
+        center.setNotificationCategories([
+            UNNotificationCategory(
+                identifier: Self.quotaAlertCategoryIdentifier,
+                actions: [
+                    UNNotificationAction(
+                        identifier: Self.pauseActionIdentifier,
+                        title: tr("notifications.action_pause_1h"),
+                        options: []
+                    ),
+                    UNNotificationAction(
+                        identifier: Self.openSettingsActionIdentifier,
+                        title: tr("notifications.action_open_settings"),
+                        options: [.foreground]
+                    )
+                ],
+                intentIdentifiers: [],
+                options: []
+            )
+        ])
         center.delegate = self
     }
 
@@ -52,19 +82,28 @@ final class SystemBalanceNotificationClient: NSObject, BalanceNotificationClient
         }
     }
 
-    func deliver(title: String, body: String, userInfo: [AnyHashable: Any]) {
+    func deliver(
+        title: String,
+        body: String,
+        identifier: String,
+        threadIdentifier: String,
+        categoryIdentifier: String?,
+        userInfo: [AnyHashable: Any]
+    ) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
+        content.threadIdentifier = threadIdentifier
+        if let categoryIdentifier { content.categoryIdentifier = categoryIdentifier }
         content.userInfo = userInfo
         let request = UNNotificationRequest(
-            identifier: "balancebar.notification.\(UUID().uuidString)",
+            identifier: identifier,
             content: content,
             trigger: nil
         )
         center.add(request) { error in
-            if let error {
+            if error != nil {
                 SwitchLog.write(
                     "notification delivery failed; error_category=notification_delivery",
                     level: .warning,
@@ -95,7 +134,7 @@ final class SystemBalanceNotificationClient: NSObject, BalanceNotificationClient
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        onResponse?(response.notification.request.content.userInfo)
+        onResponse?(response.notification.request.content.userInfo, response.actionIdentifier)
         completionHandler()
     }
 
@@ -151,6 +190,8 @@ final class BalanceNotificationCoordinator {
 
     var onPermissionStateChanged: ((BalanceNotificationPermissionState) -> Void)?
     var onOpenAgent: ((BalanceNotificationAgent) -> Void)?
+    var onOpenNotificationSettings: ((String) -> Void)?
+    var onMenuStateChanged: (() -> Void)?
     var onResourceDescriptorsChanged: ((BalanceNotificationAgent, String) -> Void)?
 
     init(
@@ -165,11 +206,28 @@ final class BalanceNotificationCoordinator {
             resourceMetadata = stored
         }
         queue.setSpecific(key: queueKey, value: ())
-        client.onResponse = { [weak self] userInfo in
+        client.onResponse = { [weak self] userInfo, actionIdentifier in
             guard let self,
                   let raw = userInfo["balancebar.agent"] as? String,
                   let agent = BalanceNotificationAgent(rawValue: raw) else { return }
-            self.onOpenAgent?(agent)
+            switch actionIdentifier {
+            case SystemBalanceNotificationClient.pauseActionIdentifier:
+                self.pause(for: 3_600)
+            case SystemBalanceNotificationClient.openSettingsActionIdentifier:
+                guard let providerID = userInfo["balancebar.provider"] as? String else { return }
+                let segmentCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+                let provider = providerID.addingPercentEncoding(withAllowedCharacters: segmentCharacters) ?? providerID
+                var route = "notifications/agent/\(agent.rawValue)/\(provider)"
+                if let resourceID = userInfo["balancebar.resource"] as? String {
+                    let resource = resourceID.addingPercentEncoding(withAllowedCharacters: segmentCharacters) ?? resourceID
+                    route += "/\(resource)"
+                }
+                self.onOpenNotificationSettings?(route)
+            case UNNotificationDefaultActionIdentifier:
+                self.onOpenAgent?(agent)
+            default:
+                break
+            }
         }
         refreshPermission()
     }
@@ -249,6 +307,7 @@ final class BalanceNotificationCoordinator {
     func setGlobalEnabled(_ enabled: Bool) {
         onQueue {
             self.store.update { $0.globalEnabled = enabled }
+            self.notifyMenuStateChanged()
             guard enabled else { return }
             self.client.authorizationStatus { [weak self] status in
                 guard let self else { return }
@@ -474,6 +533,7 @@ final class BalanceNotificationCoordinator {
                 settings.pauseUntil = duration.map { Date().addingTimeInterval($0) }
                 settings.pauseMode = duration == nil ? nil : .oneHour
             }
+            self.notifyMenuStateChanged()
         }
     }
 
@@ -485,6 +545,7 @@ final class BalanceNotificationCoordinator {
                 $0.pauseUntil = deadline
                 $0.pauseMode = .today
             }
+            self.notifyMenuStateChanged()
         }
     }
 
@@ -492,7 +553,23 @@ final class BalanceNotificationCoordinator {
         onQueue { self.store.update { settings in
             settings.pauseUntil = nil
             settings.pauseMode = nil
-        } }
+        }
+            self.notifyMenuStateChanged()
+        }
+    }
+
+    func sendTestNotification() {
+        onQueue {
+            guard self.permissionStateStorage == .authorized else { return }
+            self.client.deliver(
+                title: tr("notifications.test_title"),
+                body: tr("notifications.test_body"),
+                identifier: "balancebar.test",
+                threadIdentifier: "balancebar.test",
+                categoryIdentifier: nil,
+                userInfo: [:]
+            )
+        }
     }
 
     func resourceDescriptors(
@@ -527,14 +604,21 @@ final class BalanceNotificationCoordinator {
 
     /// Called from the existing render/quick-switch callbacks. No timer or
     /// provider request is owned here; one source snapshot is evaluated once.
-    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String) {
-        process(snapshot: snapshot, agent: agent, providerID: providerID, adoptingLocalSettingsFrom: nil)
+    func process(
+        snapshot: Snapshot,
+        agent: BalanceNotificationAgent,
+        providerID: String,
+        providerName: String? = nil
+    ) {
+        process(snapshot: snapshot, agent: agent, providerID: providerID, providerName: providerName,
+                adoptingLocalSettingsFrom: nil)
     }
 
     func process(
         snapshot: Snapshot,
         agent: BalanceNotificationAgent,
         providerID: String,
+        providerName: String? = nil,
         adoptingLocalSettingsFrom localProviderID: String?
     ) {
         let key = SnapshotKey(agent: agent, providerID: providerID)
@@ -555,7 +639,10 @@ final class BalanceNotificationCoordinator {
             }
             let wasStale = self.staleSampleKeys.remove(key) != nil
             self.storeSnapshotOnQueue(snapshot, agent: agent, providerID: providerID, wasStale: wasStale)
-            self.processSnapshotOnQueue(snapshot, agent: agent, providerID: providerID)
+            let resolvedProviderName = providerName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = resolvedProviderName.flatMap { $0.isEmpty ? nil : $0 }
+                ?? (snapshot.provider.isEmpty ? providerID : snapshot.provider)
+            self.processSnapshotOnQueue(snapshot, agent: agent, providerID: providerID, providerName: name)
         }
     }
 
@@ -626,13 +713,19 @@ final class BalanceNotificationCoordinator {
     private func processSnapshotOnQueue(
         _ snapshot: Snapshot,
         agent: BalanceNotificationAgent,
-        providerID: String
+        providerID: String,
+        providerName: String? = nil
     ) {
         if let pauseUntil = store.settings.pauseUntil, pauseUntil <= Date() {
-            store.update { $0.pauseUntil = nil }
+            store.update {
+                $0.pauseUntil = nil
+                $0.pauseMode = nil
+            }
+            notifyMenuStateChanged()
         }
 
         let descriptors = Self.descriptors(from: snapshot, agent: agent, providerID: providerID)
+        let resolvedProviderName = providerName ?? (snapshot.provider.isEmpty ? providerID : snapshot.provider)
         let canDeliver = store.settings.globalEnabled
             && store.settings.isAgentEnabled(agent)
             && store.settings.isProviderEnabled(agent, providerID: providerID)
@@ -654,7 +747,8 @@ final class BalanceNotificationCoordinator {
                 let evaluation = BalanceNotificationThresholdEvaluator.evaluate(
                     rule: rule,
                     value: value,
-                    resourceTitle: descriptor.title
+                    resourceTitle: descriptor.title,
+                    providerName: resolvedProviderName
                 )
                 if canDeliver {
                     rule = evaluation.rule
@@ -668,7 +762,8 @@ final class BalanceNotificationCoordinator {
                                 stage: .normal,
                                 value: value,
                                 unit: descriptor.unit,
-                                resourceTitle: descriptor.title
+                                resourceTitle: descriptor.title,
+                                providerName: resolvedProviderName
                             ),
                             recovery: true
                         ))
@@ -688,33 +783,65 @@ final class BalanceNotificationCoordinator {
 
     private func deliver(_ pending: [PendingAlert], agent: BalanceNotificationAgent) {
         guard !pending.isEmpty else { return }
-        let alerts = pending.map(\.alert)
+        let alerts = pending.filter { !$0.recovery }.map(\.alert)
         let recoveries = pending.filter(\.recovery)
         let title: String
         let body: String
-        if recoveries.count == pending.count {
+        let providerID = pending[0].alert.key.providerID
+        let isRecovery = recoveries.count == pending.count
+        let isSingleAlert = alerts.count == 1 && recoveries.isEmpty
+        if isRecovery {
             title = tr("notifications.recovered_title", arguments: [agent.title])
-            body = pending.map { formatValue($0.alert) }.joined(separator: "\n")
-        } else if alerts.count == 1 {
+            body = pending.map {
+                tr("notifications.recovery_line", arguments: [resourceTitle($0.alert), formatValue($0.alert)])
+            }.joined(separator: "\n")
+        } else if isSingleAlert {
             let alert = alerts[0]
-            title = tr(
-                alert.stage == .second
-                    ? "notifications.second_alert_title"
-                    : "notifications.first_alert_title",
-                arguments: [agent.title, alert.resourceTitle]
+            if alert.unit == "%" || alert.unit == nil {
+                title = tr("notifications.quota_alert_title", arguments: [
+                    agent.title, resourceTitle(alert), formatValue(alert)
+                ])
+            } else {
+                title = tr("notifications.balance_alert_title", arguments: [
+                    agent.title, resourceTitle(alert), formatValue(alert)
+                ])
+            }
+            let threshold = tr(
+                alert.stage == .second ? "notifications.threshold_second" : "notifications.threshold_first",
+                arguments: [formatThreshold(alert)]
             )
-            body = formatValue(alert)
+            body = alert.unit == "%" || alert.unit == nil
+                ? "\(threshold) · \(alert.providerName)"
+                : threshold
         } else {
-            title = tr("notifications.batch_title", arguments: [agent.title, String(alerts.count)])
-            body = alerts.map { formatValue($0) }.joined(separator: "\n")
+            title = tr("notifications.batch_alert_title", arguments: [agent.title, String(alerts.count)])
+            let items = alerts.map {
+                tr("notifications.alert_line", arguments: [
+                    resourceTitle($0),
+                    formatValue($0),
+                    tr($0.stage == .second ? "notifications.threshold_label_second" : "notifications.threshold_label_first"),
+                    formatThreshold($0)
+                ])
+            }
+            body = (items + [alerts.first?.providerName ?? pending[0].alert.providerName]).joined(separator: "\n")
         }
+        var userInfo: [AnyHashable: Any] = [
+            "balancebar.agent": agent.rawValue,
+            "balancebar.route": "agent-window",
+            "balancebar.provider": providerID
+        ]
+        if isSingleAlert { userInfo["balancebar.resource"] = alerts[0].key.resourceID }
         client.deliver(
             title: title,
             body: body,
-            userInfo: [
-                "balancebar.agent": agent.rawValue,
-                "balancebar.route": "agent-window"
-            ]
+            identifier: isRecovery
+                ? "balancebar.recovered.\(agent.rawValue).\(providerID)"
+                : isSingleAlert
+                    ? "balancebar.alert.\(agent.rawValue).\(providerID).\(alerts[0].key.resourceID)"
+                    : "balancebar.alert.\(agent.rawValue).\(providerID).batch",
+            threadIdentifier: "balancebar.agent.\(agent.rawValue)",
+            categoryIdentifier: isRecovery ? nil : SystemBalanceNotificationClient.quotaAlertCategoryIdentifier,
+            userInfo: userInfo
         )
     }
 
@@ -722,15 +849,34 @@ final class BalanceNotificationCoordinator {
         switch alert.key.agent {
         case .gpt, .claude, .gemini, .grok:
             if alert.unit == "%" || alert.unit == nil {
-                return tr(
-                    "notifications.quota_value",
-                    arguments: [String(format: "%.0f", alert.value)]
-                )
+                return String(format: "%.0f%%", alert.value)
             }
-            return tr(
-                "notifications.balance_value",
-                arguments: [formatBalance(alert.value, unit: alert.unit)]
-            )
+            return formatBalance(alert.value, unit: alert.unit)
+        }
+    }
+
+    private func formatThreshold(_ alert: BalanceNotificationAlert) -> String {
+        guard let threshold = alert.threshold else { return "" }
+        return alert.unit == "%" || alert.unit == nil
+            ? String(format: "%.0f%%", threshold)
+            : formatBalance(threshold, unit: alert.unit)
+    }
+
+    private func resourceTitle(_ alert: BalanceNotificationAlert) -> String {
+        switch alert.key.resourceID {
+        case "five-hour": return tr(.notificationFiveHour)
+        case "weekly": return tr(.notificationSevenDay)
+        case "balance": return tr("notifications.provider_balance", arguments: [alert.providerName])
+        default: return alert.resourceTitle
+        }
+    }
+
+    private func notifyMenuStateChanged() {
+        let callback = onMenuStateChanged
+        if Thread.isMainThread {
+            callback?()
+        } else {
+            DispatchQueue.main.async { callback?() }
         }
     }
 

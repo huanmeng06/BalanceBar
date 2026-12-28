@@ -1030,3 +1030,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "此版本需要手動安裝。";
 
 "dashboard.general.and.refresh.pages.install_now" = "立即安裝";
+"status.item.controller.quota_reminders" = "額度提醒";
+"status.item.controller.quota_reminders_paused" = "額度提醒 · 暫停至 %1$@";
+"status.item.controller.pause_for_one_hour" = "暫停 1 小時";
+"status.item.controller.pause_until_today_ends" = "暫停到今天結束";
+"status.item.controller.resume_reminders" = "立即恢復";
+"status.item.controller.notification_settings" = "提醒設定…";

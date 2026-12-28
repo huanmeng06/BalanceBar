@@ -1030,3 +1030,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "このバージョンは手動インストールが必要です。";
 
 "dashboard.general.and.refresh.pages.install_now" = "今すぐインストール";
+"status.item.controller.quota_reminders" = "利用枠の通知";
+"status.item.controller.quota_reminders_paused" = "利用枠の通知 · %1$@まで停止中";
+"status.item.controller.pause_for_one_hour" = "1時間停止";
+"status.item.controller.pause_until_today_ends" = "今日の終わりまで停止";
+"status.item.controller.resume_reminders" = "今すぐ再開";
+"status.item.controller.notification_settings" = "通知設定…";

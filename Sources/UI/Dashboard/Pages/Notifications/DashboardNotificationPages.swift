@@ -29,6 +29,8 @@ final class DashboardNotificationPages: NSObject {
     private weak var restoreAllSection: SettingsSectionView?
     private weak var pauseRow: SettingsRowView?
     private weak var pauseMenu: NSPopUpButton?
+    private weak var testNotificationButton: NSButton?
+    private var testNotificationPermissionEnabled = false
     private var pauseTimer: Timer?
     private var applyGlobalRulesAlert: NSAlert?
 
@@ -66,9 +68,12 @@ final class DashboardNotificationPages: NSObject {
         let coordinator = self.coordinator
         coordinator.performAsync { [weak permissionBanner] in
             let denied = coordinator.permissionState == .denied
+            let canSendTest = coordinator.permissionState == .authorized
             DispatchQueue.main.async {
-                guard let permissionBanner, permissionBanner.isHidden == denied else { return }
+                guard let permissionBanner else { return }
                 permissionBanner.isHidden = !denied
+                self.testNotificationPermissionEnabled = canSendTest
+                self.testNotificationButton?.isEnabled = canSendTest && coordinator.settings.globalEnabled
                 DashboardKeyViewLoop.invalidate(permissionBanner.window)
             }
         }
@@ -103,6 +108,8 @@ final class DashboardNotificationPages: NSObject {
         switch (parts[1], parts.count) {
         case ("agent", 3):
             (providerID, resourceID) = (nil, nil)
+        case ("agent", 4):
+            (providerID, resourceID) = (parts[3].removingPercentEncoding, nil)
         case ("provider", 4):
             let legacyID = parts[3]
             let isRawID = configuration.providerChoices(agent).contains { $0.id == legacyID }
@@ -139,6 +146,7 @@ final class DashboardNotificationPages: NSObject {
         pauseTimer = nil
         pauseRow = nil
         pauseMenu = nil
+        testNotificationButton = nil
         applyScopeEnabled = nil
         providerBulkButton = nil
         providerDisclosureButton = nil
@@ -195,7 +203,20 @@ final class DashboardNotificationPages: NSObject {
         updatePausePresentation()
         startPauseTimer()
 
-        sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "", contentViews: [globalRow, pause]))
+        let sendTest = NSButton(title: tr("notifications.send"), target: self, action: #selector(sendTestNotification))
+        sendTest.bezelStyle = .rounded
+        sendTest.setAccessibilityLabel(tr("notifications.send"))
+        testNotificationPermissionEnabled = coordinator.permissionState == .authorized
+        sendTest.isEnabled = testNotificationPermissionEnabled && enabled
+        testNotificationButton = sendTest
+        let testNotification = SettingsRowView(
+            searchID: .notificationSendTest,
+            title: tr(.notificationSendTest),
+            detail: tr("notifications.send_test_detail"),
+            accessoryView: sendTest
+        )
+
+        sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "", contentViews: [globalRow, pause, testNotification]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
@@ -224,6 +245,8 @@ final class DashboardNotificationPages: NSObject {
         sections.append(agents)
         applyScopeEnabled = { enabled in
             pause.setDependencyEnabled(enabled)
+            testNotification.setDependencyEnabled(enabled)
+            sendTest.isEnabled = enabled && self.testNotificationPermissionEnabled
             rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
             rules.footnoteLabel?.textColor = enabled ? .secondaryLabelColor : .disabledControlTextColor
             agents.alphaValue = enabled ? 1 : 0.42
@@ -654,6 +677,11 @@ final class DashboardNotificationPages: NSObject {
 
     @objc private func openCCSwitch() { configuration.openCCSwitch() }
 
+    @objc private func sendTestNotification() {
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.sendTestNotification() }
+    }
+
     @objc private func restoreAll() {
         if let agent { presentRestoreDefaultRulesConfirmation(for: agent) }
     }
@@ -667,7 +695,7 @@ final class DashboardNotificationPages: NSObject {
             case "none": coordinator.resume()
             case "oneHour": coordinator.pause(for: 3_600)
             case "today":
-                if let end = AppDisplayTime.nextDayStart(after: Date(), timeZone: timeZone) {
+                if let end = BalanceNotificationPauseDeadline.todayEnd(timeZone: timeZone) {
                     coordinator.pause(until: end)
                 }
             default: return
@@ -697,13 +725,12 @@ final class DashboardNotificationPages: NSObject {
         let now = Date()
         if let deadline, deadline > now {
             let timeZone = configuration.displayTimeZone()
-            let endOfDay = AppDisplayTime.nextDayStart(after: now, timeZone: timeZone)
+            let endOfDay = BalanceNotificationPauseDeadline.todayEnd(after: now, timeZone: timeZone)
             let mode = settings.pauseMode ?? (deadline == endOfDay ? .today : .oneHour)
             pauseMenu?.selectItem(at: mode == .today ? 2 : 1)
-            let calendar = AppDisplayTime.calendar(timeZone: timeZone)
-            let time = AppDisplayTime.formatter(timeZone: timeZone, dateFormat: "HH:mm").string(from: deadline)
-            let date = calendar.isDateInToday(deadline) ? tr("notifications.pause_today_time", arguments: [time])
-                : AppDisplayTime.formatter(timeZone: timeZone, dateFormat: "M/d HH:mm").string(from: deadline)
+            let date = tr("notifications.pause_today_time", arguments: [
+                BalanceNotificationPauseDeadline.displayText(for: deadline, now: now, timeZone: timeZone)
+            ])
             let copy = NSMutableAttributedString(string: "")
             let icon = NSTextAttachment()
             icon.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)

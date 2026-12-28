@@ -7,7 +7,7 @@ private final class NumericTextFieldTestTarget: NSObject {
 }
 
 final class DashboardNotificationTestClient: BalanceNotificationClient {
-    var onResponse: (([AnyHashable: Any]) -> Void)?
+    var onResponse: (([AnyHashable: Any], String) -> Void)?
     let status: BalanceNotificationPermissionState
 
     init(status: BalanceNotificationPermissionState = .authorized) {
@@ -22,7 +22,8 @@ final class DashboardNotificationTestClient: BalanceNotificationClient {
         completion(status == .authorized)
     }
 
-    func deliver(title _: String, body _: String, userInfo _: [AnyHashable: Any]) {}
+    func deliver(title _: String, body _: String, identifier _: String, threadIdentifier _: String,
+                 categoryIdentifier _: String?, userInfo _: [AnyHashable: Any]) {}
     func openSettings() {}
 }
 
@@ -157,6 +158,13 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(rules.allSatisfy { $0.restoreButton.isHidden && !$0.restoreButton.isEnabled })
         let pause = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationPause.rawValue))
         XCTAssertFalse(pause.isHiddenOrHasHiddenAncestor)
+        let testNotification = try XCTUnwrap(
+            page.settingsSearchTarget(LocalizationKey.notificationSendTest.rawValue) as? SettingsRowView
+        )
+        XCTAssertEqual(testNotification.titleLabel.stringValue, tr(.notificationSendTest))
+        XCTAssertEqual(testNotification.detailLabel.stringValue, tr("notifications.send_test_detail"))
+        let sendTest = try XCTUnwrap(descendants(of: testNotification).compactMap { $0 as? NSButton }.first)
+        XCTAssertFalse(sendTest.isEnabled, "system notification permission is denied")
 
         master.state = .off
         XCTAssertTrue(master.sendAction(master.action, to: master.target))
@@ -169,6 +177,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let disabledAgents = descendants(of: page).compactMap { $0 as? NotificationAgentNavigationRow }
         XCTAssertEqual(disabledAgents.count, 3)
         XCTAssertTrue(disabledAgents.allSatisfy { !$0.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertFalse(sendTest.isEnabled)
         let disabledRules = descendants(of: page).compactMap { $0 as? ResourceRuleRow }
         XCTAssertEqual(disabledRules.count, 3)
         XCTAssertTrue(disabledRules.compactMap(\.quotaSliders).allSatisfy { !$0.firstSlider.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
@@ -443,6 +452,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let page = pages.make()
         XCTAssertTrue(pages.showNavigationRoute("notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25/missing"))
         XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, false)
+        XCTAssertTrue(pages.showNavigationRoute("notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25"))
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
         XCTAssertTrue(pages.showNavigationRoute("notifications/provider/claude/cloud%20%2F%20%E7%99%BE%25"))
         XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
         let key = BalanceNotificationResourceKey(agent: .claude, providerID: providerID, resourceID: "five-hour")

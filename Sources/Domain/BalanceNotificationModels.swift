@@ -226,6 +226,26 @@ struct BalanceNotificationAlert: Equatable {
     let value: Double
     let unit: String?
     let resourceTitle: String
+    let providerName: String
+    let threshold: Double?
+
+    init(
+        key: BalanceNotificationResourceKey,
+        stage: BalanceNotificationAlertStage,
+        value: Double,
+        unit: String?,
+        resourceTitle: String,
+        providerName: String = "",
+        threshold: Double? = nil
+    ) {
+        self.key = key
+        self.stage = stage
+        self.value = value
+        self.unit = unit
+        self.resourceTitle = resourceTitle
+        self.providerName = providerName
+        self.threshold = threshold
+    }
 }
 
 struct BalanceNotificationResourceDescriptor: Equatable {
@@ -248,7 +268,8 @@ enum BalanceNotificationThresholdEvaluator {
     static func evaluate(
         rule input: BalanceNotificationResourceRule,
         value: Double,
-        resourceTitle: String
+        resourceTitle: String,
+        providerName: String = ""
     ) -> BalanceNotificationEvaluation {
         var rule = input
         guard value.isFinite else {
@@ -289,7 +310,9 @@ enum BalanceNotificationThresholdEvaluator {
                         stage: .first,
                         value: value,
                         unit: rule.unit,
-                        resourceTitle: resourceTitle
+                        resourceTitle: resourceTitle,
+                        providerName: providerName,
+                        threshold: rule.firstThreshold
                     ),
                     recovered: false
                 )
@@ -305,7 +328,9 @@ enum BalanceNotificationThresholdEvaluator {
                         stage: .second,
                         value: value,
                         unit: rule.unit,
-                        resourceTitle: resourceTitle
+                        resourceTitle: resourceTitle,
+                        providerName: providerName,
+                        threshold: rule.secondThreshold
                     ),
                     recovered: false
                 )
@@ -326,7 +351,9 @@ enum BalanceNotificationThresholdEvaluator {
                     stage: .second,
                     value: value,
                     unit: rule.unit,
-                    resourceTitle: resourceTitle
+                    resourceTitle: resourceTitle,
+                    providerName: providerName,
+                    threshold: rule.secondThreshold
                 ),
                 recovered: false
             )
@@ -357,6 +384,18 @@ struct BalanceNotificationProviderPreference: Codable, Equatable {
 enum BalanceNotificationPauseMode: String, Codable {
     case oneHour
     case today
+}
+
+enum BalanceNotificationPauseDeadline {
+    static func todayEnd(after date: Date = Date(), timeZone: TimeZone) -> Date? {
+        AppDisplayTime.nextDayStart(after: date, timeZone: timeZone)
+    }
+
+    static func displayText(for deadline: Date, now: Date = Date(), timeZone: TimeZone) -> String {
+        let calendar = AppDisplayTime.calendar(timeZone: timeZone)
+        let format = calendar.isDateInToday(deadline) ? "HH:mm" : "M/d HH:mm"
+        return AppDisplayTime.formatter(timeZone: timeZone, dateFormat: format).string(from: deadline)
+    }
 }
 
 struct BalanceNotificationProgress: Codable, Equatable {
