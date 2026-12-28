@@ -143,7 +143,7 @@ final class SystemBalanceNotificationClient: NSObject, BalanceNotificationClient
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound])
+        completionHandler([.banner, .list, .sound])
     }
 }
 
@@ -178,7 +178,7 @@ final class BalanceNotificationCoordinator {
     private let queue = DispatchQueue(label: "local.balancebar.notifications")
     private let queueKey = DispatchSpecificKey<Void>()
     private var permissionStateStorage: BalanceNotificationPermissionState = .unknown
-    private var snapshots: [SnapshotKey: Snapshot] = [:]
+    private var snapshots: [SnapshotKey: (snapshot: Snapshot, providerName: String)] = [:]
     /// Providers whose latest refresh failed and only re-showed old data. Their
     /// stored real sample is kept for the next real refresh, but must not be
     /// re-evaluated as current (permission re-check, enabling notifications).
@@ -638,10 +638,10 @@ final class BalanceNotificationCoordinator {
                 self.adoptLocalOfficialSettings(agent: agent, from: localProviderID, to: providerID)
             }
             let wasStale = self.staleSampleKeys.remove(key) != nil
-            self.storeSnapshotOnQueue(snapshot, agent: agent, providerID: providerID, wasStale: wasStale)
             let resolvedProviderName = providerName?.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = resolvedProviderName.flatMap { $0.isEmpty ? nil : $0 }
                 ?? (snapshot.provider.isEmpty ? providerID : snapshot.provider)
+            self.storeSnapshotOnQueue(snapshot, agent: agent, providerID: providerID, providerName: name, wasStale: wasStale)
             self.processSnapshotOnQueue(snapshot, agent: agent, providerID: providerID, providerName: name)
         }
     }
@@ -676,11 +676,12 @@ final class BalanceNotificationCoordinator {
         _ snapshot: Snapshot,
         agent: BalanceNotificationAgent,
         providerID: String,
+        providerName: String,
         wasStale: Bool
     ) {
         let key = SnapshotKey(agent: agent, providerID: providerID)
         let previous = resourceDescriptors[key] ?? []
-        snapshots[key] = snapshot
+        snapshots[key] = (snapshot, providerName)
         let descriptors = Self.descriptors(
             from: snapshot,
             agent: agent,
@@ -704,9 +705,9 @@ final class BalanceNotificationCoordinator {
         agent: BalanceNotificationAgent? = nil,
         providerID: String? = nil
     ) {
-        for (key, snapshot) in snapshots where (agent == nil || key.agent == agent) && (providerID == nil || key.providerID == providerID)
-            && !staleSampleKeys.contains(key) && belongsToCurrentAccount(snapshot, agent: key.agent) {
-            processSnapshotOnQueue(snapshot, agent: key.agent, providerID: key.providerID)
+        for (key, sample) in snapshots where (agent == nil || key.agent == agent) && (providerID == nil || key.providerID == providerID)
+            && !staleSampleKeys.contains(key) && belongsToCurrentAccount(sample.snapshot, agent: key.agent) {
+            processSnapshotOnQueue(sample.snapshot, agent: key.agent, providerID: key.providerID, providerName: sample.providerName)
         }
     }
 
@@ -714,7 +715,7 @@ final class BalanceNotificationCoordinator {
         _ snapshot: Snapshot,
         agent: BalanceNotificationAgent,
         providerID: String,
-        providerName: String? = nil
+        providerName: String
     ) {
         if let pauseUntil = store.settings.pauseUntil, pauseUntil <= Date() {
             store.update {
@@ -725,7 +726,6 @@ final class BalanceNotificationCoordinator {
         }
 
         let descriptors = Self.descriptors(from: snapshot, agent: agent, providerID: providerID)
-        let resolvedProviderName = providerName ?? (snapshot.provider.isEmpty ? providerID : snapshot.provider)
         let canDeliver = store.settings.globalEnabled
             && store.settings.isAgentEnabled(agent)
             && store.settings.isProviderEnabled(agent, providerID: providerID)
@@ -748,7 +748,7 @@ final class BalanceNotificationCoordinator {
                     rule: rule,
                     value: value,
                     resourceTitle: descriptor.title,
-                    providerName: resolvedProviderName
+                    providerName: providerName
                 )
                 if canDeliver {
                     rule = evaluation.rule
@@ -763,7 +763,7 @@ final class BalanceNotificationCoordinator {
                                 value: value,
                                 unit: descriptor.unit,
                                 resourceTitle: descriptor.title,
-                                providerName: resolvedProviderName
+                                providerName: providerName
                             ),
                             recovery: true
                         ))
@@ -815,15 +815,19 @@ final class BalanceNotificationCoordinator {
                 : threshold
         } else {
             title = tr("notifications.batch_alert_title", arguments: [agent.title, String(alerts.count)])
-            let items = alerts.map {
-                tr("notifications.alert_line", arguments: [
-                    resourceTitle($0),
-                    formatValue($0),
-                    tr($0.stage == .second ? "notifications.threshold_label_second" : "notifications.threshold_label_first"),
-                    formatThreshold($0)
+            let items = pending.map { item in
+                let alert = item.alert
+                if item.recovery {
+                    return tr("notifications.recovery_line", arguments: [resourceTitle(alert), formatValue(alert)])
+                }
+                return tr("notifications.alert_line", arguments: [
+                    resourceTitle(alert),
+                    formatValue(alert),
+                    tr(alert.stage == .second ? "notifications.threshold_label_second" : "notifications.threshold_label_first"),
+                    formatThreshold(alert)
                 ])
             }
-            body = (items + [alerts.first?.providerName ?? pending[0].alert.providerName]).joined(separator: "\n")
+            body = (items + [pending[0].alert.providerName]).joined(separator: "\n")
         }
         var userInfo: [AnyHashable: Any] = [
             "balancebar.agent": agent.rawValue,

@@ -671,6 +671,43 @@ final class DashboardPreferencePagesTests: XCTestCase {
         window.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
     }
 
+    func testNotificationRootRefreshesPauseWithoutRebuilding() throws {
+        let (coordinator, pages) = try notificationPages()
+        let page = pages.make()
+        let menu = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSPopUpButton }.first)
+        let row = try XCTUnwrap(descendants(of: page).compactMap { $0 as? SettingsRowView }.first {
+            $0.titleLabel.stringValue == tr(.notificationPause)
+        })
+        XCTAssertEqual(menu.indexOfSelectedItem, 0)
+
+        coordinator.pause(for: 3_600)
+        pages.refresh()
+        XCTAssertEqual(menu.indexOfSelectedItem, 1)
+
+        let timeZone = TimeZone.autoupdatingCurrent
+        let midnight = try XCTUnwrap(BalanceNotificationPauseDeadline.todayEnd(timeZone: timeZone))
+        coordinator.pause(until: midnight)
+        pages.refresh()
+        XCTAssertEqual(menu.indexOfSelectedItem, 2)
+        let date = AppDisplayTime.formatter(timeZone: timeZone, dateFormat: "M/d HH:mm").string(from: midnight)
+        XCTAssertTrue(row.detailLabel.stringValue.hasSuffix(tr("notifications.pause_status", arguments: [date])))
+
+        coordinator.resume()
+        pages.refresh()
+        XCTAssertEqual(menu.indexOfSelectedItem, 0)
+        XCTAssertEqual(row.detailLabel.stringValue, tr(.notificationPauseDuration))
+    }
+
+    func testMountedNotificationRootDoesNotRetainItsController() throws {
+        var pages: DashboardNotificationPages? = try notificationPages().1
+        weak var weakPages = pages
+        let page = try XCTUnwrap(pages?.make())
+        pages = nil
+        withExtendedLifetime(page) {
+            XCTAssertNil(weakPages)
+        }
+    }
+
     func testNotificationPauseMenuPersistsAndResumesWithoutASeparateButton() throws {
         let (coordinator, pages) = try notificationPages()
         let page = pages.make()

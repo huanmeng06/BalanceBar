@@ -1144,7 +1144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             }
         }
         notificationCoordinator.onMenuStateChanged = { [weak self] in
-            DispatchQueue.main.async { [weak self] in self?.refreshStatusItemMenuInput() }
+            DispatchQueue.main.async { [weak self] in
+                self?.refreshStatusItemMenuInput()
+                self?.dashboardComposition.refreshNotificationsPage()
+            }
         }
         reloadCurrentProviderNameCache()
         refreshCCSwitchConnectionSummaries()

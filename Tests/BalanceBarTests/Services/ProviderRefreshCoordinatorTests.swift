@@ -5500,7 +5500,11 @@ extension ProviderRefreshCoordinatorTests {
     }
 
     func testInactiveClaudePrefetchStoresSnapshotAndNotifiesOncePerProvider() throws {
-        let current = try useClaudeOfficialProvider()
+        _ = try useClaudeOfficialProvider()
+        try withDatabase { database in
+            try execute(database, sql: "UPDATE providers SET name = 'Work Claude' WHERE app_type = 'claude' AND is_current = 1")
+        }
+        let current = try XCTUnwrap(repository.loadCurrent(appType: "claude"))
         DelayedBalanceURLProtocol.setHandler { _ in .init(data: Self.claudeUsage, statusCode: 200) }
         let official = OfficialQuotaClient(session: session,
             credentialReader: FixtureCredentialReader(codexToken: nil, claudeToken: "claude-fixture"))
@@ -5520,6 +5524,7 @@ extension ProviderRefreshCoordinatorTests {
         actions.notificationSnapshot = { client, id, snapshot in
             XCTAssertEqual(client, .claude)
             XCTAssertEqual(id, current.id)
+            XCTAssertEqual(snapshot.provider, "Work Claude")
             XCTAssertEqual(snapshot.officialQuotaWindows.map(\.remaining), [77, 59])
             notified.fulfill()
         }
@@ -5536,7 +5541,14 @@ extension ProviderRefreshCoordinatorTests {
     /// At launch Codex can be active while Claude readings already arrive. The Provider that
     /// becomes known later still needs the newest one, without waiting for another reading.
     func testClaudeReadingBeforeItsProviderIsKnownReachesNotificationsLaterExactlyOnce() throws {
-        let current = try useClaudeOfficialProvider()
+        _ = try useClaudeOfficialProvider()
+        try withDatabase { database in
+            try execute(database, sql: """
+                UPDATE providers SET name = 'Work Claude' WHERE app_type = 'claude' AND is_current = 1;
+                INSERT INTO providers VALUES ('claude-peer', 'Personal Claude', '{}', '{}', 'official', NULL, 'claude', 0, 2, 2);
+                """)
+        }
+        let current = try XCTUnwrap(repository.loadCurrent(appType: "claude"))
         let clock = TestClock(date: Date(timeIntervalSince1970: 1_700_000_000))
         // A per-model window must not keep the shared ones from being caught up.
         let usage = Data(#"{"five_hour":{"utilization":23,"resets_at":"2099-01-01T05:00:00Z"},"seven_day":{"utilization":41,"resets_at":"2099-01-07T00:00:00Z"},"seven_day_opus":{"utilization":12,"resets_at":"2099-01-07T00:00:00Z"}}"#.utf8)
@@ -5545,10 +5557,10 @@ extension ProviderRefreshCoordinatorTests {
             credentialReader: FixtureCredentialReader(codexToken: nil, claudeToken: "claude-fixture"), now: { clock.now })
         let harness = try makeClaudeHarness(official: official, clock: clock)
         let lock = NSLock()
-        var delivered: [(id: String, remaining: [Double])] = []
+        var delivered: [(id: String, name: String, remaining: [Double])] = []
         var actions = claudeActions { _ in }
         actions.notificationSnapshot = { _, id, snapshot in
-            lock.withLock { delivered.append((id, snapshot.officialQuotaWindows.filter { $0.kind != .other }.map(\.remaining))) }
+            lock.withLock { delivered.append((id, snapshot.provider, snapshot.officialQuotaWindows.filter { $0.kind != .other }.map(\.remaining))) }
         }
         let coordinator = makeCoordinator(repository: repository, officialQuotaClient: official,
             actions: actions, claudeQuota: harness.pipeline, now: { clock.now })
@@ -5563,13 +5575,17 @@ extension ProviderRefreshCoordinatorTests {
         coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: true)
         settleQuietly(coordinator, harness)
         XCTAssertEqual(lock.withLock { delivered.map(\.id) }, [current.id])
+        XCTAssertEqual(lock.withLock { delivered.first?.name }, "Work Claude")
         XCTAssertEqual(lock.withLock { delivered.first?.remaining }, [77, 59])
         XCTAssertEqual(DelayedBalanceURLProtocol.requestCount, 1, "catching up never sends a request")
 
         coordinator.refreshQuickSwitchSummaries(force: false, for: .claude)
         coordinator.refreshStandardProvider(current: current, client: .claude, forceBalance: false, switched: false)
         settleQuietly(coordinator, harness)
-        XCTAssertEqual(lock.withLock { delivered.count }, 1, "a delivered reading is not repeated")
+        XCTAssertEqual(lock.withLock { delivered.map(\.id) }, [current.id, "claude-peer"])
+        XCTAssertEqual(lock.withLock { delivered.map(\.name) }, ["Work Claude", "Personal Claude"])
+        XCTAssertEqual(lock.withLock { delivered.last?.remaining }, [77, 59])
+        XCTAssertEqual(DelayedBalanceURLProtocol.requestCount, 1, "both providers share the same reading")
     }
 
     /// A reading of the previous account must not reach a Provider that appears after the switch.

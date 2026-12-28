@@ -1096,7 +1096,7 @@ enum FailureRecovery: Equatable {
 struct Snapshot: Equatable {
     enum Kind: Equatable { case placeholder, official, balance, error }
     let kind: Kind
-    let provider: String
+    private(set) var provider: String
     let amount: Double?
     let unit: String?
     let date: Date?
@@ -1186,6 +1186,12 @@ struct Snapshot: Equatable {
         self.bankedReset = bankedReset
         self.resetForecast = resetForecast
         self.menuBarUsesLunaReserve = menuBarUsesLunaReserve
+    }
+
+    func namedProvider(_ name: String) -> Snapshot {
+        var copy = self
+        copy.provider = name
+        return copy
     }
 
     static let placeholder = loadingProvider("")

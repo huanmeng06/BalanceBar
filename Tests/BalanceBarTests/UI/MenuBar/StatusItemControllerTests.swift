@@ -67,6 +67,11 @@ final class StatusItemControllerTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(resume.action!, to: resume.target, from: resume))
         XCTAssertEqual(resumeCount, 1)
 
+        controller.updateMenu(input: input(enabled: false, pauseTime: "18:00", mode: .today))
+        let disabledWhilePaused = try reminderItem()
+        XCTAssertEqual(disabledWhilePaused.title, tr(.keyStatusItemControllerQuotaReminders))
+        XCTAssertEqual(itemTitles(disabledWhilePaused), [tr(.keyStatusItemControllerNotificationSettings)])
+
         let topLevel = controller.menuItemsForTesting
         let index = try XCTUnwrap(topLevel.firstIndex { $0.identifier?.rawValue == "notifications.parent" })
         XCTAssertTrue(topLevel[index - 1].isSeparatorItem)

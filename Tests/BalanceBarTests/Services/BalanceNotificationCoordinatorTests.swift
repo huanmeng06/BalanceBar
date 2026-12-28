@@ -828,6 +828,58 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(client.deliveries[1].userInfo["balancebar.resource"] as? String, "five-hour")
     }
 
+    func testPermissionReplayUsesExplicitProviderName() throws {
+        let suite = "BalanceNotificationCoordinatorTests.ProviderNameReplay.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .denied, requestResult: false)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        coordinator.setGlobalEnabled(true)
+        let snapshot = Snapshot.official("Claude Official", 18, "5h", nil, Date(), windows: [
+            .init(kind: .fiveHour, remaining: 18, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil)
+        ])
+        coordinator.process(snapshot: snapshot, agent: .claude, providerID: "work", providerName: "Work Claude")
+        XCTAssertTrue(client.deliveries.isEmpty)
+
+        client.status = .authorized
+        coordinator.refreshPermission()
+        let delivery = try XCTUnwrap(client.deliveries.first)
+        XCTAssertEqual(client.deliveries.count, 1)
+        XCTAssertEqual(delivery.body, tr("notifications.threshold_first", arguments: ["20%"]) + " · Work Claude")
+    }
+
+    func testMixedBatchKeepsRecoveryAndLowQuotaLines() throws {
+        let suite = "BalanceNotificationCoordinatorTests.MixedBatch.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        coordinator.setGlobalEnabled(true)
+        let key = BalanceNotificationResourceKey(agent: .claude, providerID: "work", resourceID: "five-hour")
+        coordinator.updateRule(key: key, kind: .quotaPercent, unit: "%") { $0.recoveryEnabled = true }
+
+        func sample(_ fiveHour: Double, _ weekly: Double) -> Snapshot {
+            .official("Work Claude", weekly, "Weekly", nil, Date(), windows: [
+                .init(kind: .fiveHour, remaining: fiveHour, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
+                .init(kind: .sevenDay, remaining: weekly, label: "Weekly", daysText: "Weekly", reset: nil, durationSeconds: nil)
+            ])
+        }
+        coordinator.process(snapshot: sample(18, 63), agent: .claude, providerID: "work")
+        coordinator.process(snapshot: sample(63, 18), agent: .claude, providerID: "work")
+
+        XCTAssertEqual(client.deliveries.count, 2)
+        let batch = try XCTUnwrap(client.deliveries.last)
+        XCTAssertEqual(batch.identifier, "balancebar.alert.claude.work.batch")
+        XCTAssertEqual(batch.title, tr("notifications.batch_alert_title", arguments: ["Claude", "1"]))
+        XCTAssertEqual(batch.body, [
+            tr("notifications.recovery_line", arguments: [tr(.notificationFiveHour), "63%"]),
+            tr("notifications.alert_line", arguments: [
+                tr(.notificationSevenDay), "18%", tr("notifications.threshold_label_first"), "20%"
+            ]),
+            "Work Claude"
+        ].joined(separator: "\n"))
+    }
+
     func testRecoveryNotificationUsesProviderScopedIdentifierAndNoActions() throws {
         let suite = "BalanceNotificationCoordinatorTests.RecoveryDelivery.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

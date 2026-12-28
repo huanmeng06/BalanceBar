@@ -391,9 +391,12 @@ enum BalanceNotificationPauseDeadline {
         AppDisplayTime.nextDayStart(after: date, timeZone: timeZone)
     }
 
+    static func isSameDay(_ deadline: Date, as now: Date, timeZone: TimeZone) -> Bool {
+        AppDisplayTime.calendar(timeZone: timeZone).isDate(deadline, inSameDayAs: now)
+    }
+
     static func displayText(for deadline: Date, now: Date = Date(), timeZone: TimeZone) -> String {
-        let calendar = AppDisplayTime.calendar(timeZone: timeZone)
-        let format = calendar.isDateInToday(deadline) ? "HH:mm" : "M/d HH:mm"
+        let format = isSameDay(deadline, as: now, timeZone: timeZone) ? "HH:mm" : "M/d HH:mm"
         return AppDisplayTime.formatter(timeZone: timeZone, dateFormat: format).string(from: deadline)
     }
 }

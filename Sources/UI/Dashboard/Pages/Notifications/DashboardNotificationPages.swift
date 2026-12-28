@@ -64,13 +64,14 @@ final class DashboardNotificationPages: NSObject {
     func refreshDisplayTimeZone() { updatePausePresentation() }
 
     func refresh() {
+        updatePausePresentation()
         guard let permissionBanner else { return }
         let coordinator = self.coordinator
-        coordinator.performAsync { [weak permissionBanner] in
+        coordinator.performAsync { [weak self, weak permissionBanner] in
             let denied = coordinator.permissionState == .denied
             let canSendTest = coordinator.permissionState == .authorized
-            DispatchQueue.main.async {
-                guard let permissionBanner else { return }
+            DispatchQueue.main.async { [weak self, weak permissionBanner] in
+                guard let self, let permissionBanner else { return }
                 permissionBanner.isHidden = !denied
                 self.testNotificationPermissionEnabled = canSendTest
                 self.testNotificationButton?.isEnabled = canSendTest && coordinator.settings.globalEnabled
@@ -243,10 +244,10 @@ final class DashboardNotificationPages: NSObject {
         }
         let agents = SettingsSectionView(searchID: .notificationAgentSettings, title: tr(.notificationAgentSettings), contentViews: rows)
         sections.append(agents)
-        applyScopeEnabled = { enabled in
+        applyScopeEnabled = { [weak self] enabled in
             pause.setDependencyEnabled(enabled)
             testNotification.setDependencyEnabled(enabled)
-            sendTest.isEnabled = enabled && self.testNotificationPermissionEnabled
+            sendTest.isEnabled = enabled && self?.testNotificationPermissionEnabled == true
             rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
             rules.footnoteLabel?.textColor = enabled ? .secondaryLabelColor : .disabledControlTextColor
             agents.alphaValue = enabled ? 1 : 0.42
@@ -728,9 +729,10 @@ final class DashboardNotificationPages: NSObject {
             let endOfDay = BalanceNotificationPauseDeadline.todayEnd(after: now, timeZone: timeZone)
             let mode = settings.pauseMode ?? (deadline == endOfDay ? .today : .oneHour)
             pauseMenu?.selectItem(at: mode == .today ? 2 : 1)
-            let date = tr("notifications.pause_today_time", arguments: [
-                BalanceNotificationPauseDeadline.displayText(for: deadline, now: now, timeZone: timeZone)
-            ])
+            let time = BalanceNotificationPauseDeadline.displayText(for: deadline, now: now, timeZone: timeZone)
+            let date = BalanceNotificationPauseDeadline.isSameDay(deadline, as: now, timeZone: timeZone)
+                ? tr("notifications.pause_today_time", arguments: [time])
+                : time
             let copy = NSMutableAttributedString(string: "")
             let icon = NSTextAttachment()
             icon.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)

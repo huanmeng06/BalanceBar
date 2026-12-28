@@ -6497,7 +6497,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     private func makeNotificationRemindersMenuItem() -> NSMenuItem {
-        let pauseTime = menuInput.notificationPauseTime
+        let pauseTime = menuInput.notificationRemindersEnabled ? menuInput.notificationPauseTime : nil
         let title = pauseTime.map {
             tr(.keyStatusItemControllerQuotaRemindersPaused, arguments: [$0])
         } ?? tr(.keyStatusItemControllerQuotaReminders)
