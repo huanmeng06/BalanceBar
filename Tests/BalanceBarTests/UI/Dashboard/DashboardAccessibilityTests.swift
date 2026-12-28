@@ -232,7 +232,7 @@ final class DashboardAccessibilityTests: XCTestCase {
         }
     }
 
-    func testMenuColorThumbsKeepAlignmentHaptics() {
+    func testMenuColorThumbsCommitTrackedValue() {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         defer { slider.teardown() }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 80), styleMask: .borderless, backing: .buffered, defer: false)
@@ -241,7 +241,7 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(slider.nativeSliderBoundaryColors, [.red, .orange, .yellow])
         slider.beginTrackingForTesting(.red)
         slider.applyRawThumbValueForTesting(15, after: .red)
-        XCTAssertEqual(slider.debugLastAlignmentHapticValue, 15)
+        XCTAssertEqual(slider.configuration.redUpperBound, 15)
         slider.finishTrackingForTesting(.red)
     }
 

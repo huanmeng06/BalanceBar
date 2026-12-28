@@ -78,13 +78,11 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertEqual(three.settingEnabled(.orange, to: true), original)
     }
 
-    func testMinimumGapSnapHapticAndDenseScaleTicks() {
+    func testMinimumGapSnapAndDenseScaleTicks() {
         let configuration = QuotaProgressColorConfiguration.default.settingBoundary(after: .orange, to: 11)
         XCTAssertEqual(configuration.orangeUpperBound, 15)
         XCTAssertGreaterThanOrEqual(configuration.orangeUpperBound - configuration.redUpperBound, 5)
         XCTAssertEqual(QuotaThresholdSliderMath.snapped(12.6), 15)
-        XCTAssertEqual(QuotaThresholdSliderMath.crossedTicks(from: 10, to: 25), [15, 20, 25])
-        XCTAssertEqual(QuotaThresholdSliderMath.crossedTicks(from: 25, to: 10), [20, 15, 10])
         XCTAssertEqual(QuotaThresholdSliderMath.logicalTicks.count, 21)
         XCTAssertEqual(QuotaThresholdSliderMath.displayTicks, QuotaThresholdSliderMath.logicalTicks)
         XCTAssertEqual(QuotaThresholdSliderMath.nativeScaleTicks, [0, 25, 50, 75, 100])
@@ -572,7 +570,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         }
     }
 
-    func testTrackingMovesOnlyByFivePercentAndEmitsOneHapticPerCrossedTick() {
+    func testTrackingMovesOnlyByFivePercent() {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
         slider.frame = NSRect(x: 20, y: 30, width: 420, height: 34)
@@ -585,13 +583,11 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
 
         XCTAssertEqual(slider.configuration.orangeUpperBound, 40)
         XCTAssertEqual(orangeSlider.doubleValue, 40, accuracy: 0.01)
-        XCTAssertEqual(slider.debugAlignmentHapticValues, [30, 35, 40])
         slider.finishTrackingForTesting(.orange)
         XCTAssertEqual(orangeSlider.doubleValue, 40, accuracy: 0.01)
-        XCTAssertEqual(slider.debugAlignmentHapticValues, [30, 35, 40])
     }
 
-    func testClickingTrackEmitsOnlyOneAlignmentHaptic() throws {
+    func testClickingTrackMovesOnceToNearestStop() throws {
         // Clicks land between stops, one step and several steps away. Sending an
         // event directly leaves NSApp.currentEvent unrelated to the click.
         let clicks: [(Double, QuotaProgressColor, Int, Bool)] = [
@@ -601,6 +597,8 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         for (percent, color, stop, queued) in clicks {
             let (window, slider) = makeVisibleSlider()
             defer { window.close() }
+            var changes: [Int?] = []
+            slider.onChange = { changes.append($0.boundary(after: color)) }
             let point = try trackPoint(at: percent, in: slider)
 
             try sendMouse(.leftMouseDown, at: point, in: window, queued: queued)
@@ -611,15 +609,17 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             let state = try XCTUnwrap(slider.debugThumbStates.first { $0.color == color })
             XCTAssertEqual(state.value, Double(stop), accuracy: 0.01, "clicked at \(percent)%")
             XCTAssertEqual(state.knobMidX, slider.debugScaleGeometryTickCenters[stop] ?? -2, accuracy: 0.01)
-            XCTAssertEqual(slider.debugAlignmentHapticValues, [stop], "clicked at \(percent)%, queued: \(queued)")
+            XCTAssertEqual(changes, [stop], "clicked at \(percent)%, queued: \(queued)")
             XCTAssertEqual(slider.configuration.boundary(after: color), stop)
             slider.teardown()
         }
     }
 
-    func testClickingTrackThenDraggingEmitsOneHapticPerCrossedTick() throws {
+    func testClickingTrackThenDraggingStopsAtEveryCrossedTick() throws {
         let (window, slider) = makeVisibleSlider()
         defer { window.close() }
+        var changes: [Int] = []
+        slider.onChange = { changes.append($0.yellowUpperBound) }
 
         try sendMouse(.leftMouseDown, at: trackPoint(at: 80, in: slider), in: window)
         spinEvents(for: 0.4)
@@ -631,7 +631,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         spinEvents(for: 0.35)
 
         XCTAssertEqual(slider.configuration.yellowUpperBound, 70)
-        XCTAssertEqual(slider.debugAlignmentHapticValues, [80, 75, 70])
+        XCTAssertEqual(changes, [80, 75, 70])
         slider.teardown()
     }
 

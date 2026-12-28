@@ -3,7 +3,7 @@ import OSLog
 
 enum QuotaThresholdSliderMath {
     static let logicalTicks = Array(stride(from: 0, through: 100, by: 5))
-    /// The scale mirrors the same 5% grid used by snapping and haptics so the
+    /// The scale mirrors the same 5% grid used by snapping so the
     /// dots are dense enough to be useful across a wide settings window.
     static let displayTicks = logicalTicks
     /// AppKit supplies the small set of native scale ticks underneath the
@@ -15,14 +15,6 @@ enum QuotaThresholdSliderMath {
         guard value.isFinite else { return 0 }
         return min(100, max(0, Int((value / 5).rounded()) * 5))
     }
-    static func crossedTicks(from oldValue: Int, to newValue: Int) -> [Int] {
-        guard oldValue != newValue else { return [] }
-        if newValue > oldValue {
-            return logicalTicks.filter { $0 > oldValue && $0 <= newValue }
-        }
-        return logicalTicks.reversed().filter { $0 < oldValue && $0 >= newValue }
-    }
-
 }
 
 /// Each boundary owns one native slider. macOS 26 gives it the Liquid Glass knob
@@ -402,8 +394,6 @@ final class QuotaColorThresholdSlider: NSControl {
     private var focusedColor: QuotaProgressColor?
     private var nativeBarObserver: CFRunLoopObserver?
     private var trackingMonitor: Any?
-    /// A press beside the knob moves it at once, however many stops away.
-    private var awaitsTrackClickValue = false
     /// The stop a pressed native slider may still report after an external
     /// configuration has replaced it.
     private var supersededTrackedStop: Int?
@@ -630,9 +620,6 @@ final class QuotaColorThresholdSlider: NSControl {
         guard let hitView = root.hitTest(event.locationInWindow),
               let color = boundarySliders.first(where: { hitView.isDescendant(of: $0.value) })?.key else { return }
         beginTracking(color: color)
-        if let knob = knobRect(for: color) {
-            awaitsTrackClickValue = !(knob.minX...knob.maxX).contains(convert(event.locationInWindow, from: nil).x)
-        }
     }
 
     /// Runs just before Core Animation's own commit observer (order 2,000,000),
@@ -832,7 +819,6 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func beginTracking(color: QuotaProgressColor) {
         nativeBarHidingView.needsLayout = true
-        awaitsTrackClickValue = false
         supersededTrackedStop = nil
         activeBoundaryColor = color
         focusedColor = color
@@ -872,31 +858,11 @@ final class QuotaColorThresholdSlider: NSControl {
         }
         if trackingColor == color {
             updatePopoverAnchor(for: color, value: actual)
-            if awaitsTrackClickValue, actual != old {
-                // AppKit first repeats the old value, then reports the click.
-                awaitsTrackClickValue = false
-                emitAlignmentHaptic(at: actual)
-            } else {
-                emitAlignmentHaptics(from: old, to: actual)
-            }
-        } else if actual != old {
-            emitAlignmentHaptic(at: actual)
         }
         invalidateVisuals()
         guard didChangeConfiguration else { return }
         onChange?(updated)
         sendAction(action, to: target)
-    }
-
-    private func emitAlignmentHaptic(at value: Int) {
-        debugAlignmentHapticValues.append(value)
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-    }
-
-    private func emitAlignmentHaptics(from oldValue: Int, to newValue: Int) {
-        for tick in QuotaThresholdSliderMath.crossedTicks(from: oldValue, to: newValue) {
-            emitAlignmentHaptic(at: tick)
-        }
     }
 
     private func stepBoundary(color: QuotaProgressColor, by delta: Int) {
@@ -937,9 +903,6 @@ final class QuotaColorThresholdSlider: NSControl {
         // its own hit view: AppKit's native tracking lives in that inner view.
         return slider.hitTest(local) ?? slider
     }
-
-    private(set) var debugAlignmentHapticValues: [Int] = []
-    var debugLastAlignmentHapticValue: Int? { debugAlignmentHapticValues.last }
 
     func applyRawThumbValueForTesting(_ value: Double, after color: QuotaProgressColor) {
         activeBoundaryColor = color
