@@ -403,6 +403,7 @@ final class QuotaColorThresholdSlider: NSControl {
     private var focusedColor: QuotaProgressColor?
     private var nativeBarObserver: CFRunLoopObserver?
     private var trackingMonitor: Any?
+    private var drawnBoundaryCenters: [CGFloat?] = []
     private let nativeBarHidingView = QuotaNativeBarHidingView(frame: .zero)
     private var hidesNativeBarsInLayoutUntil: TimeInterval = 0
     private var pendingPopoverDismissal: DispatchWorkItem?
@@ -637,6 +638,7 @@ final class QuotaColorThresholdSlider: NSControl {
         let observer = CFRunLoopObserverCreateWithHandler(nil, activities.rawValue, true, 1_999_000) { [weak self] _, _ in
             guard let self else { return }
             self.hideNativeBars()
+            self.keepColorTrackOnKnobs()
             self.keepPopoverOnKnob()
             // Only while the native knob can still be animating.
             if self.trackingColor != nil || ProcessInfo.processInfo.systemUptime < self.hidesNativeBarsInLayoutUntil {
@@ -649,6 +651,14 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func hideNativeBars() {
         boundarySliders.values.forEach { $0.hideNativeBar() }
+    }
+
+    /// AppKit animates the knobs without telling this view, so redraw the colour
+    /// track in the same frame whenever a knob is no longer where it was drawn.
+    private func keepColorTrackOnKnobs() {
+        guard activeBoundaries.map({ knobRect(for: $0.0)?.midX }) != drawnBoundaryCenters else { return }
+        trackView.needsDisplay = true
+        trackView.displayIfNeeded()
     }
 
     /// The native knob glides to a clicked value, so the bubble follows the
@@ -1052,6 +1062,7 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     fileprivate func drawTrack(in trackView: QuotaThresholdTrackView) {
+        drawnBoundaryCenters = activeBoundaries.map { knobRect(for: $0.0)?.midX }
         drawColorTrack(in: trackView)
     }
 
