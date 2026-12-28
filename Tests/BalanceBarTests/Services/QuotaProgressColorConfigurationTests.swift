@@ -594,7 +594,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         let cell = try XCTUnwrap(redSlider.cell as? NSSliderCell)
         let bar = cell.barRect(flipped: redSlider.isFlipped)
         let knobWidth = cell.knobRect(flipped: redSlider.isFlipped).width
-        let point = NSPoint(x: bar.minX + knobWidth / 2 + (bar.width - knobWidth) * 0.15, y: redSlider.bounds.midY)
+        let point = NSPoint(x: bar.minX + knobWidth / 2 + (bar.width - knobWidth) * 0.163, y: redSlider.bounds.midY)
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(
                 with: type,
@@ -616,6 +616,9 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         redSlider.mouseDown(with: try event(.leftMouseDown))
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
 
+        // The click lands between stops; the knob must rest exactly on one.
+        XCTAssertEqual(slider.debugThumbStates.first?.value ?? -1, 15, accuracy: 0.01)
+        XCTAssertEqual(slider.debugThumbStates.first?.knobMidX ?? -1, slider.debugScaleGeometryTickCenters[15] ?? -2, accuracy: 0.01)
         XCTAssertEqual(slider.debugAlignmentHapticValues, [15])
         XCTAssertEqual(slider.configuration.redUpperBound, 15)
         slider.teardown()

@@ -33,6 +33,8 @@ private final class ThresholdInteractionSlider: NSSlider {
     let boundaryColor: QuotaProgressColor
     var prepareForNativeTracking: ((NSEvent) -> Void)?
     var onTrackingBegan: (() -> Void)?
+    /// Handles a click beside the knob; returns false when the knob was hit.
+    var trackClick: ((NSEvent) -> Bool)?
     var onTrackingChanged: ((Double, NSEvent?) -> Void)?
     var onTrackingEnded: (() -> Void)?
     var onKeyboardStep: ((Int) -> Void)?
@@ -120,6 +122,7 @@ private final class ThresholdInteractionSlider: NSSlider {
 
     override func mouseDown(with event: NSEvent) {
         prepareForNativeTracking?(event)
+        if trackClick?(event) == true { return }
         onTrackingBegan?()
         Self.logger.debug("quota native slider mouseDown type=\(event.type.rawValue, privacy: .public) pressure=\(event.pressure, privacy: .public)")
         super.mouseDown(with: event)
@@ -384,6 +387,16 @@ final class QuotaColorThresholdSlider: NSControl {
         let frame: NSRect
     }
 
+    private struct KnobGlide {
+        let color: QuotaProgressColor
+        let startOffset: CGFloat
+        let startTime: TimeInterval
+        var offset: CGFloat
+    }
+
+    private static let knobGlideDuration: TimeInterval = 0.18
+    private static let popoverLingerAfterTracking: TimeInterval = 0.4
+
     private var configurationStorage: QuotaProgressColorConfiguration
     private var boundarySliders: [QuotaProgressColor: ThresholdInteractionSlider] = [:]
     private let trackView = QuotaThresholdTrackView()
@@ -396,6 +409,9 @@ final class QuotaColorThresholdSlider: NSControl {
     private var trackClickHapticEmitted = false
     private var trackingInitialAxisValue: Double?
     private var nativeBarObserver: CFRunLoopObserver?
+    private var knobGlide: KnobGlide?
+    private var knobGlideTimer: Timer?
+    private var pendingPopoverDismissal: DispatchWorkItem?
     private let geometryProbe: NSSlider = {
         let slider = NSSlider()
         slider.minValue = 0
@@ -560,7 +576,8 @@ final class QuotaColorThresholdSlider: NSControl {
         let controller = NSViewController()
         controller.view = contentView
         popover.contentViewController = controller
-        popover.behavior = .transient
+        // A transient popover would close and reopen on every click of the track.
+        popover.behavior = .applicationDefined
         popover.animates = false
     }
 
@@ -568,10 +585,13 @@ final class QuotaColorThresholdSlider: NSControl {
 
     deinit {
         if let nativeBarObserver { CFRunLoopObserverInvalidate(nativeBarObserver) }
+        knobGlideTimer?.invalidate()
+        pendingPopoverDismissal?.cancel()
         popover.close()
     }
 
     func teardown() {
+        endKnobGlide()
         trackingColor = nil
         synchronizeBoundarySliders()
         invalidateVisuals()
@@ -688,6 +708,7 @@ final class QuotaColorThresholdSlider: NSControl {
             self?.prepareBoundaryForNativeTracking(color: color, event: event)
         }
         slider.onTrackingBegan = { [weak self] in self?.beginTracking(color: color) }
+        slider.trackClick = { [weak self] event in self?.trackClick(color: color, event: event) ?? true }
         slider.onTrackingChanged = { [weak self] value, event in
             self?.applyTrackedBoundaryChange(color: color, value: value, event: event)
         }
@@ -765,9 +786,9 @@ final class QuotaColorThresholdSlider: NSControl {
     private func prepareBoundaryForNativeTracking(color: QuotaProgressColor, event: NSEvent) {
         guard let value = configurationStorage.boundary(after: color),
               let slider = slider(for: color) else { return }
-        let clickPoint = slider.convert(event.locationInWindow, from: nil)
-        let knob = (slider.cell as? NSSliderCell)?.knobRect(flipped: slider.isFlipped) ?? .zero
-        trackingStartedOnTrack = !knob.insetBy(dx: -4, dy: -4).contains(clickPoint)
+        let clickPoint = convert(event.locationInWindow, from: nil)
+        let knob = knobRect(for: color) ?? .zero
+        trackingStartedOnTrack = !(knob.minX...knob.maxX).contains(clickPoint.x)
         trackClickHapticEmitted = false
         trackingInitialAxisValue = slider.doubleValue
         activeBoundaryColor = color
@@ -784,6 +805,86 @@ final class QuotaColorThresholdSlider: NSControl {
         invalidateVisuals()
         activePopoverColor = color
         presentPopover(for: color)
+    }
+
+    /// The native slider animates to the exact clicked point, and its glass knob
+    /// jumps when the value is then moved to a 5% stop. So the click itself is
+    /// tracked here: the knob, the colour boundary and the bubble glide to the
+    /// stop together. If the button is still down once the knob has settled, a
+    /// press on the knob's centre hands the drag to native tracking.
+    private func trackClick(color: QuotaProgressColor, event: NSEvent) -> Bool {
+        guard trackingStartedOnTrack, let window, let startX = knobRect(for: color)?.midX else { return false }
+        beginTracking(color: color)
+        endKnobGlide()
+        moveKnob(color: color, to: event)
+        if let endX = knobRect(for: color)?.midX { beginKnobGlide(color: color, offset: startX - endX) }
+
+        var isPressed = true
+        let settled = Date(timeIntervalSinceNow: Self.knobGlideDuration)
+        while isPressed, let next = window.nextEvent(
+            matching: [.leftMouseDragged, .leftMouseUp], until: settled, inMode: .eventTracking, dequeue: true
+        ) {
+            if next.type == .leftMouseUp { isPressed = false } else { moveKnob(color: color, to: next) }
+        }
+        if isPressed { endKnobGlide() }
+        finishTracking(color: color)
+        if isPressed, let knob = knobRect(for: color), let press = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: convert(NSPoint(x: knob.midX, y: knob.midY), to: nil),
+            modifierFlags: event.modifierFlags,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: event.windowNumber,
+            context: nil,
+            eventNumber: event.eventNumber,
+            clickCount: event.clickCount,
+            pressure: event.pressure
+        ) {
+            NSApp.postEvent(press, atStart: true)
+        }
+        return true
+    }
+
+    private func moveKnob(color: QuotaProgressColor, to event: NSEvent) {
+        guard let minimumX = stableKnobCenter(for: 0), let maximumX = stableKnobCenter(for: 100),
+              maximumX > minimumX else { return }
+        let x = convert(event.locationInWindow, from: nil).x
+        applyTrackedBoundaryChange(color: color, value: Double((x - minimumX) / (maximumX - minimumX)) * 100, event: event)
+    }
+
+    private func beginKnobGlide(color: QuotaProgressColor, offset: CGFloat) {
+        guard window != nil, abs(offset) > 0.5, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        knobGlide = KnobGlide(color: color, startOffset: offset, startTime: ProcessInfo.processInfo.systemUptime, offset: offset)
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in self?.advanceKnobGlide() }
+        RunLoop.main.add(timer, forMode: .common)
+        knobGlideTimer = timer
+        applyKnobGlideOffset(offset, to: color)
+    }
+
+    private func advanceKnobGlide() {
+        guard let glide = knobGlide else { return endKnobGlide() }
+        let progress = (ProcessInfo.processInfo.systemUptime - glide.startTime) / Self.knobGlideDuration
+        guard progress < 1 else { return endKnobGlide() }
+        let offset = glide.startOffset * pow(1 - progress, 3)
+        knobGlide?.offset = offset
+        applyKnobGlideOffset(offset, to: glide.color)
+    }
+
+    private func endKnobGlide() {
+        knobGlideTimer?.invalidate()
+        knobGlideTimer = nil
+        guard let glide = knobGlide else { return }
+        knobGlide = nil
+        applyKnobGlideOffset(0, to: glide.color)
+    }
+
+    /// Only the drawing moves; the slider's frame, value and event coordinates
+    /// stay at the final stop, so a drag can continue at any moment.
+    private func applyKnobGlideOffset(_ offset: CGFloat, to color: QuotaProgressColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        slider(for: color)?.layer?.transform = CATransform3DMakeTranslation(offset, 0, 0)
+        CATransaction.commit()
+        trackView.needsDisplay = true
     }
 
     private func applyTrackedBoundaryChange(color: QuotaProgressColor, value: Double, event: NSEvent? = nil) {
@@ -857,7 +958,7 @@ final class QuotaColorThresholdSlider: NSControl {
         if let slider = slider(for: color) {
             applyTrackedBoundaryChange(color: color, value: slider.doubleValue)
         }
-        dismissPopover()
+        dismissPopoverAfterLinger()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -929,8 +1030,9 @@ final class QuotaColorThresholdSlider: NSControl {
     private func knobRect(for color: QuotaProgressColor) -> NSRect? {
         guard let cell = cell(for: color) else { return nil }
         guard let slider = slider(for: color) else { return nil }
-        let knob = cell.knobRect(flipped: slider.isFlipped)
-        return slider.convert(knob, to: self)
+        let knob = slider.convert(cell.knobRect(flipped: slider.isFlipped), to: self)
+        guard let knobGlide, knobGlide.color == color else { return knob }
+        return knob.offsetBy(dx: knobGlide.offset, dy: 0)
     }
 
     private func stableKnobCenter(for color: QuotaProgressColor) -> CGFloat? {
@@ -989,6 +1091,8 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func presentPopover(for color: QuotaProgressColor) {
+        pendingPopoverDismissal?.cancel()
+        pendingPopoverDismissal = nil
         activePopoverColor = color
         updatePopoverAnchor(for: color)
         if !popover.isShown, let rect = knobRect(for: color) {
@@ -1008,7 +1112,17 @@ final class QuotaColorThresholdSlider: NSControl {
         if popover.isShown { popover.positioningRect = rect }
     }
 
+    /// Keeps the bubble through a quick click's glide instead of flashing it.
+    private func dismissPopoverAfterLinger() {
+        guard popover.isShown else { return dismissPopover() }
+        let dismissal = DispatchWorkItem { [weak self] in self?.dismissPopover() }
+        pendingPopoverDismissal = dismissal
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.popoverLingerAfterTracking, execute: dismissal)
+    }
+
     private func dismissPopover() {
+        pendingPopoverDismissal?.cancel()
+        pendingPopoverDismissal = nil
         activePopoverColor = nil
         popover.close()
     }
