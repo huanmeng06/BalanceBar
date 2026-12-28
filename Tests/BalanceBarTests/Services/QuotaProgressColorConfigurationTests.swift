@@ -324,7 +324,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertEqual(all.subviews.compactMap { $0 as? NSSlider }.count, all.nativeThumbSliders.count)
         XCTAssertTrue(all.usesNSSliderThumbs)
         XCTAssertFalse(all.usesCustomSliderCell)
-        XCTAssertTrue(all.nativeThumbSliders.allSatisfy { $0.numberOfTickMarks == 0 })
+        XCTAssertTrue(all.nativeThumbSliders.allSatisfy { $0.numberOfTickMarks == 21 && $0.allowsTickMarkValuesOnly })
         XCTAssertEqual(all.nativeSliderBoundaryColors, [.red, .orange, .yellow])
         XCTAssertEqual(all.thumbIdentitySet.count, 3)
         XCTAssertEqual(all.nativeSliderCellIdentityByColor.count, 3)
@@ -375,7 +375,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             guard let index = slider.nativeSliderBoundaryColors.firstIndex(of: state.color) else {
                 return XCTFail("Missing native slider for \(state.color)")
             }
-            XCTAssertTrue(slider.hitTest(slider.convert(NSPoint(x: state.knobMidX, y: state.knobMidY), to: slider.superview)) === slider.nativeThumbSliders[index])
+            XCTAssertTrue(slider.hitTest(slider.convert(NSPoint(x: state.knobMidX, y: state.knobMidY), to: slider.superview))?.isDescendant(of: slider.nativeThumbSliders[index]) ?? false)
         }
 
         slider.configuration = .default.settingBoundary(after: .red, to: 15)
@@ -562,6 +562,13 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertTrue(slider.debugNativeSliderBarIsSuppressed)
         if #available(macOS 26.0, *) {
             XCTAssertTrue(slider.nativeThumbSliders.allSatisfy { $0.cell.map { type(of: $0) == NSSliderCell.self } ?? false })
+            // Clicks must land in the slider's inner view. Overriding mouseDown
+            // makes AppKit return the slider itself and use another animation.
+            let state = try XCTUnwrap(slider.debugThumbStates.first)
+            let point = slider.convert(NSPoint(x: state.knobMidX, y: state.knobMidY), to: slider.superview)
+            let hitView = try XCTUnwrap(slider.hitTest(point))
+            XCTAssertFalse(hitView is NSSlider)
+            XCTAssertTrue(hitView.isDescendant(of: slider.nativeThumbSliders[0]))
         }
     }
 
@@ -589,6 +596,9 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         let slider = QuotaColorThresholdSlider(configuration: .default)
         slider.frame = NSRect(x: 20, y: 30, width: 420, height: 34)
         window.contentView?.addSubview(slider)
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        defer { window.close() }
         window.contentView?.layoutSubtreeIfNeeded()
         let redSlider = try XCTUnwrap(slider.nativeThumbSliders.first)
         let cell = try XCTUnwrap(redSlider.cell as? NSSliderCell)
@@ -608,12 +618,17 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
                 pressure: type == .leftMouseDown ? 1 : 0
             ))
         }
+        // Go through the window, as real clicks do: overriding or calling the
+        // slider's own mouseDown would bypass the native inner view.
         let mouseUp = try event(.leftMouseUp)
         let release = Timer(timeInterval: 0.05, repeats: false) { _ in
             NSApp.postEvent(mouseUp, atStart: false)
         }
         RunLoop.main.add(release, forMode: .common)
-        redSlider.mouseDown(with: try event(.leftMouseDown))
+        NSApp.sendEvent(try event(.leftMouseDown))
+        while let next = NSApp.nextEvent(matching: .leftMouseUp, until: Date().addingTimeInterval(0.2), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(next)
+        }
         RunLoop.main.run(until: Date().addingTimeInterval(0.35))
 
         // The click lands between stops; the knob must rest exactly on one.
@@ -696,12 +711,12 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
                 return XCTFail("Missing native slider for \(state.color)")
             }
             let hit = slider.hitTest(slider.convert(NSPoint(x: state.knobMidX, y: state.knobMidY), to: slider.superview))
-            XCTAssertTrue(hit === slider.nativeThumbSliders[index])
+            XCTAssertTrue(hit?.isDescendant(of: slider.nativeThumbSliders[index]) ?? false)
         }
 
         let emptyTrackPoint = NSPoint(x: slider.bounds.maxX - 2, y: slider.bounds.midY)
         XCTAssertTrue(emptyTrackPoint.x > slider.debugThumbStates.last!.knobMidX)
-        XCTAssertTrue(slider.hitTest(slider.convert(emptyTrackPoint, to: slider.superview)) === slider.nativeThumbSliders.last)
+        XCTAssertTrue(slider.hitTest(slider.convert(emptyTrackPoint, to: slider.superview))?.isDescendant(of: slider.nativeThumbSliders.last!) ?? false)
     }
 
     private func assertTickCenters(
