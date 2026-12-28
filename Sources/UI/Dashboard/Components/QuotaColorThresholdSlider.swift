@@ -3,7 +3,7 @@ import OSLog
 
 enum QuotaThresholdSliderMath {
     static let logicalTicks = Array(stride(from: 0, through: 100, by: 5))
-    /// The scale mirrors the same 5% grid used by snapping and haptics so the
+    /// The scale mirrors the same 5% grid used by snapping so the
     /// dots are dense enough to be useful across a wide settings window.
     static let displayTicks = logicalTicks
     /// AppKit supplies the small set of native scale ticks underneath the
@@ -15,23 +15,14 @@ enum QuotaThresholdSliderMath {
         guard value.isFinite else { return 0 }
         return min(100, max(0, Int((value / 5).rounded()) * 5))
     }
-    static func shouldEmitAlignmentHaptic(lastSnappedValue: Int?, newValue: Int) -> Bool {
-        lastSnappedValue != newValue
-    }
-    static func crossedTicks(from oldValue: Int, to newValue: Int) -> [Int] {
-        guard oldValue != newValue else { return [] }
-        let low = min(oldValue, newValue), high = max(oldValue, newValue)
-        return logicalTicks.filter { $0 > low && $0 <= high }
-    }
-
 }
 
-/// Each boundary owns one native slider, preserving normal Force Click and
-/// trackpad gesture handling with its untouched AppKit-provided cell.
+/// Each boundary owns one native slider. macOS 26 gives it the Liquid Glass knob
+/// and its glide and rebound only while the cell's drawing methods and the
+/// slider's `mouseDown` are not overridden, so this class observes the slider
+/// without overriding either and hides just the native bar.
 private final class ThresholdInteractionSlider: NSSlider {
     let boundaryColor: QuotaProgressColor
-    var prepareForNativeTracking: ((NSEvent) -> Void)?
-    var onTrackingBegan: (() -> Void)?
     var onTrackingChanged: ((Double) -> Void)?
     var onTrackingEnded: (() -> Void)?
     var onKeyboardStep: ((Int) -> Void)?
@@ -39,16 +30,8 @@ private final class ThresholdInteractionSlider: NSSlider {
     init(boundaryColor: QuotaProgressColor) {
         self.boundaryColor = boundaryColor
         super.init(frame: .zero)
-        minValue = 0
-        maxValue = 100
-        doubleValue = 0
-        sliderType = .linear
-        controlSize = .regular
-        isContinuous = true
-        numberOfTickMarks = 0
-        trackFillColor = .clear
-        target = self
-        action = #selector(valueChanged(_:))
+        if #unavailable(macOS 26.0) { cell = QuotaThresholdKnobCell() }
+        configureCell()
         setAccessibilityElement(true)
         setAccessibilityRole(.slider)
         setAccessibilityMinValue(0)
@@ -57,18 +40,77 @@ private final class ThresholdInteractionSlider: NSSlider {
 
     required init?(coder: NSCoder) { nil }
 
+    private func configureCell() {
+        minValue = 0
+        maxValue = 100
+        doubleValue = 0
+        sliderType = .linear
+        controlSize = .regular
+        isContinuous = true
+        // Native stops let AppKit own the snapping, glide, lift and rebound.
+        // Correcting the value afterwards would make its glass knob jump.
+        numberOfTickMarks = QuotaThresholdSliderMath.logicalTicks.count
+        allowsTickMarkValuesOnly = true
+        trackFillColor = .clear
+        target = self
+        action = #selector(valueChanged(_:))
+    }
+
+    var isNativeBarHidden: Bool {
+        if cell is QuotaThresholdKnobCell { return true }
+        let layers = nativeBarLayers
+        return !layers.isEmpty && layers.allSatisfy(\.isHidden)
+    }
+
+    /// The bar layers are the only ones as thin as the public `barRect`; the
+    /// knob and its glass layers are all taller. macOS 26 puts them directly in
+    /// the slider's inner view, macOS 27 one container layer deeper.
+    private var nativeBarLayers: [CALayer] {
+        guard let cell = cell as? NSSliderCell else { return [] }
+        let maximumHeight = cell.barRect(flipped: isFlipped).height + 1
+        let children: [CALayer] = subviews.compactMap(\.layer).flatMap { $0.sublayers ?? [] }
+        let grandchildren: [CALayer] = children.flatMap { $0.sublayers ?? [] }
+        return (children + grandchildren)
+            .filter { $0.frame.height > 0 && $0.frame.height <= maximumHeight }
+    }
+
+    /// AppKit rebuilds these layers when the knob lifts into glass and when it
+    /// settles, so this runs before every commit. If a system version renders
+    /// the bar some other way, correct track colours win over the glass knob.
+    func hideNativeBar() {
+        guard !(cell is QuotaThresholdKnobCell) else { return }
+        let layers = nativeBarLayers
+        guard layers.isEmpty else {
+            passesWithoutNativeBar = 0
+            let visible = layers.filter { !$0.isHidden }
+            guard !visible.isEmpty else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            visible.forEach { $0.isHidden = true }
+            CATransaction.commit()
+            return
+        }
+        guard window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor,
+              !bounds.isEmpty, !needsLayout else { return }
+        passesWithoutNativeBar += 1
+        guard passesWithoutNativeBar >= Self.passesBeforeKnobCellFallback else { return }
+        Self.logger.notice("quota native slider bar layers not found; using the custom knob cell")
+        let value = doubleValue
+        let enabled = isEnabled
+        cell = QuotaThresholdKnobCell()
+        configureCell()
+        doubleValue = value
+        isEnabled = enabled
+        needsDisplay = true
+    }
+
+    private var passesWithoutNativeBar = 0
+    private static let passesBeforeKnobCellFallback = 20
+
     @objc private func valueChanged(_ sender: NSSlider) {
         Self.logger.debug("quota native slider valueChanged color=\(self.boundaryColor.rawValue, privacy: .public) raw=\(sender.doubleValue, privacy: .public)")
         onTrackingChanged?(sender.doubleValue)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        prepareForNativeTracking?(event)
-        onTrackingBegan?()
-        Self.logger.debug("quota native slider mouseDown type=\(event.type.rawValue, privacy: .public) pressure=\(event.pressure, privacy: .public)")
-        super.mouseDown(with: event)
-        Self.logger.debug("quota native slider mouseDown completed value=\(self.doubleValue, privacy: .public)")
-        onTrackingEnded?()
+        if NSApp.currentEvent?.type == .leftMouseUp { onTrackingEnded?() }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -86,28 +128,33 @@ private final class ThresholdInteractionSlider: NSSlider {
     private static let logger = Logger(subsystem: "com.huanmeng06.BalanceBar", category: "QuotaThresholdSlider")
 }
 
-/// The semantic colour track. It is deliberately a single continuous source
-/// beneath all persistent native sliders. Cover slices may mask stock bar
-/// material around the knobs, but they must not remove these colour pixels.
-private final class QuotaThresholdTrackView: NSView {
-    weak var owner: QuotaColorThresholdSlider?
+/// Leaves the semantic colour track visible by not drawing the native bar.
+/// Overriding cell drawing also makes AppKit use its non-glass knob, so this is
+/// only for systems without the Liquid Glass slider.
+private final class QuotaThresholdKnobCell: NSSliderCell {
+    override func drawBar(inside rect: NSRect, flipped: Bool) {}
+}
 
-    override func draw(_ dirtyRect: NSRect) {
-        owner?.drawTrack(in: self)
+/// Lays out after its sibling sliders. AppKit can rebuild their bar layers in the
+/// layout phase of any commit, including one forced by showing the bubble.
+private final class QuotaNativeBarHidingView: NSView {
+    var onLayout: (() -> Void)?
+
+    override func layout() {
+        super.layout()
+        onLayout?()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// A physical slice of the visual cover. During native tracking, the sibling
-/// slices leave a real view gap around the active stock knob instead of
-/// relying on a transparent hole that must be erased from a full-size backing
-/// store.
-private final class QuotaThresholdTrackCoverSliceView: NSView {
+/// The semantic colour track is a single continuous source beneath the native
+/// knobs.
+private final class QuotaThresholdTrackView: NSView {
     weak var owner: QuotaColorThresholdSlider?
 
     override func draw(_ dirtyRect: NSRect) {
-        owner?.drawTrackCoverSlice(in: self)
+        owner?.drawTrack(in: self)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -313,78 +360,6 @@ final class DashboardSliderScaleView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// A full-width display-only native slider used while the corresponding
-/// interaction slider is idle. AppKit owns the complete knob presentation;
-/// its dedicated cell suppresses the bar while the semantic cover stays
-/// continuous underneath it.
-private final class QuotaPassiveKnobCell: NSSliderCell {
-    override func drawBar(inside rect: NSRect, flipped: Bool) {
-        // The parent draws the semantic colour track. The passive slider only
-        // contributes AppKit's native idle knob.
-    }
-}
-
-private final class QuotaPassiveKnobSlider: NSSlider {
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        cell = QuotaPassiveKnobCell()
-        minValue = 0
-        maxValue = 100
-        doubleValue = 0
-        sliderType = .linear
-        controlSize = .regular
-        isContinuous = true
-        numberOfTickMarks = 0
-        target = nil
-        action = nil
-        focusRingType = .none
-        setAccessibilityElement(false)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-struct QuotaTrackCoverGeometry: Equatable {
-    let leftFrame: NSRect
-    let rightFrame: NSRect
-    let hole: NSRect?
-    let hidesRightSlice: Bool
-
-    static func make(bounds: NSRect, hole: NSRect?) -> Self {
-        guard let hole else {
-            return Self(
-                leftFrame: bounds,
-                rightFrame: .zero,
-                hole: nil,
-                hidesRightSlice: true
-            )
-        }
-
-        let clippedHole = hole.intersection(bounds)
-        guard !clippedHole.isNull else { return make(bounds: bounds, hole: nil) }
-        let leftFrame = NSRect(
-            x: bounds.minX,
-            y: bounds.minY,
-            width: max(0, clippedHole.minX - bounds.minX),
-            height: bounds.height
-        )
-        let rightFrame = NSRect(
-            x: clippedHole.maxX,
-            y: bounds.minY,
-            width: max(0, bounds.maxX - clippedHole.maxX),
-            height: bounds.height
-        )
-        return Self(
-            leftFrame: leftFrame,
-            rightFrame: rightFrame,
-            hole: clippedHole,
-            hidesRightSlice: false
-        )
-    }
-}
-
 enum QuotaThresholdTrackGeometry {
     static func customColorTrackRect(from nativeBarRect: NSRect) -> NSRect {
         nativeBarRect
@@ -401,34 +376,32 @@ final class QuotaColorThresholdSlider: NSControl {
         let knobMidY: CGFloat
     }
 
-    struct DebugPassiveKnobState: Equatable {
-        let color: QuotaProgressColor
-        let frame: NSRect
-        let isHidden: Bool
-        let knobMidX: CGFloat
-    }
-
-    /// A render-observable portion of the coloured track.  Keeping this
-    /// geometry available to tests lets them verify the first snapped frame,
-    /// rather than only checking the final persisted configuration.
+    /// A render-observable portion of the coloured track, used to verify that
+    /// it follows the native knob during continuous tracking.
     struct DebugColorTrackSegment: Equatable {
         let color: QuotaProgressColor
         let frame: NSRect
     }
 
+    private static let popoverLingerAfterTracking: TimeInterval = 0.4
+
     private var configurationStorage: QuotaProgressColorConfiguration
     private var boundarySliders: [QuotaProgressColor: ThresholdInteractionSlider] = [:]
-    private var passiveKnobViews: [QuotaProgressColor: QuotaPassiveKnobSlider] = [:]
     private let trackView = QuotaThresholdTrackView()
-    private let leftTrackCover = QuotaThresholdTrackCoverSliceView()
-    private let rightTrackCover = QuotaThresholdTrackCoverSliceView()
     private let scaleView = DashboardSliderScaleView()
     private var activeBoundaryColor: QuotaProgressColor?
     private var activePopoverColor: QuotaProgressColor?
     private var trackingColor: QuotaProgressColor?
     private var focusedColor: QuotaProgressColor?
-    private var lastSnappedValues: [QuotaProgressColor: Int] = [:]
-    private var trackingChangeIndex = 0
+    private var nativeBarObserver: CFRunLoopObserver?
+    private var trackingMonitor: Any?
+    /// The stop a pressed native slider may still report after an external
+    /// configuration has replaced it.
+    private var supersededTrackedStop: Int?
+    private var drawnBoundaryCenters: [CGFloat?] = []
+    private let nativeBarHidingView = QuotaNativeBarHidingView(frame: .zero)
+    private var hidesNativeBarsInLayoutUntil: TimeInterval = 0
+    private var pendingPopoverDismissal: DispatchWorkItem?
     private let geometryProbe: NSSlider = {
         let slider = NSSlider()
         slider.minValue = 0
@@ -443,7 +416,6 @@ final class QuotaColorThresholdSlider: NSControl {
     }()
     private let popover = DashboardTextTooltip.makePopover()
     private let popoverLabel = NSTextField(labelWithString: "")
-    private var trackCoverGeometry = QuotaTrackCoverGeometry.make(bounds: .zero, hole: nil)
     // Percentage labels are shown only for an active native drag. This keeps
     // the resting control quiet while preserving its normal tracking path.
 
@@ -456,6 +428,7 @@ final class QuotaColorThresholdSlider: NSControl {
 
     // The complement is its own inverse: use it at both boundaries between the UI and storage.
     private func axisValue(_ value: Int) -> Int { axis == .used ? 100 - value : value }
+    private func axisValue(_ value: Double) -> Double { axis == .used ? 100 - value : value }
 
     var onChange: ((QuotaProgressColorConfiguration) -> Void)?
     var configuration: QuotaProgressColorConfiguration {
@@ -474,13 +447,6 @@ final class QuotaColorThresholdSlider: NSControl {
         Dictionary(uniqueKeysWithValues: boundarySliders.compactMap { color, slider in
             slider.cell.map { (color, ObjectIdentifier($0)) }
         })
-    }
-    var passiveKnobCount: Int { passiveKnobViews.count }
-    var passiveKnobIdentityByColor: [QuotaProgressColor: ObjectIdentifier] {
-        Dictionary(uniqueKeysWithValues: passiveKnobViews.map { ($0.key, ObjectIdentifier($0.value)) })
-    }
-    var usesBarSuppressedPassiveKnobCells: Bool {
-        passiveKnobViews.values.allSatisfy { $0.cell is QuotaPassiveKnobCell }
     }
     var debugScaleTicks: [Int] { scaleView.displayTicks }
     var debugScaleTickCenters: [Int: CGFloat] { scaleView.resolvedTickCenters }
@@ -513,9 +479,7 @@ final class QuotaColorThresholdSlider: NSControl {
     var debugScaleGapBelowNativeTrack: CGFloat { nativeTrackRect.minY - scaleView.frame.maxY }
     var debugScaleDrawsBelowKnobs: Bool {
         guard let scaleIndex = subviews.firstIndex(where: { $0 === scaleView }) else { return false }
-        let knobViews: [NSView] = nativeThumbSliders.map { $0 as NSView } +
-            passiveKnobViews.values.map { $0 as NSView }
-        return knobViews.allSatisfy { knob in
+        return nativeThumbSliders.allSatisfy { knob in
             guard let knobIndex = subviews.firstIndex(where: { $0 === knob }) else { return false }
             return scaleIndex < knobIndex
         }
@@ -530,13 +494,9 @@ final class QuotaColorThresholdSlider: NSControl {
     }
     var usesNSSliderThumbs: Bool { nativeThumbSliders.allSatisfy { $0.superview === self } }
     var usesCustomSliderCell: Bool { nativeThumbSliders.contains { !($0.cell is NSSliderCell) } }
-    /// All custom colour sources, including the continuous semantic track and
-    /// the cover slices used to mask native bar material.
-    var debugColorTrackSourceFrames: [NSRect] {
-        [trackView.frame, leftTrackCover.frame] + (rightTrackCover.isHidden ? [] : [rightTrackCover.frame])
-    }
-    var debugNativeBarsAreCovered: Bool { leftTrackCover.frame == bounds && rightTrackCover.isHidden }
-    var debugCurrentNativeKnobGap: NSRect? { trackCoverGeometry.hole }
+    /// The single custom source for the semantic colour track.
+    var debugColorTrackSourceFrames: [NSRect] { [trackView.frame] }
+    var debugNativeSliderBarIsSuppressed: Bool { boundarySliders.values.allSatisfy(\.isNativeBarHidden) }
     var debugNativeTrackRect: NSRect { nativeTrackRect }
     var debugCustomColorTrackRect: NSRect {
         QuotaThresholdTrackGeometry.customColorTrackRect(from: nativeTrackRect)
@@ -550,34 +510,24 @@ final class QuotaColorThresholdSlider: NSControl {
         renderedColorTrackSegments(in: self)
     }
     var debugHasContinuousColorTrackUnderNativeKnob: Bool {
-        guard let gap = debugCurrentNativeKnobGap else { return false }
-        return renderedColorTrackSegments(in: self).contains { $0.frame.intersects(gap) }
+        activeBoundaries.allSatisfy { color, _ in
+            guard let knob = knobRect(for: color) else { return false }
+            return renderedColorTrackSegments(in: self).contains {
+                $0.frame.minX <= knob.midX && $0.frame.maxX >= knob.midX && $0.frame.intersects(knob)
+            }
+        }
     }
     var debugThumbStates: [DebugThumbState] {
         layoutSubtreeIfNeeded()
         return activeBoundaries.compactMap { color, value in
-            guard let knob = knobRect(for: color), let cell = cell(for: color) else { return nil }
+            guard let knob = knobRect(for: color), let cell = cell(for: color), let slider = slider(for: color) else { return nil }
             return DebugThumbState(
                 color: color,
                 minimumValue: cell.minValue,
                 maximumValue: cell.maxValue,
-                value: Double(axisValue(value)),
+                value: slider.doubleValue,
                 knobMidX: knob.midX,
                 knobMidY: knob.midY
-            )
-        }
-    }
-    var debugPassiveKnobStates: [DebugPassiveKnobState] {
-        layoutSubtreeIfNeeded()
-        return activeBoundaries.compactMap { color, _ in
-            guard let passiveKnob = passiveKnobViews[color],
-                  let cell = passiveKnob.cell as? NSSliderCell else { return nil }
-            let knob = passiveKnob.convert(cell.knobRect(flipped: passiveKnob.isFlipped), to: self)
-            return DebugPassiveKnobState(
-                color: color,
-                frame: passiveKnob.frame,
-                isHidden: passiveKnob.isHidden,
-                knobMidX: knob.midX
             )
         }
     }
@@ -590,13 +540,9 @@ final class QuotaColorThresholdSlider: NSControl {
 
         trackView.owner = self
         trackView.wantsLayer = false
+        nativeBarHidingView.onLayout = { [weak self] in self?.hideNativeBars() }
         addSubview(trackView)
-        configureTrackCoverSlice(leftTrackCover)
-        configureTrackCoverSlice(rightTrackCover)
         reconcileBoundarySliders()
-        addSubview(leftTrackCover)
-        addSubview(rightTrackCover)
-        reconcilePassiveKnobViews()
         scaleView.positionForValue = { [weak self] value in
             guard let self else { return nil }
             guard let center = self.stableKnobCenter(for: value) else { return nil }
@@ -621,26 +567,101 @@ final class QuotaColorThresholdSlider: NSControl {
         let controller = NSViewController()
         controller.view = contentView
         popover.contentViewController = controller
-        popover.behavior = .transient
+        // A transient popover would close and reopen on every click of the track.
+        popover.behavior = .applicationDefined
         popover.animates = false
-        updateTrackCoverGeometry()
     }
 
     required init?(coder: NSCoder) { nil }
 
     deinit {
+        if let nativeBarObserver { CFRunLoopObserverInvalidate(nativeBarObserver) }
+        if let trackingMonitor { NSEvent.removeMonitor(trackingMonitor) }
+        pendingPopoverDismissal?.cancel()
         popover.close()
     }
 
     func teardown() {
         trackingColor = nil
-        synchronizePassiveKnobVisibility()
+        synchronizeBoundarySliders()
+        invalidateVisuals()
         dismissPopover()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { teardown() }
+        updateNativeBarObserver()
+        updateTrackingMonitor()
+    }
+
+    /// Observes presses without handling them, so the event still reaches the
+    /// native slider's own view.
+    private func updateTrackingMonitor() {
+        if let trackingMonitor { NSEvent.removeMonitor(trackingMonitor) }
+        trackingMonitor = nil
+        guard window != nil else { return }
+        trackingMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            self?.observeTracking(event)
+            return event
+        }
+    }
+
+    private func observeTracking(_ event: NSEvent) {
+        guard event.type == .leftMouseDown else {
+            // The native slider handles the release after this monitor returns.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let trackingColor = self.trackingColor else { return }
+                self.finishTracking(color: trackingColor)
+            }
+            return
+        }
+        guard let window, event.window === window, let contentView = window.contentView else { return }
+        let root = contentView.superview ?? contentView
+        guard let hitView = root.hitTest(event.locationInWindow),
+              let color = boundarySliders.first(where: { hitView.isDescendant(of: $0.value) })?.key else { return }
+        beginTracking(color: color)
+    }
+
+    /// Runs just before Core Animation's own commit observer (order 2,000,000),
+    /// including while a native drag spins the event-tracking run loop mode.
+    private func updateNativeBarObserver() {
+        if let nativeBarObserver { CFRunLoopObserverInvalidate(nativeBarObserver) }
+        nativeBarObserver = nil
+        guard window != nil else { return }
+        let activities: CFRunLoopActivity = [.beforeWaiting, .exit]
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activities.rawValue, true, 1_999_000) { [weak self] _, _ in
+            guard let self else { return }
+            self.hideNativeBars()
+            self.keepColorTrackOnKnobs()
+            self.keepPopoverOnKnob()
+            // Only while the native knob can still be animating.
+            if self.trackingColor != nil || ProcessInfo.processInfo.systemUptime < self.hidesNativeBarsInLayoutUntil {
+                self.nativeBarHidingView.needsLayout = true
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        nativeBarObserver = observer
+    }
+
+    private func hideNativeBars() {
+        boundarySliders.values.forEach { $0.hideNativeBar() }
+    }
+
+    /// AppKit animates the knobs without telling this view, so redraw the colour
+    /// track in the same frame whenever a knob is no longer where it was drawn.
+    private func keepColorTrackOnKnobs() {
+        guard activeBoundaries.map({ knobRect(for: $0.0)?.midX }) != drawnBoundaryCenters else { return }
+        trackView.needsDisplay = true
+        trackView.displayIfNeeded()
+    }
+
+    /// The native knob glides to a clicked value, so the bubble follows the
+    /// knob's current position rather than its position at the last action.
+    private func keepPopoverOnKnob() {
+        guard popover.isShown, let activePopoverColor, let rect = knobRect(for: activePopoverColor),
+              popover.positioningRect != rect else { return }
+        popover.positioningRect = rect
     }
 
     override var intrinsicContentSize: NSSize {
@@ -713,26 +734,18 @@ final class QuotaColorThresholdSlider: NSControl {
         for slider in boundarySliders.values { slider.frame = sliderFrame }
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
-        layoutPassiveKnobViews()
-        updateTrackCoverGeometry()
         if let activePopoverColor { updatePopoverAnchor(for: activePopoverColor) }
         invalidateVisuals()
     }
 
     private func makeBoundarySlider(for color: QuotaProgressColor) -> ThresholdInteractionSlider {
         let slider = ThresholdInteractionSlider(boundaryColor: color)
-        slider.prepareForNativeTracking = { [weak self] event in
-            self?.prepareBoundaryForNativeTracking(color: color, event: event)
+        slider.onTrackingChanged = { [weak self] value in
+            self?.applyTrackedBoundaryChange(color: color, value: value)
         }
-        slider.onTrackingBegan = { [weak self] in self?.beginTracking(color: color) }
-        slider.onTrackingChanged = { [weak self] value in self?.applyTrackedBoundaryChange(color: color, value: value) }
         slider.onTrackingEnded = { [weak self] in self?.finishTracking(color: color) }
         slider.onKeyboardStep = { [weak self] delta in self?.stepBoundary(color: color, by: delta) }
-        if leftTrackCover.superview != nil {
-            addSubview(slider, positioned: .below, relativeTo: leftTrackCover)
-        } else {
-            addSubview(slider)
-        }
+        addSubview(slider)
         return slider
     }
 
@@ -742,7 +755,6 @@ final class QuotaColorThresholdSlider: NSControl {
         for color in Array(boundarySliders.keys) where !wanted.contains(color) {
             boundarySliders[color]?.removeFromSuperview()
             boundarySliders.removeValue(forKey: color)
-            lastSnappedValues.removeValue(forKey: color)
         }
         for color in orderedColors where boundarySliders[color] == nil {
             boundarySliders[color] = makeBoundarySlider(for: color)
@@ -750,57 +762,44 @@ final class QuotaColorThresholdSlider: NSControl {
         if activeBoundaryColor == nil || !wanted.contains(activeBoundaryColor!) {
             activeBoundaryColor = activeBoundaries.first?.0
         }
+        addSubview(nativeBarHidingView)
         synchronizeBoundarySliders()
         needsLayout = true
         needsDisplay = true
     }
 
-    private func reconcilePassiveKnobViews() {
-        let orderedColors = activeBoundaries.map(\.0)
-        let wanted = Set(orderedColors)
-        for color in Array(passiveKnobViews.keys) where !wanted.contains(color) {
-            passiveKnobViews[color]?.removeFromSuperview()
-            passiveKnobViews.removeValue(forKey: color)
-        }
-        for color in orderedColors where passiveKnobViews[color] == nil {
-            let passiveKnob = QuotaPassiveKnobSlider(frame: .zero)
-            passiveKnobViews[color] = passiveKnob
-            addSubview(passiveKnob, positioned: .above, relativeTo: rightTrackCover)
-        }
-        synchronizePassiveKnobVisibility()
-        synchronizeInteractionSliderVisibility()
-        needsLayout = true
-        needsDisplay = true
-    }
-
-    private func configureTrackCoverSlice(_ slice: QuotaThresholdTrackCoverSliceView) {
-        slice.owner = self
-        slice.wantsLayer = true
-        slice.layer?.backgroundColor = NSColor.clear.cgColor
-        slice.layerContentsRedrawPolicy = .onSetNeedsDisplay
-    }
-
     private func synchronizeBoundarySliders() {
         for (color, value) in activeBoundaries {
             guard let slider = slider(for: color) else { continue }
-            slider.minValue = 0
-            slider.maxValue = 100
-            slider.doubleValue = Double(axisValue(value))
-            lastSnappedValues[color] = value
+            // Writing even an unchanged value restarts the native animation.
+            let stop = Double(axisValue(value))
+            if trackingColor != color, abs(slider.doubleValue - stop) > 0.01 { slider.doubleValue = stop }
             updateInteractionAccessibility(for: color, value: value)
         }
-        synchronizeInteractionSliderVisibility()
-        guard let activeBoundaryColor,
-              let value = configurationStorage.boundary(after: activeBoundaryColor) else { return }
-        if let slider = slider(for: activeBoundaryColor), abs(slider.doubleValue - Double(axisValue(value))) > 0.01 {
-            slider.doubleValue = Double(axisValue(value))
-        }
-        updateInteractionAccessibility(for: activeBoundaryColor, value: value)
+    }
+
+    private func allowedAxisRange(for color: QuotaProgressColor) -> ClosedRange<Double> {
+        let colors = configurationStorage.enabledColorsInOrder
+        guard let index = colors.firstIndex(of: color) else { return 0...100 }
+        let lowerStorage = index == 0
+            ? QuotaProgressColorConfiguration.step
+            : (configurationStorage.boundary(after: colors[index - 1]) ?? 0) + QuotaProgressColorConfiguration.step
+        let upperStorage = index == colors.count - 2
+            ? 100 - QuotaProgressColorConfiguration.step
+            : (configurationStorage.boundary(after: colors[index + 1]) ?? 100) - QuotaProgressColorConfiguration.step
+        let first = axisValue(lowerStorage)
+        let second = axisValue(upperStorage)
+        return Double(min(first, second))...Double(max(first, second))
     }
 
     private func applyExternalConfiguration(_ value: QuotaProgressColorConfiguration) {
         guard value != configurationStorage else { return }
         let colorsChanged = configurationStorage.enabledColors != value.enabledColors
+        if let trackingColor, let slider = slider(for: trackingColor), let boundary = value.boundary(after: trackingColor),
+           boundary != configurationStorage.boundary(after: trackingColor) {
+            supersededTrackedStop = QuotaThresholdSliderMath.snapped(slider.doubleValue)
+            slider.doubleValue = Double(axisValue(boundary))
+        }
         configurationStorage = value
         refreshConfigurationPresentation(reconcile: colorsChanged)
     }
@@ -811,34 +810,20 @@ final class QuotaColorThresholdSlider: NSControl {
             if let focusedColor, !configurationStorage.enabledColors.contains(focusedColor) { self.focusedColor = nil }
             dismissPopover()
             reconcileBoundarySliders()
-            reconcilePassiveKnobViews()
         } else {
             synchronizeBoundarySliders()
         }
-        layoutPassiveKnobViews()
-        updateTrackCoverGeometry()
         needsDisplay = true
         needsLayout = true
         invalidateVisuals()
     }
 
-    private func prepareBoundaryForNativeTracking(color: QuotaProgressColor, event: NSEvent) {
-        guard let value = configurationStorage.boundary(after: color),
-              let slider = slider(for: color) else { return }
-        activeBoundaryColor = color
-        focusedColor = color
-        if abs(slider.doubleValue - Double(axisValue(value))) > 0.01 { slider.doubleValue = Double(axisValue(value)) }
-        updateInteractionAccessibility(for: color, value: value)
-    }
-
     private func beginTracking(color: QuotaProgressColor) {
+        nativeBarHidingView.needsLayout = true
+        supersededTrackedStop = nil
         activeBoundaryColor = color
         focusedColor = color
         trackingColor = color
-        trackingChangeIndex = 0
-        synchronizeInteractionSliderVisibility()
-        passiveKnobViews[color]?.isHidden = true
-        updateTrackCoverGeometry()
         invalidateVisuals()
         activePopoverColor = color
         presentPopover(for: color)
@@ -846,33 +831,39 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func applyTrackedBoundaryChange(color: QuotaProgressColor, value: Double) {
         let old = configurationStorage.boundary(after: color) ?? 0
-        let previousSnappedValue = lastSnappedValues[color]
-        let snappedValue = axisValue(QuotaThresholdSliderMath.snapped(value))
+        guard let slider = slider(for: color) else { return }
+        if trackingColor == color, let supersededTrackedStop {
+            guard QuotaThresholdSliderMath.snapped(value) != supersededTrackedStop else {
+                slider.doubleValue = Double(axisValue(old))
+                return
+            }
+            self.supersededTrackedStop = nil
+        }
+        let allowedRange = allowedAxisRange(for: color)
+        let rawAxisValue = min(allowedRange.upperBound, max(allowedRange.lowerBound, value))
+        if abs(slider.doubleValue - rawAxisValue) > 0.01 { slider.doubleValue = rawAxisValue }
+        let rawStoredValue = axisValue(rawAxisValue)
+        let snappedValue = QuotaThresholdSliderMath.snapped(rawStoredValue)
+        let snappedAxisValue = Double(axisValue(snappedValue))
+        if abs(slider.doubleValue - snappedAxisValue) > 0.01 {
+            slider.doubleValue = snappedAxisValue
+        }
         let updated = configurationStorage.settingBoundary(after: color, to: snappedValue)
         guard let actual = updated.boundary(after: color) else { return }
-        if trackingColor == color { trackingChangeIndex += 1 }
-        slider(for: color)?.doubleValue = Double(axisValue(actual))
-        configurationStorage = updated
-        synchronizeBoundarySliders()
-        layoutPassiveKnobViews()
-        let nativeKnobMidX = knobRect(for: color)?.midX ?? -1
-        let semanticBoundaryMidX = stableKnobCenter(for: axisValue(actual)) ?? -1
-        Self.logger.debug(
-            "quota tracking change #\(self.trackingChangeIndex, privacy: .public) color=\(color.rawValue, privacy: .public) old=\(old, privacy: .public) raw=\(value, privacy: .public) snapped=\(snappedValue, privacy: .public) actual=\(actual, privacy: .public) nativeX=\(nativeKnobMidX, privacy: .public) semanticX=\(semanticBoundaryMidX, privacy: .public)"
-        )
-        if trackingColor == color { updatePopoverAnchor(for: color, value: actual) }
-        guard actual != old else { return }
-        updateTrackCoverGeometry()
-        invalidateVisuals()
-        commitTrackingVisuals()
-        if QuotaThresholdSliderMath.shouldEmitAlignmentHaptic(lastSnappedValue: previousSnappedValue, newValue: actual) {
-            debugLastAlignmentHapticValue = actual
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        let didChangeConfiguration = updated != configurationStorage
+        if didChangeConfiguration {
+            configurationStorage = updated
+            synchronizeBoundarySliders()
+        } else {
+            updateInteractionAccessibility(for: color, value: actual)
         }
-        lastSnappedValues[color] = actual
+        if trackingColor == color {
+            updatePopoverAnchor(for: color, value: actual)
+        }
+        invalidateVisuals()
+        guard didChangeConfiguration else { return }
         onChange?(updated)
         sendAction(action, to: target)
-        needsDisplay = true
     }
 
     private func stepBoundary(color: QuotaProgressColor, by delta: Int) {
@@ -885,14 +876,13 @@ final class QuotaColorThresholdSlider: NSControl {
         guard trackingColor == color else { return }
         defer {
             trackingColor = nil
-            synchronizeInteractionSliderVisibility()
-            layoutPassiveKnobViews()
-            updateTrackCoverGeometry()
-            passiveKnobViews[color]?.isHidden = false
+            supersededTrackedStop = nil
+            hidesNativeBarsInLayoutUntil = ProcessInfo.processInfo.systemUptime + 1
+            synchronizeBoundarySliders()
             invalidateVisuals()
-            commitTrackingVisuals()
         }
-        dismissPopover()
+        // Every value has already arrived through the slider's action.
+        dismissPopoverAfterLinger()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -910,13 +900,10 @@ final class QuotaColorThresholdSlider: NSControl {
         guard isEnabled, bounds.contains(local),
               let color = hitThumb(at: local) ?? nearestBoundary(to: local.x),
               let slider = slider(for: color) else { return nil }
-        // Return the exact persistent child so AppKit dispatches the original
-        // NSEvent through that stock NSSlider's native tracking path. The
-        // parent intentionally does not forward mouseDown itself.
-        return slider
+        // Choose between the stacked sliders, then let the chosen one resolve
+        // its own hit view: AppKit's native tracking lives in that inner view.
+        return slider.hitTest(local) ?? slider
     }
-
-    private(set) var debugLastAlignmentHapticValue: Int?
 
     func applyRawThumbValueForTesting(_ value: Double, after color: QuotaProgressColor) {
         activeBoundaryColor = color
@@ -928,17 +915,18 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     func setTrackingColorForTesting(_ color: QuotaProgressColor?) {
+        if trackingColor != color {
+            trackingColor = nil
+            synchronizeBoundarySliders()
+        }
         if let color, let value = configurationStorage.boundary(after: color) {
             activeBoundaryColor = color
             slider(for: color)?.doubleValue = Double(axisValue(value))
             trackingColor = color
         } else {
             trackingColor = nil
+            synchronizeBoundarySliders()
         }
-        synchronizePassiveKnobVisibility()
-        synchronizeInteractionSliderVisibility()
-        layoutPassiveKnobViews()
-        updateTrackCoverGeometry()
     }
 
     func beginTrackingForTesting(_ color: QuotaProgressColor) {
@@ -961,8 +949,7 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func stableKnobCenter(for color: QuotaProgressColor) -> CGFloat? {
-        guard let value = configurationStorage.boundary(after: color) else { return nil }
-        return stableKnobCenter(for: axisValue(value))
+        knobRect(for: color)?.midX
     }
 
     private func stableKnobCenter(for value: Int) -> CGFloat? {
@@ -978,34 +965,9 @@ final class QuotaColorThresholdSlider: NSControl {
         return geometryProbe.frame.minX + cell.knobRect(flipped: geometryProbe.isFlipped).midX
     }
 
-    private func stableKnobCenter(for value: Int, in view: NSView) -> CGFloat? {
-        guard let center = stableKnobCenter(for: value) else { return nil }
+    private func stableKnobCenter(for color: QuotaProgressColor, in view: NSView) -> CGFloat? {
+        guard let center = stableKnobCenter(for: color) else { return nil }
         return view.convert(NSPoint(x: center, y: bounds.midY), from: self).x
-    }
-
-    private func synchronizePassiveKnobVisibility() {
-        for (color, passiveKnob) in passiveKnobViews {
-            passiveKnob.isHidden = trackingColor == color
-        }
-    }
-
-    private func synchronizeInteractionSliderVisibility() {
-        for (color, slider) in boundarySliders {
-            slider.alphaValue = trackingColor == color ? 1 : 0
-        }
-    }
-
-    private func layoutPassiveKnobViews() {
-        for (color, value) in activeBoundaries {
-            guard let passiveKnob = passiveKnobViews[color] else { continue }
-            passiveKnob.frame = sliderFrame
-            passiveKnob.minValue = 0
-            passiveKnob.maxValue = 100
-            passiveKnob.doubleValue = Double(axisValue(value))
-            passiveKnob.needsDisplay = true
-        }
-        synchronizePassiveKnobVisibility()
-        synchronizeInteractionSliderVisibility()
     }
 
     private func hitThumb(at point: NSPoint) -> QuotaProgressColor? {
@@ -1035,11 +997,15 @@ final class QuotaColorThresholdSlider: NSControl {
         }
         slider(for: color)?.setAccessibilityLabel(label)
         let displayValue = axisValue(value)
+        slider(for: color)?.setAccessibilityMinValue(Int(slider(for: color)?.minValue ?? 0))
+        slider(for: color)?.setAccessibilityMaxValue(Int(slider(for: color)?.maxValue ?? 100))
         slider(for: color)?.setAccessibilityValue(displayValue)
         slider(for: color)?.setAccessibilityValueDescription("\(displayValue)%")
     }
 
     private func presentPopover(for color: QuotaProgressColor) {
+        pendingPopoverDismissal?.cancel()
+        pendingPopoverDismissal = nil
         activePopoverColor = color
         updatePopoverAnchor(for: color)
         if !popover.isShown, let rect = knobRect(for: color) {
@@ -1050,42 +1016,40 @@ final class QuotaColorThresholdSlider: NSControl {
     private func updatePopoverAnchor(for color: QuotaProgressColor, value: Int? = nil) {
         guard let rect = knobRect(for: color) else { dismissPopover(); return }
         let displayValue = axisValue(value ?? configurationStorage.boundary(after: color) ?? 0)
-        popoverLabel.stringValue = "\(displayValue)%"
-        let labelSize = popoverLabel.fittingSize
-        popover.contentSize = NSSize(width: ceil(labelSize.width) + 14, height: ceil(labelSize.height) + 10)
+        let text = "\(displayValue)%"
+        if popoverLabel.stringValue != text {
+            popoverLabel.stringValue = text
+            let labelSize = popoverLabel.fittingSize
+            popover.contentSize = NSSize(width: ceil(labelSize.width) + 14, height: ceil(labelSize.height) + 10)
+        }
         if popover.isShown { popover.positioningRect = rect }
     }
 
+    /// Keeps the bubble through a quick click's glide instead of flashing it.
+    private func dismissPopoverAfterLinger() {
+        guard popover.isShown else { return dismissPopover() }
+        let dismissal = DispatchWorkItem { [weak self] in self?.dismissPopover() }
+        pendingPopoverDismissal = dismissal
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.popoverLingerAfterTracking, execute: dismissal)
+    }
+
     private func dismissPopover() {
+        pendingPopoverDismissal?.cancel()
+        pendingPopoverDismissal = nil
         activePopoverColor = nil
         popover.close()
     }
 
     private func invalidateVisuals() {
-        // The semantic track is the single source of truth for colour
-        // boundaries.  Mark it dirty whenever a snapped value, layout, or
-        // configuration changes so the next commit reflects the new native
-        // knob centres immediately.
+        // The semantic track and the native knobs share the same presentation
+        // values, so redraw them together after tracking or configuration changes.
         trackView.needsDisplay = true
-        leftTrackCover.needsDisplay = true
-        rightTrackCover.needsDisplay = true
         for slider in boundarySliders.values { slider.needsDisplay = true }
     }
 
-    /// Commit the custom cover slices after a snapped value changes.  Native
-    /// slider tracking remains entirely under AppKit's stock control path.
-    private func commitTrackingVisuals() {
-        trackView.displayIfNeeded()
-        leftTrackCover.displayIfNeeded()
-        rightTrackCover.displayIfNeeded()
-    }
-
     fileprivate func drawTrack(in trackView: QuotaThresholdTrackView) {
+        drawnBoundaryCenters = activeBoundaries.map { knobRect(for: $0.0)?.midX }
         drawColorTrack(in: trackView)
-    }
-
-    fileprivate func drawTrackCoverSlice(in trackCover: QuotaThresholdTrackCoverSliceView) {
-        drawColorTrack(in: trackCover)
     }
 
     private func drawColorTrack(in drawingView: NSView) {
@@ -1108,8 +1072,8 @@ final class QuotaColorThresholdSlider: NSControl {
     private func renderedColorTrackSegments(in drawingView: NSView) -> [DebugColorTrackSegment] {
         let track = drawingView.convert(nativeTrackRect, from: self)
         let colorTrack = QuotaThresholdTrackGeometry.customColorTrackRect(from: track)
-        let boundaryXs = activeBoundaries.map { _, value in
-            stableKnobCenter(for: axisValue(value), in: drawingView) ?? track.minX
+        let boundaryXs = activeBoundaries.map { color, _ in
+            stableKnobCenter(for: color, in: drawingView) ?? track.minX
         }.sorted()
         let segmentXs = [colorTrack.minX] + boundaryXs + [colorTrack.maxX]
         let colors = configurationStorage.enabledColorsInOrder
@@ -1125,24 +1089,6 @@ final class QuotaColorThresholdSlider: NSControl {
                 )
             )
         }
-    }
-
-    private func updateTrackCoverGeometry() {
-        let nativeKnobHole: NSRect?
-        if let trackingColor, let knob = knobRect(for: trackingColor) {
-            // The physical gap includes the stock knob's Liquid Glass halo;
-            // it is a sibling-view gap, never transparent drawn content.
-            nativeKnobHole = knob.insetBy(dx: -8, dy: -8)
-        } else {
-            nativeKnobHole = nil
-        }
-        let geometry = QuotaTrackCoverGeometry.make(bounds: bounds, hole: nativeKnobHole)
-        trackCoverGeometry = geometry
-        leftTrackCover.frame = geometry.leftFrame
-        rightTrackCover.frame = geometry.rightFrame
-        rightTrackCover.isHidden = geometry.hidesRightSlice
-        leftTrackCover.needsDisplay = true
-        rightTrackCover.needsDisplay = true
     }
 
     private static let logger = Logger(subsystem: "com.huanmeng06.BalanceBar", category: "QuotaThresholdSlider")
