@@ -31,7 +31,7 @@ enum QuotaThresholdSliderMath {
 /// without overriding either and hides just the native bar.
 private final class ThresholdInteractionSlider: NSSlider {
     let boundaryColor: QuotaProgressColor
-    var onTrackingChanged: ((Double, NSEvent?) -> Void)?
+    var onTrackingChanged: ((Double) -> Void)?
     var onTrackingEnded: (() -> Void)?
     var onKeyboardStep: ((Int) -> Void)?
 
@@ -116,9 +116,8 @@ private final class ThresholdInteractionSlider: NSSlider {
 
     @objc private func valueChanged(_ sender: NSSlider) {
         Self.logger.debug("quota native slider valueChanged color=\(self.boundaryColor.rawValue, privacy: .public) raw=\(sender.doubleValue, privacy: .public)")
-        let event = NSApp.currentEvent
-        onTrackingChanged?(sender.doubleValue, event)
-        if event?.type == .leftMouseUp { onTrackingEnded?() }
+        onTrackingChanged?(sender.doubleValue)
+        if NSApp.currentEvent?.type == .leftMouseUp { onTrackingEnded?() }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -403,6 +402,11 @@ final class QuotaColorThresholdSlider: NSControl {
     private var focusedColor: QuotaProgressColor?
     private var nativeBarObserver: CFRunLoopObserver?
     private var trackingMonitor: Any?
+    /// A press beside the knob moves it at once, however many stops away.
+    private var awaitsTrackClickValue = false
+    /// The stop a pressed native slider may still report after an external
+    /// configuration has replaced it.
+    private var supersededTrackedStop: Int?
     private var drawnBoundaryCenters: [CGFloat?] = []
     private let nativeBarHidingView = QuotaNativeBarHidingView(frame: .zero)
     private var hidesNativeBarsInLayoutUntil: TimeInterval = 0
@@ -626,6 +630,9 @@ final class QuotaColorThresholdSlider: NSControl {
         guard let hitView = root.hitTest(event.locationInWindow),
               let color = boundarySliders.first(where: { hitView.isDescendant(of: $0.value) })?.key else { return }
         beginTracking(color: color)
+        if let knob = knobRect(for: color) {
+            awaitsTrackClickValue = !(knob.minX...knob.maxX).contains(convert(event.locationInWindow, from: nil).x)
+        }
     }
 
     /// Runs just before Core Animation's own commit observer (order 2,000,000),
@@ -745,8 +752,8 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func makeBoundarySlider(for color: QuotaProgressColor) -> ThresholdInteractionSlider {
         let slider = ThresholdInteractionSlider(boundaryColor: color)
-        slider.onTrackingChanged = { [weak self] value, event in
-            self?.applyTrackedBoundaryChange(color: color, value: value, event: event)
+        slider.onTrackingChanged = { [weak self] value in
+            self?.applyTrackedBoundaryChange(color: color, value: value)
         }
         slider.onTrackingEnded = { [weak self] in self?.finishTracking(color: color) }
         slider.onKeyboardStep = { [weak self] delta in self?.stepBoundary(color: color, by: delta) }
@@ -800,6 +807,11 @@ final class QuotaColorThresholdSlider: NSControl {
     private func applyExternalConfiguration(_ value: QuotaProgressColorConfiguration) {
         guard value != configurationStorage else { return }
         let colorsChanged = configurationStorage.enabledColors != value.enabledColors
+        if let trackingColor, let slider = slider(for: trackingColor), let boundary = value.boundary(after: trackingColor),
+           boundary != configurationStorage.boundary(after: trackingColor) {
+            supersededTrackedStop = QuotaThresholdSliderMath.snapped(slider.doubleValue)
+            slider.doubleValue = Double(axisValue(boundary))
+        }
         configurationStorage = value
         refreshConfigurationPresentation(reconcile: colorsChanged)
     }
@@ -820,6 +832,8 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func beginTracking(color: QuotaProgressColor) {
         nativeBarHidingView.needsLayout = true
+        awaitsTrackClickValue = false
+        supersededTrackedStop = nil
         activeBoundaryColor = color
         focusedColor = color
         trackingColor = color
@@ -828,9 +842,16 @@ final class QuotaColorThresholdSlider: NSControl {
         presentPopover(for: color)
     }
 
-    private func applyTrackedBoundaryChange(color: QuotaProgressColor, value: Double, event: NSEvent? = nil) {
+    private func applyTrackedBoundaryChange(color: QuotaProgressColor, value: Double) {
         let old = configurationStorage.boundary(after: color) ?? 0
         guard let slider = slider(for: color) else { return }
+        if trackingColor == color, let supersededTrackedStop {
+            guard QuotaThresholdSliderMath.snapped(value) != supersededTrackedStop else {
+                slider.doubleValue = Double(axisValue(old))
+                return
+            }
+            self.supersededTrackedStop = nil
+        }
         let allowedRange = allowedAxisRange(for: color)
         let rawAxisValue = min(allowedRange.upperBound, max(allowedRange.lowerBound, value))
         if abs(slider.doubleValue - rawAxisValue) > 0.01 { slider.doubleValue = rawAxisValue }
@@ -851,8 +872,10 @@ final class QuotaColorThresholdSlider: NSControl {
         }
         if trackingColor == color {
             updatePopoverAnchor(for: color, value: actual)
-            if event?.type == .leftMouseDown {
-                if actual != old { emitAlignmentHaptic(at: actual) }
+            if awaitsTrackClickValue, actual != old {
+                // AppKit first repeats the old value, then reports the click.
+                awaitsTrackClickValue = false
+                emitAlignmentHaptic(at: actual)
             } else {
                 emitAlignmentHaptics(from: old, to: actual)
             }
@@ -886,13 +909,12 @@ final class QuotaColorThresholdSlider: NSControl {
         guard trackingColor == color else { return }
         defer {
             trackingColor = nil
+            supersededTrackedStop = nil
             hidesNativeBarsInLayoutUntil = ProcessInfo.processInfo.systemUptime + 1
             synchronizeBoundarySliders()
             invalidateVisuals()
         }
-        if let slider = slider(for: color) {
-            applyTrackedBoundaryChange(color: color, value: slider.doubleValue)
-        }
+        // Every value has already arrived through the slider's action.
         dismissPopoverAfterLinger()
     }
 

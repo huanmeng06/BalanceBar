@@ -592,51 +592,128 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
     }
 
     func testClickingTrackEmitsOnlyOneAlignmentHaptic() throws {
+        // Clicks land between stops, one step and several steps away. Sending an
+        // event directly leaves NSApp.currentEvent unrelated to the click.
+        let clicks: [(Double, QuotaProgressColor, Int, Bool)] = [
+            (16.3, .red, 15, true), (84.7, .yellow, 85, true), (99.9, .yellow, 95, true),
+            (16.3, .red, 15, false), (84.7, .yellow, 85, false)
+        ]
+        for (percent, color, stop, queued) in clicks {
+            let (window, slider) = makeVisibleSlider()
+            defer { window.close() }
+            let point = try trackPoint(at: percent, in: slider)
+
+            try sendMouse(.leftMouseDown, at: point, in: window, queued: queued)
+            spinEvents(for: 0.05)
+            try sendMouse(.leftMouseUp, at: point, in: window, queued: queued)
+            spinEvents(for: 0.35)
+
+            let state = try XCTUnwrap(slider.debugThumbStates.first { $0.color == color })
+            XCTAssertEqual(state.value, Double(stop), accuracy: 0.01, "clicked at \(percent)%")
+            XCTAssertEqual(state.knobMidX, slider.debugScaleGeometryTickCenters[stop] ?? -2, accuracy: 0.01)
+            XCTAssertEqual(slider.debugAlignmentHapticValues, [stop], "clicked at \(percent)%, queued: \(queued)")
+            XCTAssertEqual(slider.configuration.boundary(after: color), stop)
+            slider.teardown()
+        }
+    }
+
+    func testClickingTrackThenDraggingEmitsOneHapticPerCrossedTick() throws {
+        let (window, slider) = makeVisibleSlider()
+        defer { window.close() }
+
+        try sendMouse(.leftMouseDown, at: trackPoint(at: 80, in: slider), in: window)
+        spinEvents(for: 0.4)
+        for percent in [77.0, 74, 71, 68] {
+            try sendMouse(.leftMouseDragged, at: trackPoint(at: percent, in: slider), in: window)
+            spinEvents(for: 0.03)
+        }
+        try sendMouse(.leftMouseUp, at: trackPoint(at: 68, in: slider), in: window)
+        spinEvents(for: 0.35)
+
+        XCTAssertEqual(slider.configuration.yellowUpperBound, 70)
+        XCTAssertEqual(slider.debugAlignmentHapticValues, [80, 75, 70])
+        slider.teardown()
+    }
+
+    func testExternalConfigurationDuringPressSurvivesRelease() throws {
+        let (window, slider) = makeVisibleSlider()
+        defer { window.close() }
+        var changes: [Int] = []
+        slider.onChange = { changes.append($0.redUpperBound) }
+        let point = try trackPoint(at: 10, in: slider)
+
+        try sendMouse(.leftMouseDown, at: point, in: window)
+        spinEvents(for: 0.1)
+        slider.configuration = .default.settingBoundary(after: .red, to: 20)
+        spinEvents(for: 0.1)
+        try sendMouse(.leftMouseUp, at: point, in: window)
+        spinEvents(for: 0.35)
+
+        XCTAssertEqual(slider.configuration.redUpperBound, 20)
+        XCTAssertEqual(slider.debugThumbStates.first?.value ?? -1, 20, accuracy: 0.01)
+        XCTAssertEqual(changes, [])
+        slider.teardown()
+    }
+
+    func testDraggingAfterExternalConfigurationStillCommitsUserValue() {
+        let (window, slider) = makeVisibleSlider()
+        defer { window.close() }
+        slider.beginTrackingForTesting(.red)
+        slider.configuration = .default.settingBoundary(after: .red, to: 20)
+        slider.finishTrackingForTesting(.red)
+        XCTAssertEqual(slider.configuration.redUpperBound, 20)
+
+        slider.beginTrackingForTesting(.red)
+        slider.configuration = .default.settingBoundary(after: .red, to: 10)
+        slider.applyRawThumbValueForTesting(15, after: .red)
+        slider.finishTrackingForTesting(.red)
+        XCTAssertEqual(slider.configuration.redUpperBound, 15)
+        slider.teardown()
+    }
+
+    private func makeVisibleSlider() -> (NSWindow, QuotaColorThresholdSlider) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         let slider = QuotaColorThresholdSlider(configuration: .default)
         slider.frame = NSRect(x: 20, y: 30, width: 420, height: 34)
         window.contentView?.addSubview(slider)
-        window.isReleasedWhenClosed = false
         window.orderFrontRegardless()
-        defer { window.close() }
         window.contentView?.layoutSubtreeIfNeeded()
-        let redSlider = try XCTUnwrap(slider.nativeThumbSliders.first)
-        let cell = try XCTUnwrap(redSlider.cell as? NSSliderCell)
-        let bar = cell.barRect(flipped: redSlider.isFlipped)
-        let knobWidth = cell.knobRect(flipped: redSlider.isFlipped).width
-        let point = NSPoint(x: bar.minX + knobWidth / 2 + (bar.width - knobWidth) * 0.163, y: redSlider.bounds.midY)
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(
-                with: type,
-                location: redSlider.convert(point, to: nil),
-                modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber,
-                context: nil,
-                eventNumber: 1,
-                clickCount: 1,
-                pressure: type == .leftMouseDown ? 1 : 0
-            ))
-        }
-        // Go through the window, as real clicks do: overriding or calling the
-        // slider's own mouseDown would bypass the native inner view.
-        let mouseUp = try event(.leftMouseUp)
-        let release = Timer(timeInterval: 0.05, repeats: false) { _ in
-            NSApp.postEvent(mouseUp, atStart: false)
-        }
-        RunLoop.main.add(release, forMode: .common)
-        NSApp.sendEvent(try event(.leftMouseDown))
-        while let next = NSApp.nextEvent(matching: .leftMouseUp, until: Date().addingTimeInterval(0.2), inMode: .default, dequeue: true) {
-            NSApp.sendEvent(next)
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+        spinEvents(for: 0.05)
+        return (window, slider)
+    }
 
-        // The click lands between stops; the knob must rest exactly on one.
-        XCTAssertEqual(slider.debugThumbStates.first?.value ?? -1, 15, accuracy: 0.01)
-        XCTAssertEqual(slider.debugThumbStates.first?.knobMidX ?? -1, slider.debugScaleGeometryTickCenters[15] ?? -2, accuracy: 0.01)
-        XCTAssertEqual(slider.debugAlignmentHapticValues, [15])
-        XCTAssertEqual(slider.configuration.redUpperBound, 15)
-        slider.teardown()
+    private func trackPoint(at percent: Double, in slider: QuotaColorThresholdSlider) throws -> NSPoint {
+        let minimum = try XCTUnwrap(slider.debugScaleGeometryTickCenters[0])
+        let maximum = try XCTUnwrap(slider.debugScaleGeometryTickCenters[100])
+        let x = minimum + (maximum - minimum) * percent / 100
+        return slider.convert(NSPoint(x: x, y: slider.debugNativeTrackRect.midY), to: nil)
+    }
+
+    /// Dispatches through NSApp, as real clicks do: calling the slider's own
+    /// mouseDown would bypass the native inner view.
+    private func sendMouse(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow, queued: Bool = true) throws {
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: type,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: type == .leftMouseUp ? 0 : 1
+        ))
+        if queued { NSApp.postEvent(event, atStart: false) } else { NSApp.sendEvent(event) }
+    }
+
+    private func spinEvents(for duration: TimeInterval) {
+        let deadline = Date().addingTimeInterval(duration)
+        while Date() < deadline {
+            if let event = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.01), inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            }
+        }
     }
 
     func testPersistentSliderIdentitySurvivesResizeAndEnabledColorReconciliation() {
