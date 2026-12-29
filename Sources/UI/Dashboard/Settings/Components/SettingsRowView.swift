@@ -323,7 +323,7 @@ final class SettingsRowView: NSView {
     private var labelsNaturalHeightConstraint: NSLayoutConstraint?
     private var labelsNaturalHeightFloorConstraint: NSLayoutConstraint?
     private var accessoryVisibilityObservation: NSKeyValueObservation?
-    private var dependencyEnabled = true
+    private(set) var dependencyEnabled = true
     private var dependencyControlStates: [(NSControl, Bool)] = []
     private var dependencyLabelColors: [(NSTextField, NSColor?)] = []
 

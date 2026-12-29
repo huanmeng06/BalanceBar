@@ -158,6 +158,26 @@ final class BalanceNotificationCoordinator {
         let recovery: Bool
     }
 
+    /// The last balances a provider reported, newest first. Several API keys
+    /// can draw on one wallet; the site and an equal balance are the only
+    /// signs of that.
+    private struct WalletSample {
+        static let depth = 3
+        let site: String
+        let unit: String?
+        let recent: [Double]
+
+        /// Keys refresh at different moments while the wallet is being spent,
+        /// so one matching recent reading is enough.
+        func sharesWallet(with other: WalletSample) -> Bool {
+            site == other.site
+                && BalanceNotificationAmount.symbol(for: unit) == BalanceNotificationAmount.symbol(for: other.unit)
+                && recent.contains { value in other.recent.contains { Self.isSame($0, value) } }
+        }
+
+        static func isSame(_ left: Double, _ right: Double) -> Bool { abs(left - right) < 0.005 }
+    }
+
     private let store: BalanceNotificationSettingsStore
     private struct ResourceMetadata: Codable, Equatable {
         let key: BalanceNotificationResourceKey
@@ -187,17 +207,27 @@ final class BalanceNotificationCoordinator {
     /// present with a nil value means "known to be signed out".
     private var currentAccountScopes: [BalanceNotificationAgent: String?] = [:]
     private var resourceDescriptors: [SnapshotKey: [BalanceNotificationResourceDescriptor]] = [:]
+    private var walletSamples: [SnapshotKey: WalletSample] = [:]
+    /// Balance alerts held briefly so one refresh round yields one reminder per wallet.
+    private var heldWalletAlerts: [BalanceNotificationAlert] = []
+    private let walletAlertDelay: TimeInterval
 
     var onPermissionStateChanged: ((BalanceNotificationPermissionState) -> Void)?
-    var onOpenAgent: ((BalanceNotificationAgent) -> Void)?
+    /// Agents the clicked reminder applies to, in display order.
+    var onOpenAgent: (([BalanceNotificationAgent]) -> Void)?
+    /// Returns false when the website could not be opened.
+    var openWebsite: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    var currentProviderID: ((BalanceNotificationAgent) -> String?)?
     var onOpenNotificationSettings: ((String) -> Void)?
     var onMenuStateChanged: (() -> Void)?
     var onResourceDescriptorsChanged: ((BalanceNotificationAgent, String) -> Void)?
 
     init(
         defaults: UserDefaults = .standard,
-        client: BalanceNotificationClient = SystemBalanceNotificationClient()
+        client: BalanceNotificationClient = SystemBalanceNotificationClient(),
+        walletAlertDelay: TimeInterval = 3
     ) {
+        self.walletAlertDelay = walletAlertDelay
         store = BalanceNotificationSettingsStore(defaults: defaults)
         self.client = client
         self.defaults = defaults
@@ -224,7 +254,11 @@ final class BalanceNotificationCoordinator {
                 }
                 self.onOpenNotificationSettings?(route)
             case UNNotificationDefaultActionIdentifier:
-                self.onOpenAgent?(agent)
+                if self.settings.balanceClickTarget == .website,
+                   let website = (userInfo["balancebar.website"] as? String).flatMap(URL.init(string:)),
+                   self.openWebsite(website) { return }
+                let agents = (userInfo["balancebar.agents"] as? [String])?.compactMap(BalanceNotificationAgent.init(rawValue:)) ?? []
+                self.onOpenAgent?(agents.isEmpty ? [agent] : agents)
             default:
                 break
             }
@@ -558,6 +592,14 @@ final class BalanceNotificationCoordinator {
         }
     }
 
+    func setShowsAccountEmail(_ shows: Bool) {
+        onQueue { self.store.update { $0.showsAccountEmail = shows } }
+    }
+
+    func setBalanceClickTarget(_ target: BalanceNotificationClickTarget) {
+        onQueue { self.store.update { $0.balanceClickTarget = target } }
+    }
+
     func sendTestNotification() {
         onQueue {
             guard self.permissionStateStorage == .authorized else { return }
@@ -682,6 +724,13 @@ final class BalanceNotificationCoordinator {
         let key = SnapshotKey(agent: agent, providerID: providerID)
         let previous = resourceDescriptors[key] ?? []
         snapshots[key] = (snapshot, providerName)
+        if snapshot.kind == .balance, let site = snapshot.notificationContext.walletSite, let value = snapshot.amount {
+            let old = walletSamples[key].flatMap { $0.site == site ? $0.recent : nil } ?? []
+            let recent = [value] + old.filter { !WalletSample.isSame($0, value) }
+            walletSamples[key] = WalletSample(site: site, unit: snapshot.unit, recent: Array(recent.prefix(WalletSample.depth)))
+        } else {
+            walletSamples.removeValue(forKey: key)
+        }
         let descriptors = Self.descriptors(
             from: snapshot,
             agent: agent,
@@ -726,11 +775,7 @@ final class BalanceNotificationCoordinator {
         }
 
         let descriptors = Self.descriptors(from: snapshot, agent: agent, providerID: providerID)
-        let canDeliver = store.settings.globalEnabled
-            && store.settings.isAgentEnabled(agent)
-            && store.settings.isProviderEnabled(agent, providerID: providerID)
-            && permissionStateStorage == .authorized
-            && (store.settings.pauseUntil.map { $0 <= Date() } ?? true)
+        let canDeliver = canDeliverNow && isReminderEnabled(SnapshotKey(agent: agent, providerID: providerID))
         var pending: [PendingAlert] = []
         store.update { settings in
             for descriptor in descriptors {
@@ -781,53 +826,53 @@ final class BalanceNotificationCoordinator {
         }
     }
 
+    private var canDeliverNow: Bool {
+        store.settings.globalEnabled
+            && permissionStateStorage == .authorized
+            && (store.settings.pauseUntil.map { $0 <= Date() } ?? true)
+    }
+
+    private func isReminderEnabled(_ key: SnapshotKey) -> Bool {
+        store.settings.isAgentEnabled(key.agent)
+            && store.settings.isProviderEnabled(key.agent, providerID: key.providerID)
+    }
+
     private func deliver(_ pending: [PendingAlert], agent: BalanceNotificationAgent) {
         guard !pending.isEmpty else { return }
+        // A balance snapshot carries exactly one resource.
+        if pending.count == 1, !pending[0].recovery, pending[0].alert.key.resourceID == "balance" {
+            holdWalletAlert(pending[0].alert)
+            return
+        }
         let alerts = pending.filter { !$0.recovery }.map(\.alert)
-        let recoveries = pending.filter(\.recovery)
+        let recoveries = pending.filter(\.recovery).map(\.alert)
         let title: String
         let body: String
         let providerID = pending[0].alert.key.providerID
-        let isRecovery = recoveries.count == pending.count
+        let account = accountName(for: pending[0].alert)
+        let isRecovery = alerts.isEmpty
         let isSingleAlert = alerts.count == 1 && recoveries.isEmpty
         if isRecovery {
             title = tr("notifications.recovered_title", arguments: [agent.title])
-            body = pending.map {
-                tr("notifications.recovery_line", arguments: [resourceTitle($0.alert), formatValue($0.alert)])
+            body = recoveries.map {
+                tr("notifications.recovery_line", arguments: [resourceTitle($0), formatValue($0)])
             }.joined(separator: "\n")
         } else if isSingleAlert {
-            let alert = alerts[0]
-            if alert.unit == "%" || alert.unit == nil {
-                title = tr("notifications.quota_alert_title", arguments: [
-                    agent.title, resourceTitle(alert), formatValue(alert)
-                ])
-            } else {
-                title = tr("notifications.balance_alert_title", arguments: [
-                    agent.title, resourceTitle(alert), formatValue(alert)
-                ])
-            }
-            let threshold = tr(
-                alert.stage == .second ? "notifications.threshold_second" : "notifications.threshold_first",
-                arguments: [formatThreshold(alert)]
-            )
-            body = alert.unit == "%" || alert.unit == nil
-                ? "\(threshold) · \(alert.providerName)"
-                : threshold
+            title = tr("notifications.quota_alert_title", arguments: [
+                agent.title, resourceTitle(alerts[0]), formatValue(alerts[0])
+            ])
+            body = tr("notifications.quota_alert_body", arguments: [formatThreshold(alerts[0]), account])
         } else {
-            title = tr("notifications.batch_alert_title", arguments: [agent.title, String(alerts.count)])
-            let items = pending.map { item in
-                let alert = item.alert
-                if item.recovery {
-                    return tr("notifications.recovery_line", arguments: [resourceTitle(alert), formatValue(alert)])
-                }
-                return tr("notifications.alert_line", arguments: [
-                    resourceTitle(alert),
-                    formatValue(alert),
-                    tr(alert.stage == .second ? "notifications.threshold_label_second" : "notifications.threshold_label_first"),
-                    formatThreshold(alert)
+            title = alerts.count == 1
+                ? tr("notifications.quota_alert_title", arguments: [
+                    agent.title, resourceTitle(alerts[0]), formatValue(alerts[0])
                 ])
+                : tr("notifications.batch_alert_title", arguments: [agent.title, String(alerts.count)])
+            var lines: [String] = alerts.count == 1 ? [] : [itemList(alerts)]
+            if !recoveries.isEmpty {
+                lines.append(tr("notifications.recovered_items", arguments: [itemList(recoveries)]))
             }
-            body = (items + [pending[0].alert.providerName]).joined(separator: "\n")
+            body = (lines + [tr("notifications.account_line", arguments: [account])]).joined(separator: "\n")
         }
         var userInfo: [AnyHashable: Any] = [
             "balancebar.agent": agent.rawValue,
@@ -849,21 +894,196 @@ final class BalanceNotificationCoordinator {
         )
     }
 
-    private func formatValue(_ alert: BalanceNotificationAlert) -> String {
-        switch alert.key.agent {
-        case .gpt, .claude, .gemini, .grok:
-            if alert.unit == "%" || alert.unit == nil {
-                return String(format: "%.0f%%", alert.value)
+    // MARK: Balance reminders, one per wallet
+
+    private func holdWalletAlert(_ alert: BalanceNotificationAlert) {
+        guard walletSamples[snapshotKey(alert)] != nil else {
+            deliverWalletAlerts([alert])
+            return
+        }
+        heldWalletAlerts.append(alert)
+        guard walletAlertDelay > 0 else { return flushWalletAlerts() }
+        guard heldWalletAlerts.count == 1 else { return }
+        queue.asyncAfter(deadline: .now() + walletAlertDelay) { [weak self] in self?.flushWalletAlerts() }
+    }
+
+    func flushWalletAlerts() {
+        onQueue {
+            var remaining = heldWalletAlerts
+            heldWalletAlerts = []
+            while let first = remaining.first {
+                let wallet = walletMembers(of: snapshotKey(first))
+                let group = remaining.filter { wallet.contains(snapshotKey($0)) }
+                remaining.removeAll { wallet.contains(snapshotKey($0)) }
+                deliverWalletAlerts(group)
             }
-            return formatBalance(alert.value, unit: alert.unit)
         }
     }
 
+    /// The provider itself and every known provider on the same wallet.
+    private func walletMembers(of key: SnapshotKey) -> Set<SnapshotKey> {
+        guard let sample = walletSamples[key] else { return [key] }
+        return Set(walletSamples.filter { sample.sharesWallet(with: $0.value) }.keys).union([key])
+    }
+
+    private func deliverWalletAlerts(_ held: [BalanceNotificationAlert]) {
+        // Settings can change while an alert is held. Undo the crossing so the
+        // reminder comes back with the next sample once it is allowed again.
+        let allowed = held.filter { canDeliverNow && isReminderEnabled(snapshotKey($0)) }
+        for alert in held where !allowed.contains(alert) {
+            store.update { settings in
+                guard var rule = settings.rule(for: alert.key) else { return }
+                rule.stage = .normal
+                rule.lastValue = nil
+                settings.upsert(rule)
+            }
+        }
+        guard let first = allowed.first else { return }
+        let members = walletMembers(of: snapshotKey(first)).filter(isReminderEnabled)
+        let heldKeys = Set(allowed.map(snapshotKey))
+        let others = members.subtracting(heldKeys)
+        // Another key on this wallet already reported this line or a lower one.
+        let reportedLines = others.compactMap { reportedLine(of: $0) }
+        let fresh = allowed.filter { alert in
+            !reportedLines.contains { $0 <= (alert.threshold ?? 0) }
+        }
+        guard let latest = fresh.min(by: { $0.value < $1.value }) else { return }
+        // Keys that have not refreshed yet would cross their own lines on this
+        // balance a moment later. Count them in now instead of alerting twice.
+        var line = fresh.compactMap(\.threshold).min() ?? 0
+        store.update { settings in
+            for key in others {
+                let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
+                let rule = settings.rule(for: resource, kind: .balance, unit: latest.unit)
+                let evaluation = BalanceNotificationThresholdEvaluator.evaluate(
+                    rule: rule, value: latest.value, resourceTitle: latest.resourceTitle)
+                guard let alert = evaluation.alert else { continue }
+                settings.upsert(evaluation.rule)
+                line = min(line, alert.threshold ?? line)
+            }
+        }
+
+        let agents = BalanceNotificationAgent.allCases.filter { agent in members.contains { $0.agent == agent } }
+        let shown = displayedProvider(in: members)
+        let name = shown == snapshotKey(latest) ? latest.providerName : snapshots[shown]?.providerName ?? latest.providerName
+        var userInfo: [AnyHashable: Any] = [
+            "balancebar.agent": shown.agent.rawValue,
+            "balancebar.agents": agents.map(\.rawValue),
+            "balancebar.route": "agent-window",
+            "balancebar.provider": shown.providerID,
+            "balancebar.resource": "balance"
+        ]
+        let websites = [shown] + members.sorted(by: Self.stableOrder)
+        if let website = websites.lazy.compactMap({ self.website(of: $0) }).first {
+            userInfo["balancebar.website"] = website.absoluteString
+        }
+        // The same wallet keeps one identifier whichever key noticed it first.
+        let owner = members.min(by: Self.stableOrder) ?? shown
+        client.deliver(
+            title: tr("notifications.balance_alert_title", arguments: [
+                name, BalanceNotificationAmount.text(latest.value, unit: latest.unit, fixedDecimals: true)
+            ]),
+            body: tr("notifications.balance_alert_body", arguments: [
+                BalanceNotificationAmount.text(line, unit: latest.unit, fixedDecimals: true), agentList(agents)
+            ]),
+            identifier: "balancebar.alert.\(owner.agent.rawValue).\(owner.providerID).balance",
+            threadIdentifier: "balancebar.agent.\(owner.agent.rawValue)",
+            categoryIdentifier: SystemBalanceNotificationClient.quotaAlertCategoryIdentifier,
+            userInfo: userInfo
+        )
+    }
+
+    private static func stableOrder(_ left: SnapshotKey, _ right: SnapshotKey) -> Bool {
+        let agents = BalanceNotificationAgent.allCases
+        let leftIndex = agents.firstIndex(of: left.agent) ?? 0
+        let rightIndex = agents.firstIndex(of: right.agent) ?? 0
+        return leftIndex == rightIndex ? left.providerID < right.providerID : leftIndex < rightIndex
+    }
+
+    private func snapshotKey(_ alert: BalanceNotificationAlert) -> SnapshotKey {
+        SnapshotKey(agent: alert.key.agent, providerID: alert.key.providerID)
+    }
+
+    private func reportedLine(of key: SnapshotKey) -> Double? {
+        let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
+        guard let rule = store.settings.rule(for: resource) else { return nil }
+        switch rule.stage {
+        case .normal: return nil
+        case .first:
+            // A drop past both lines reports the lower one and stays at this stage.
+            let passedBoth = rule.secondEnabled && rule.secondThreshold > 0
+                && (rule.lastValue.map { $0 <= rule.secondThreshold } ?? false)
+            return passedBoth ? rule.secondThreshold : rule.firstThreshold
+        case .second: return rule.secondThreshold
+        }
+    }
+
+    /// One wallet can carry several provider names. Prefer one that is in use,
+    /// then the shortest.
+    private func displayedProvider(in members: Set<SnapshotKey>) -> SnapshotKey {
+        let current = members.filter { currentProviderID?($0.agent) == $0.providerID }
+        let candidates = (current.isEmpty ? members : current).sorted(by: Self.stableOrder)
+        return candidates.min { name(of: $0).count < name(of: $1).count } ?? candidates[0]
+    }
+
+    private func name(of key: SnapshotKey) -> String {
+        snapshots[key]?.providerName ?? key.providerID
+    }
+
+    private func website(of key: SnapshotKey) -> URL? {
+        guard let url = snapshots[key]?.snapshot.notificationContext.websiteURL,
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.host?.isEmpty == false, url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
+    private func agentList(_ agents: [BalanceNotificationAgent]) -> String {
+        let titles = agents.map(\.title)
+        guard let last = titles.last, titles.count > 1 else { return titles.first ?? "" }
+        let leading = titles.dropLast().joined(separator: tr("notifications.list_separator"))
+        return tr("notifications.list_last", arguments: [leading, last])
+    }
+
+    // MARK: Reminder text
+
+    /// "5-hour 18%, 7-day 9%"
+    private func itemList(_ alerts: [BalanceNotificationAlert]) -> String {
+        alerts.map { alert in
+            let name: String
+            switch alert.key.resourceID {
+            case "five-hour": name = tr("notifications.five_hour_short")
+            case "weekly": name = tr("notifications.seven_day_short")
+            default: name = resourceTitle(alert)
+            }
+            return tr("notifications.recovery_line", arguments: [name, formatValue(alert)])
+        }.joined(separator: tr("notifications.item_separator"))
+    }
+
+    private func accountName(for alert: BalanceNotificationAlert) -> String {
+        guard store.settings.showsAccountEmail, let snapshot = snapshots[snapshotKey(alert)]?.snapshot else {
+            return alert.providerName
+        }
+        // The Codex prediction key is the signed-in account's email.
+        let email = snapshot.notificationContext.accountEmail
+            ?? (alert.key.agent == .gpt ? snapshot.quotaPredictionAccountKey : nil)
+        guard let email = email?.trimmingCharacters(in: .whitespacesAndNewlines), email.contains("@") else {
+            return alert.providerName
+        }
+        return email
+    }
+
+    private func formatValue(_ alert: BalanceNotificationAlert) -> String {
+        format(alert.value, unit: alert.unit)
+    }
+
     private func formatThreshold(_ alert: BalanceNotificationAlert) -> String {
-        guard let threshold = alert.threshold else { return "" }
-        return alert.unit == "%" || alert.unit == nil
-            ? String(format: "%.0f%%", threshold)
-            : formatBalance(threshold, unit: alert.unit)
+        alert.threshold.map { format($0, unit: alert.unit) } ?? ""
+    }
+
+    private func format(_ value: Double, unit: String?) -> String {
+        unit == "%" || unit == nil
+            ? String(format: "%.0f%%", value)
+            : BalanceNotificationAmount.text(value, unit: unit, fixedDecimals: true)
     }
 
     private func resourceTitle(_ alert: BalanceNotificationAlert) -> String {
@@ -882,15 +1102,6 @@ final class BalanceNotificationCoordinator {
         } else {
             DispatchQueue.main.async { callback?() }
         }
-    }
-
-    private func formatBalance(_ value: Double, unit: String?) -> String {
-        let number = String(format: "%.2f", value)
-        guard let unit, !unit.isEmpty else { return "\(number) USD" }
-        if ["$", "€", "£", "¥"].contains(unit) {
-            return "\(unit)\(number)"
-        }
-        return "\(number) \(unit)"
     }
 
     private func notifyPermissionStateChanged(_ state: BalanceNotificationPermissionState) {

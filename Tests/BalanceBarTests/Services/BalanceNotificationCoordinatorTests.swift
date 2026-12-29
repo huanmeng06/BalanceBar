@@ -696,13 +696,9 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(
             authorized.deliveries[0].body,
             [
-                tr("notifications.alert_line", arguments: [
-                    tr(.notificationFiveHour), "18%", tr("notifications.threshold_label_first"), "20%"
-                ]),
-                tr("notifications.alert_line", arguments: [
-                    tr(.notificationSevenDay), "17%", tr("notifications.threshold_label_first"), "20%"
-                ]),
-                "Provider A"
+                tr("notifications.five_hour_short") + " 18%" + tr("notifications.item_separator")
+                    + tr("notifications.seven_day_short") + " 17%",
+                tr("notifications.account_line", arguments: ["Provider A"])
             ].joined(separator: "\n")
         )
         XCTAssertEqual(authorized.deliveries[0].identifier, "balancebar.alert.claude.provider-a.batch")
@@ -750,7 +746,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         )
         XCTAssertEqual(
             client.deliveries[0].body,
-            tr("notifications.threshold_first", arguments: ["20%"]) + " · OpenAI"
+            tr("notifications.quota_alert_body", arguments: ["20%", "OpenAI"])
         )
         XCTAssertEqual(client.deliveries[0].identifier, "balancebar.alert.gpt.openai.five-hour")
         XCTAssertEqual(client.deliveries[0].threadIdentifier, "balancebar.agent.gpt")
@@ -770,13 +766,11 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(client.deliveries.count, 2)
         XCTAssertEqual(
             client.deliveries[1].title,
-            tr("notifications.balance_alert_title", arguments: [
-                "Grok", tr("notifications.provider_balance", arguments: ["Grok Custom"]), "1.23 USD"
-            ])
+            tr("notifications.balance_alert_title", arguments: ["Grok Custom", "$1.23"])
         )
         XCTAssertEqual(
             client.deliveries[1].body,
-            tr("notifications.threshold_first", arguments: ["5.00 USD"])
+            tr("notifications.balance_alert_body", arguments: ["$5.00", "Grok"])
         )
         XCTAssertEqual(client.deliveries[1].identifier, "balancebar.alert.grok.grok-1.balance")
         XCTAssertEqual(client.deliveries[1].categoryIdentifier, SystemBalanceNotificationClient.quotaAlertCategoryIdentifier)
@@ -785,11 +779,11 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertFalse(client.deliveries[1].body.contains("⟦"))
         XCTAssertEqual(
             tr("notifications.quota_alert_title", arguments: ["Claude", "5 小时额度", "18%"], language: .simplifiedChinese),
-            "Claude · 5 小时额度只剩 18%"
+            "Claude 5 小时额度只剩 18%"
         )
         XCTAssertEqual(
-            tr("notifications.threshold_second", arguments: ["5%"], language: .traditionalChineseTaiwan),
-            "低於再次提醒線 5%"
+            tr("notifications.balance_alert_body", arguments: ["$1.00", "Grok"], language: .traditionalChineseTaiwan),
+            "低於提醒線 $1.00，影響 Grok"
         )
     }
 
@@ -820,7 +814,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
             "Claude", tr(.notificationFiveHour), "4%"
         ]))
         XCTAssertEqual(client.deliveries[1].body,
-                       tr("notifications.threshold_second", arguments: ["5%" ]) + " · Claude Official")
+                       tr("notifications.quota_alert_body", arguments: ["5%", "Claude Official"]))
         XCTAssertEqual(client.deliveries[1].threadIdentifier, "balancebar.agent.claude")
         XCTAssertEqual(client.deliveries[1].userInfo["balancebar.agent"] as? String, "claude")
         XCTAssertEqual(client.deliveries[1].userInfo["balancebar.route"] as? String, "agent-window")
@@ -845,7 +839,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         coordinator.refreshPermission()
         let delivery = try XCTUnwrap(client.deliveries.first)
         XCTAssertEqual(client.deliveries.count, 1)
-        XCTAssertEqual(delivery.body, tr("notifications.threshold_first", arguments: ["20%"]) + " · Work Claude")
+        XCTAssertEqual(delivery.body, tr("notifications.quota_alert_body", arguments: ["20%", "Work Claude"]))
     }
 
     func testMixedBatchKeepsRecoveryAndLowQuotaLines() throws {
@@ -870,13 +864,12 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(client.deliveries.count, 2)
         let batch = try XCTUnwrap(client.deliveries.last)
         XCTAssertEqual(batch.identifier, "balancebar.alert.claude.work.batch")
-        XCTAssertEqual(batch.title, tr("notifications.batch_alert_title", arguments: ["Claude", "1"]))
+        XCTAssertEqual(batch.title, tr("notifications.quota_alert_title", arguments: [
+            "Claude", tr(.notificationSevenDay), "18%"
+        ]))
         XCTAssertEqual(batch.body, [
-            tr("notifications.recovery_line", arguments: [tr(.notificationFiveHour), "63%"]),
-            tr("notifications.alert_line", arguments: [
-                tr(.notificationSevenDay), "18%", tr("notifications.threshold_label_first"), "20%"
-            ]),
-            "Work Claude"
+            tr("notifications.recovered_items", arguments: [tr("notifications.five_hour_short") + " 63%"]),
+            tr("notifications.account_line", arguments: ["Work Claude"])
         ].joined(separator: "\n"))
     }
 
@@ -909,7 +902,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         let coordinator = BalanceNotificationCoordinator(client: client)
         var openedAgent: BalanceNotificationAgent?
         var openedRoute: String?
-        coordinator.onOpenAgent = { openedAgent = $0 }
+        coordinator.onOpenAgent = { openedAgent = $0.first }
         coordinator.onOpenNotificationSettings = { openedRoute = $0 }
         let userInfo: [AnyHashable: Any] = [
             "balancebar.agent": "claude",
@@ -1124,10 +1117,219 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
     func testNotificationClickRoutesOnlyToAgentCallback() {
         let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
         let coordinator = BalanceNotificationCoordinator(client: client)
-        var opened: BalanceNotificationAgent?
+        var opened: [BalanceNotificationAgent] = []
         coordinator.onOpenAgent = { opened = $0 }
         client.simulateResponse(["balancebar.agent": "grok", "balancebar.route": "agent-window"])
-        XCTAssertEqual(opened, .grok)
+        XCTAssertEqual(opened, [.grok])
+    }
+}
+
+/// Several API keys can draw on one wallet, within an Agent or across Agents.
+final class BalanceNotificationWalletTests: XCTestCase {
+    private var client: FakeBalanceNotificationClient!
+    private var coordinator: BalanceNotificationCoordinator!
+
+    override func setUpWithError() throws {
+        let suite = "BalanceNotificationWalletTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        // Tests flush held alerts themselves.
+        coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client, walletAlertDelay: 600)
+        coordinator.setGlobalEnabled(true)
+        coordinator.updateGlobalRule(resourceID: "balance", kind: .balance, firstThreshold: 1, secondThreshold: 0.5)
+    }
+
+    private func send(_ value: Double, _ agent: BalanceNotificationAgent, _ id: String, name: String = "tokenshop",
+                      site: String? = "tokenshop.test", website: String? = "https://tokenshop.test/console") {
+        var snapshot = Snapshot.balance(name, value, "USD", nil, Date())
+        snapshot.notificationContext = .init(walletSite: site, websiteURL: website.flatMap(URL.init(string:)))
+        coordinator.process(snapshot: snapshot, agent: agent, providerID: id, providerName: name)
+    }
+
+    private func setLines(_ first: Double, _ second: Double, _ agent: BalanceNotificationAgent, _ id: String) {
+        coordinator.updateRule(key: .init(agent: agent, providerID: id, resourceID: "balance"), kind: .balance, unit: "USD") {
+            $0.firstThreshold = first
+            $0.secondThreshold = second
+            $0.secondEnabled = second > 0
+        }
+    }
+
+    private func body(_ line: String, _ agents: String) -> String {
+        tr("notifications.balance_alert_body", arguments: [line, agents])
+    }
+
+    private var chatGPTAndGrok: String { tr("notifications.list_last", arguments: ["ChatGPT", "Grok"]) }
+
+    func testOneRoundGivesOneReminderPerWalletAndNamesEveryAgent() throws {
+        send(0.31, .gpt, "a")
+        send(0.31, .gpt, "b", name: "tokenshop pro")
+        send(0.31, .grok, "c")
+        send(0.62, .gpt, "z", name: "znbcode", site: "znbcode.test")
+        XCTAssertTrue(client.deliveries.isEmpty, "alerts wait for the rest of the round")
+        coordinator.flushWalletAlerts()
+
+        XCTAssertEqual(client.deliveries.count, 2)
+        let shared = try XCTUnwrap(client.deliveries.first)
+        XCTAssertEqual(shared.title, tr("notifications.balance_alert_title", arguments: ["tokenshop", "$0.31"]))
+        XCTAssertEqual(shared.body, body("$0.50", chatGPTAndGrok), "a drop past both lines names the lower one")
+        XCTAssertEqual(shared.identifier, "balancebar.alert.gpt.a.balance")
+        XCTAssertEqual(shared.userInfo["balancebar.agents"] as? [String], ["gpt", "grok"])
+        XCTAssertEqual(client.deliveries[1].body, body("$1.00", "ChatGPT"))
+    }
+
+    func testDifferentBalancesOnOneSiteStaySeparate() {
+        send(0.90, .gpt, "a")
+        send(0.70, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$1.00", "ChatGPT"), body("$1.00", "Grok")])
+    }
+
+    func testKeyThatRefreshesLaterDoesNotRepeatTheReminder() {
+        send(3, .gpt, "a")
+        send(3, .grok, "b")
+        send(0.99, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$1.00", chatGPTAndGrok)])
+
+        send(0.97, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.count, 1)
+
+        send(0.40, .grok, "b")
+        coordinator.flushWalletAlerts()
+        send(0.40, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.count, 2, "the second line still reminds, once")
+        XCTAssertEqual(client.deliveries[1].body, body("$0.50", chatGPTAndGrok))
+        XCTAssertEqual(client.deliveries[1].identifier, client.deliveries[0].identifier)
+    }
+
+    func testUnknownKeyJoiningAfterTheReminderStaysSilent() {
+        send(0.31, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        send(0.31, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.count, 1)
+    }
+
+    func testEachDifferentLineRemindsOnce() {
+        setLines(5, 0, .gpt, "a")
+        setLines(1, 0, .grok, "b")
+        for value in [6.0, 4, 0.9] {
+            send(value, .gpt, "a")
+            send(value, .grok, "b")
+            coordinator.flushWalletAlerts()
+        }
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$5.00", chatGPTAndGrok), body("$1.00", chatGPTAndGrok)])
+    }
+
+    func testDropPastDifferentLinesRemindsOnceWithTheLowest() {
+        setLines(5, 0, .gpt, "a")
+        setLines(1, 0, .grok, "b")
+        send(6, .gpt, "a")
+        send(6, .grok, "b")
+        send(0.8, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        send(0.8, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$1.00", chatGPTAndGrok)])
+    }
+
+    func testDisabledProviderIsNeitherNamedNorCounted() {
+        coordinator.setProviderEnabled(false, agent: .grok, providerID: "b")
+        send(0.8, .grok, "b")
+        send(0.8, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$1.00", "ChatGPT")])
+    }
+
+    func testPauseWhileHeldKeepsTheReminderForLater() {
+        send(0.8, .gpt, "a")
+        coordinator.pause(for: 3_600)
+        coordinator.flushWalletAlerts()
+        XCTAssertTrue(client.deliveries.isEmpty)
+        coordinator.resume()
+        send(0.8, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.count, 1)
+    }
+
+    func testReminderUsesTheNameInUse() {
+        coordinator.currentProviderID = { $0 == .gpt ? "long" : nil }
+        send(0.8, .gpt, "short", name: "shop")
+        send(0.8, .gpt, "long", name: "shop in use")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.title),
+                       [tr("notifications.balance_alert_title", arguments: ["shop in use", "$0.80"])])
+        XCTAssertEqual(client.deliveries.first?.userInfo["balancebar.provider"] as? String, "long")
+    }
+
+    func testClickOpensWebsiteOnlyWhenChosenAndFallsBackToAgents() throws {
+        var openedAgents: [[BalanceNotificationAgent]] = []
+        var openedURLs: [URL] = []
+        var websiteWorks = true
+        coordinator.onOpenAgent = { openedAgents.append($0) }
+        coordinator.openWebsite = { openedURLs.append($0); return websiteWorks }
+        send(0.8, .gpt, "a")
+        send(0.8, .grok, "b")
+        coordinator.flushWalletAlerts()
+        let userInfo = try XCTUnwrap(client.deliveries.first?.userInfo)
+
+        client.simulateResponse(userInfo)
+        XCTAssertEqual(openedAgents, [[.gpt, .grok]], "the Agent is the default")
+        XCTAssertTrue(openedURLs.isEmpty)
+
+        coordinator.setBalanceClickTarget(.website)
+        client.simulateResponse(userInfo)
+        XCTAssertEqual(openedURLs.map(\.absoluteString), ["https://tokenshop.test/console"])
+        XCTAssertEqual(openedAgents.count, 1)
+
+        websiteWorks = false
+        client.simulateResponse(userInfo)
+        XCTAssertEqual(openedAgents.count, 2)
+
+        send(0.8, .claude, "c", site: "other.test", website: nil)
+        coordinator.flushWalletAlerts()
+        client.simulateResponse(try XCTUnwrap(client.deliveries.last?.userInfo))
+        XCTAssertEqual(openedAgents.last, [.claude], "no website configured")
+        XCTAssertEqual(openedURLs.count, 2)
+    }
+
+    func testAccountEmailIsOptInAndFallsBackToTheProviderName() {
+        func quota(_ remaining: Double, email: String?) -> Snapshot {
+            var snapshot = Snapshot.official("Claude Official", remaining, "5h", nil, Date(), windows: [
+                .init(kind: .fiveHour, remaining: remaining, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil)
+            ])
+            snapshot.notificationContext.accountEmail = email
+            return snapshot
+        }
+        XCTAssertFalse(coordinator.settings.showsAccountEmail)
+        coordinator.process(snapshot: quota(18, email: "me@example.com"), agent: .claude, providerID: "one")
+        coordinator.setShowsAccountEmail(true)
+        coordinator.process(snapshot: quota(18, email: "me@example.com"), agent: .claude, providerID: "two")
+        coordinator.process(snapshot: quota(18, email: nil), agent: .claude, providerID: "three")
+        XCTAssertEqual(client.deliveries.map(\.body), ["Claude Official", "me@example.com", "Claude Official"].map {
+            tr("notifications.quota_alert_body", arguments: ["20%", $0])
+        })
+    }
+
+    func testNewSettingsDecodeFromOlderAndUnknownData() throws {
+        var settings = BalanceNotificationSettings()
+        settings.showsAccountEmail = true
+        settings.balanceClickTarget = .website
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(BalanceNotificationSettings.self, from: data)
+        XCTAssertTrue(decoded.showsAccountEmail)
+        XCTAssertEqual(decoded.balanceClickTarget, .website)
+
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["showsAccountEmail"] = nil
+        object["balanceClickTarget"] = "future"
+        let older = try JSONDecoder().decode(BalanceNotificationSettings.self,
+                                             from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertFalse(older.showsAccountEmail)
+        XCTAssertEqual(older.balanceClickTarget, .agent)
     }
 }
 

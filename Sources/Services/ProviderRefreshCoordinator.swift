@@ -1300,19 +1300,17 @@ final class ProviderRefreshCoordinator {
                             amount: response.output.amount, unit: response.output.unit,
                             identity: identity, sampleSequence: sampleSequence, observedAt: self.now()
                         ), observation.accepted else { return }
-                        self.actions.notificationSnapshot?(
-                            client,
-                            source.id,
-                            .balance(
-                                source.name,
-                                observation.amount,
-                                observation.unit,
-                                query.websiteURL,
-                                observation.observedAt,
-                                progressPercentage: observation.displayProgress, recharge: observation.recharge,
-                                progressContext: observation.progressContext
-                            )
+                        var sample = Snapshot.balance(
+                            source.name,
+                            observation.amount,
+                            observation.unit,
+                            query.websiteURL,
+                            observation.observedAt,
+                            progressPercentage: observation.displayProgress, recharge: observation.recharge,
+                            progressContext: observation.progressContext
                         )
+                        sample.notificationContext = query.notificationContext
+                        self.actions.notificationSnapshot?(client, source.id, sample)
                         self.updateQuickSwitchSummary(
                             providerID: source.id,
                             client: client,
@@ -1532,6 +1530,7 @@ final class ProviderRefreshCoordinator {
                         recharge: observation.recharge,
                         progressContext: observation.progressContext
                     )
+                    balanceSnapshot.notificationContext = query.notificationContext
                     if client == .codex, includeNonOfficialResetState {
                         balanceSnapshot = self.snapshotWithNonOfficialResetState(balanceSnapshot,
                             providerID: providerID, configurationRevision: configurationRevision)

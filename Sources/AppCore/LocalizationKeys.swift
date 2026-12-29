@@ -190,6 +190,13 @@
     case notificationBalance = "notifications.balance_reminder"
     case notificationAgentSettings = "notifications.agent_settings"
     case notificationSendTest = "notifications.send_test"
+    case notificationSendTestDetail = "notifications.send_test_detail"
+    case notificationShowAccountEmail = "notifications.show_account_email"
+    case notificationShowAccountEmailDetail = "notifications.show_account_email_detail"
+    case notificationBalanceClick = "notifications.balance_click"
+    case notificationBalanceClickDetail = "notifications.balance_click_detail"
+    case notificationBalanceClickAgent = "notifications.balance_click_agent"
+    case notificationBalanceClickWebsite = "notifications.balance_click_website"
     case notificationGlobalDescription = "notifications.global_description"
     case notificationPauseDuration = "notifications.pause_duration"
     case notificationPauseNone = "notifications.pause_none"
@@ -1031,7 +1038,10 @@
         case .notificationSidebarTitle, .notificationPageTitle, .notificationQuotaReminders, .notificationPause,
              .notificationPermission, .notificationReminderRules, .notificationAlert,
              .notificationAlertAgain, .notificationFiveHour, .notificationSevenDay,
-             .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationGlobalDescription,
+             .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationSendTestDetail,
+             .notificationShowAccountEmail, .notificationShowAccountEmailDetail, .notificationBalanceClick,
+             .notificationBalanceClickDetail, .notificationBalanceClickAgent, .notificationBalanceClickWebsite,
+             .notificationGlobalDescription,
              .notificationPauseDuration, .notificationPauseNone, .notificationPauseOneHour,
              .notificationPauseToday, .notificationPermissionDisabled, .notificationOpenSystemSettings,
              .notificationGlobalRulesHint, .notificationResume:

@@ -45,6 +45,7 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
     private let providerName: String
     private let lock = NSLock()
     private var accountScope: String?
+    private var accountEmail: String?
     private var windows: [QuotaWindowKind: WindowState] = [:]
     private var order: [QuotaWindowKind] = []
 
@@ -61,8 +62,9 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
     }
 
     /// Forwards the official part of one merged display model.
-    func update(_ model: QuotaDisplayModel, accountScope: String?) {
+    func update(_ model: QuotaDisplayModel, accountScope: String?, accountEmail: String? = nil) {
         lock.withLock {
+            self.accountEmail = accountEmail
             if accountScope != self.accountScope {
                 self.accountScope = accountScope
                 windows = [:]
@@ -154,6 +156,7 @@ final class QuotaNotificationAdapter: QuotaNotificationSink {
             windows: quotaWindows
         )
         snapshot.notificationAccountScope = accountScope
+        snapshot.notificationContext.accountEmail = accountEmail
         return snapshot
     }
 }

@@ -183,6 +183,66 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(disabledRules.compactMap(\.quotaSliders).allSatisfy { !$0.firstSlider.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
     }
 
+    func testPauseSubtitleStaysDimmedWhileRemindersAreOff() throws {
+        let (coordinator, pages) = try notificationPages()
+        let page = pages.make()
+        let master = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSSwitch }.first)
+        let pause = try XCTUnwrap(
+            page.settingsSearchTarget(LocalizationKey.notificationPause.rawValue) as? SettingsRowView)
+        XCTAssertEqual(pause.detailLabel.textColor, .secondaryLabelColor)
+
+        master.state = .off
+        XCTAssertTrue(master.sendAction(master.action, to: master.target))
+        waitForNotificationUpdates(coordinator)
+        pages.refresh()
+        XCTAssertEqual(pause.detailLabel.textColor, .disabledControlTextColor)
+
+        master.state = .on
+        XCTAssertTrue(master.sendAction(master.action, to: master.target))
+        waitForNotificationUpdates(coordinator)
+        XCTAssertEqual(pause.detailLabel.textColor, .secondaryLabelColor)
+    }
+
+    func testReminderContentSettingsPersistAndFollowTheMasterSwitch() throws {
+        let (coordinator, pages) = try notificationPages()
+        let page = pages.make()
+        let switches = descendants(of: page).compactMap { $0 as? NSSwitch }
+        let email = try XCTUnwrap(switches.first { $0.identifier?.rawValue == "notification-account-email" })
+        let click = try XCTUnwrap(
+            page.settingsSearchTarget(LocalizationKey.notificationBalanceClick.rawValue) as? SettingsRowView)
+        let menu = try XCTUnwrap(descendants(of: click).compactMap { $0 as? NSPopUpButton }.first)
+        XCTAssertEqual(email.state, .off)
+        XCTAssertEqual(menu.indexOfSelectedItem, 0)
+
+        email.state = .on
+        XCTAssertTrue(email.sendAction(email.action, to: email.target))
+        menu.selectItem(at: 1)
+        XCTAssertTrue(menu.sendAction(menu.action, to: menu.target))
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(coordinator.settings.showsAccountEmail)
+        XCTAssertEqual(coordinator.settings.balanceClickTarget, .website)
+
+        switches[0].state = .off
+        XCTAssertTrue(switches[0].sendAction(switches[0].action, to: switches[0].target))
+        XCTAssertFalse(email.isEnabled)
+        XCTAssertFalse(menu.isEnabled)
+    }
+
+    func testProviderWithRemindersOffStillShowsItsLastBalance() throws {
+        let (coordinator, pages) = try notificationPages(providers: [
+            ProviderChoice(id: "known", name: "Known", isCurrent: true),
+            ProviderChoice(id: "unknown", name: "Unknown", isCurrent: false)
+        ])
+        coordinator.setProvidersEnabled(false, agent: .claude, providerIDs: ["known", "unknown"])
+        coordinator.process(snapshot: .balance("Known", 3.2, "USD", nil, Date()), agent: .claude, providerID: "known")
+        let page = pages.make()
+        pages.showAgent(.claude)
+        let subtitles = descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.map(\.subtitle)
+        XCTAssertEqual(subtitles, [
+            "\(tr(.notificationBalance)) $3.20 · \(tr("notifications.scope_off"))", tr("notifications.scope_off")
+        ])
+    }
+
     func testNotificationAgentRowHeightFollowsSubtitleWrapping() throws {
         let (_, pages) = try notificationPages()
         let page = pages.make()

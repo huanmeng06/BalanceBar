@@ -1,5 +1,15 @@
 import Foundation
 
+/// What a quota reminder needs beyond the displayed reading.
+struct SnapshotNotificationContext: Equatable {
+    /// Host that reports this balance. Together with an equal balance it marks
+    /// two API keys as drawing on the same wallet.
+    var walletSite: String?
+    /// The website the user configured for the provider, never its API address.
+    var websiteURL: URL?
+    var accountEmail: String?
+}
+
 struct LunaReserveQuota: Equatable {
     enum Status: Equatable {
         case loading
@@ -1133,6 +1143,7 @@ struct Snapshot: Equatable {
     /// Opaque identity of the account this official quota belongs to, so
     /// notification progress and stored samples never cross accounts.
     var notificationAccountScope: String? = nil
+    var notificationContext = SnapshotNotificationContext()
     let officialQuotaWindows: [OfficialQuotaWindow]
     let quotaPredictionContexts: [QuotaPredictionContext]
     let quotaPredictionAccountKey: String?

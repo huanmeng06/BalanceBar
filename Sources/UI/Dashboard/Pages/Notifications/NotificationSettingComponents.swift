@@ -968,56 +968,65 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 }
 
+/// The same card and row as every other setting, marked by an orange symbol
+/// tile. Only the tile carries the warning color.
 final class NotificationPermissionBanner: NSView {
     private let actionButton = NSButton(title: tr("notifications.component.openSettings"), target: nil, action: nil)
     var onAction: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        let icon = NSImageView(image: NSImage(systemSymbolName: "bell.slash", accessibilityDescription: nil) ?? NSImage())
-        icon.contentTintColor = .systemOrange
-        let title = notificationLabel(tr("notifications.component.permissionTitle"))
-        title.font = .systemFont(ofSize: 14, weight: .semibold)
-        let detail = notificationLabel(tr("notifications.component.permissionBody"), wraps: true)
-        detail.font = .systemFont(ofSize: 12)
-        detail.textColor = .secondaryLabelColor
-        let text = NSStackView(views: [title, detail])
-        text.orientation = .vertical
-        text.alignment = .leading
-        text.spacing = 3
+        actionButton.bezelStyle = .rounded
         actionButton.target = self
         actionButton.action = #selector(performAction)
-        let stack = NSStackView(views: [icon, text, actionButton])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        updateBackgroundColor()
+        let row = SettingsRowView(
+            searchID: .notificationPermission,
+            title: tr("notifications.component.permissionTitle"),
+            detail: tr("notifications.component.permissionBody"),
+            accessoryView: actionButton,
+            leadingAccessory: NotificationSymbolTile(symbolName: "bell.slash.fill", color: .systemOrange)
+        )
+        let card = SettingsSectionView(title: "", contentViews: [row])
+        card.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(card)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
+            card.leadingAnchor.constraint(equalTo: leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor),
+            card.topAnchor.constraint(equalTo: topAnchor),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 
     required init?(coder: NSCoder) { nil }
     @objc private func performAction() { onAction?() }
+}
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateBackgroundColor()
+/// White symbol on a colored rounded square, as in System Settings.
+private final class NotificationSymbolTile: NSView {
+    private static let side: CGFloat = 26
+    private let color: NSColor
+
+    init(symbolName: String, color: NSColor) {
+        self.color = color
+        super.init(frame: .zero)
+        let symbol = NSImageView(image: NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) ?? NSImage())
+        symbol.symbolConfiguration = .init(pointSize: 14, weight: .medium)
+        symbol.contentTintColor = .white
+        symbol.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(symbol)
+        setAccessibilityElement(false)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: Self.side),
+            symbol.centerXAnchor.constraint(equalTo: centerXAnchor),
+            symbol.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
     }
 
-    private func updateBackgroundColor() {
-        let highContrastAppearances: [NSAppearance.Name] = [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ||
-            appearance.map { highContrastAppearances.contains($0.name) } == true ||
-            highContrastAppearances.contains(effectiveAppearance.name)
-        layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(highContrast ? 0.28 : 0.12).cgColor
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        color.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 }
 

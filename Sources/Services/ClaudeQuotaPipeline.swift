@@ -795,7 +795,8 @@ final class ClaudeQuotaPipeline {
             refreshing = false
             lastSuccessAt = nil
         }
-        adapter?.update(engine.displayModel, accountScope: Self.accountScope(for: change.identity))
+        adapter?.update(engine.displayModel, accountScope: Self.accountScope(for: change.identity),
+                        accountEmail: change.identity?.email)
         publish()
         if change.identity != nil { requestForNewAccount() }
     }
@@ -1409,7 +1410,7 @@ final class ClaudeQuotaPipeline {
         }
         if !readings.isEmpty { lock.withLock { officialReadSinceActivation = true } }
         noteOfficialWindowMarks(readings, at: delivery.receivedAt)
-        adapter?.update(engine.displayModel, accountScope: Self.accountScope(for: account))
+        adapter?.update(engine.displayModel, accountScope: Self.accountScope(for: account), accountEmail: account.email)
         return nil
     }
 

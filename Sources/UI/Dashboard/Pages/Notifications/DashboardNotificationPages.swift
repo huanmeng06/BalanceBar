@@ -175,7 +175,6 @@ final class DashboardNotificationPages: NSObject {
     private func makeRootPage() -> NSView {
         let settings = coordinator.settings
         let banner = NotificationPermissionBanner()
-        banner.settingsSearchID = LocalizationKey.notificationPermission.rawValue
         banner.onAction = { [weak self] in self?.coordinator.openSystemSettings() }
         banner.isHidden = coordinator.permissionState != .denied
         permissionBanner = banner
@@ -213,11 +212,32 @@ final class DashboardNotificationPages: NSObject {
         let testNotification = SettingsRowView(
             searchID: .notificationSendTest,
             title: tr(.notificationSendTest),
-            detail: tr("notifications.send_test_detail"),
+            detail: tr(.notificationSendTestDetail),
             accessoryView: sendTest
         )
 
-        sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "", contentViews: [globalRow, pause, testNotification]))
+        let showEmail = makeSwitch(title: tr(.notificationShowAccountEmail), identifier: "notification-account-email",
+                                   isOn: settings.showsAccountEmail, action: #selector(accountEmailToggle))
+        let emailRow = SettingsRowView(
+            searchID: .notificationShowAccountEmail, title: tr(.notificationShowAccountEmail),
+            detail: tr(.notificationShowAccountEmailDetail), accessoryView: showEmail
+        )
+        let clickMenu = DashboardSettingsComponents.makePopUpButton(
+            items: [.init(title: tr(.notificationBalanceClickAgent),
+                          representedObject: BalanceNotificationClickTarget.agent.rawValue),
+                    .init(title: tr(.notificationBalanceClickWebsite),
+                          representedObject: BalanceNotificationClickTarget.website.rawValue)],
+            selectedIndex: settings.balanceClickTarget == .website ? 1 : 0,
+            target: self, action: #selector(balanceClickSelected(_:))
+        )
+        clickMenu.setAccessibilityLabel(tr(.notificationBalanceClick))
+        let clickRow = SettingsRowView(
+            searchID: .notificationBalanceClick, title: tr(.notificationBalanceClick),
+            detail: tr(.notificationBalanceClickDetail), accessoryView: clickMenu
+        )
+
+        sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "",
+                                            contentViews: [globalRow, pause, emailRow, clickRow, testNotification]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
@@ -245,8 +265,8 @@ final class DashboardNotificationPages: NSObject {
         let agents = SettingsSectionView(searchID: .notificationAgentSettings, title: tr(.notificationAgentSettings), contentViews: rows)
         sections.append(agents)
         applyScopeEnabled = { [weak self] enabled in
-            pause.setDependencyEnabled(enabled)
-            testNotification.setDependencyEnabled(enabled)
+            [pause, emailRow, clickRow, testNotification].forEach { $0.setDependencyEnabled(enabled) }
+            self?.updatePausePresentation()
             sendTest.isEnabled = enabled && self?.testNotificationPermissionEnabled == true
             rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
             rules.footnoteLabel?.textColor = enabled ? .secondaryLabelColor : .disabledControlTextColor
@@ -481,12 +501,26 @@ final class DashboardNotificationPages: NSObject {
         )
     }
 
+    private func readings(_ descriptors: [BalanceNotificationResourceDescriptor]) -> [String] {
+        descriptors.map { descriptor in
+            let name: String
+            switch descriptor.key.resourceID {
+            case "five-hour": name = tr("notifications.five_hour_short")
+            case "weekly": name = tr("notifications.seven_day_short")
+            default: name = resourceTitle(descriptor)
+            }
+            return "\(name) \(currentText(descriptor))"
+        }
+    }
+
     private func updateProviderSubtitle(_ row: NotificationProviderDisclosureRow, agent: BalanceNotificationAgent,
                                         providerID: String) {
         guard let (descriptors, stale, custom) = providerPresentation[providerID] else { return }
         row.subtitleUsesWarningColor = row.isOn && stale
         if !row.isOn {
-            row.subtitle = tr("notifications.scope_off")
+            // Off only stops reminders: a reading that is already here stays visible.
+            row.subtitle = (readings(descriptors.filter { $0.value != nil }) + [tr("notifications.scope_off")])
+                .joined(separator: " · ")
         } else if stale {
             let reason = providerFailureReason(agent: agent, providerID: providerID)
             let onlyQuota = descriptors.count == 1 && descriptors[0].kind == .quotaPercent ? resourceTitle(descriptors[0]) : nil
@@ -498,16 +532,7 @@ final class DashboardNotificationPages: NSObject {
             let summaries = waiting
                 // Several resources are named below. A lone one is named only here.
                 ? (descriptors.count == 1 ? [resourceTitle(descriptors[0])] : []) + [tr("notifications.provider_refreshing")]
-                : descriptors.map { descriptor in
-                    let value = currentText(descriptor)
-                    let name: String
-                    switch descriptor.key.resourceID {
-                    case "five-hour": name = tr("notifications.five_hour_short")
-                    case "weekly": name = tr("notifications.seven_day_short")
-                    default: name = resourceTitle(descriptor)
-                    }
-                    return "\(name) \(value)"
-                }
+                : readings(descriptors)
             let source = custom ? tr("notifications.provider_custom")
                 : descriptors.count == 1 && borrowsFiveHourDefault(descriptors[0])
                 ? tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)]) : tr("notifications.follows_default")
@@ -676,6 +701,19 @@ final class DashboardNotificationPages: NSObject {
         coordinator.performAsync { coordinator.setAgentEnabled(enabled, agent: agent) }
     }
 
+    @objc private func accountEmailToggle(_ sender: NSSwitch) {
+        let shows = sender.state == .on
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.setShowsAccountEmail(shows) }
+    }
+
+    @objc private func balanceClickSelected(_ menu: NSPopUpButton) {
+        guard let target = (menu.selectedItem?.representedObject as? String)
+            .flatMap(BalanceNotificationClickTarget.init(rawValue:)) else { return }
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.setBalanceClickTarget(target) }
+    }
+
     @objc private func openCCSwitch() { configuration.openCCSwitch() }
 
     @objc private func sendTestNotification() {
@@ -739,12 +777,13 @@ final class DashboardNotificationPages: NSObject {
             copy.append(NSAttributedString(attachment: icon))
             copy.append(NSAttributedString(string: " " + tr("notifications.pause_status",
                                                               arguments: [date])))
-            copy.addAttribute(.foregroundColor, value: NSColor.systemOrange, range: NSRange(location: 0, length: copy.length))
+            copy.addAttribute(.foregroundColor, value: pauseRow.dependencyEnabled ? NSColor.systemOrange : .disabledControlTextColor,
+                              range: NSRange(location: 0, length: copy.length))
             pauseRow.detailLabel.attributedStringValue = copy
         } else {
             if deadline != nil { resumePause() }
             pauseRow.detailLabel.stringValue = tr(.notificationPauseDuration)
-            pauseRow.detailLabel.textColor = .secondaryLabelColor
+            pauseRow.detailLabel.textColor = pauseRow.dependencyEnabled ? .secondaryLabelColor : .disabledControlTextColor
             pauseMenu?.selectItem(at: 0)
         }
         DashboardKeyViewLoop.invalidate(pauseRow.window)

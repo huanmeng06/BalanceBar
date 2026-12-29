@@ -175,6 +175,10 @@ struct DashboardSettingsIndex {
             row(.notificationQuotaReminders, .notificationGlobalDescription)
             row(.notificationPause, .notificationPauseDuration,
                 keywords: [.notificationPauseNone, .notificationPauseOneHour, .notificationPauseToday, .notificationResume])
+            row(.notificationShowAccountEmail, .notificationShowAccountEmailDetail)
+            row(.notificationBalanceClick, .notificationBalanceClickDetail,
+                keywords: [.notificationBalanceClickAgent, .notificationBalanceClickWebsite])
+            row(.notificationSendTest, .notificationSendTestDetail)
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)
             heading(.notificationReminderRules)

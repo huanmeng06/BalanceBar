@@ -312,7 +312,9 @@ enum BalanceNotificationThresholdEvaluator {
                         unit: rule.unit,
                         resourceTitle: resourceTitle,
                         providerName: providerName,
-                        threshold: rule.firstThreshold
+                        // One drop can pass both lines; name the lowest one.
+                        threshold: secondActive && value <= rule.secondThreshold
+                            ? min(rule.firstThreshold, rule.secondThreshold) : rule.firstThreshold
                     ),
                     recovered: false
                 )
@@ -372,6 +374,31 @@ enum BalanceNotificationThresholdEvaluator {
         case .balance:
             return base + max(0.01, base * 0.05)
         }
+    }
+}
+
+/// What clicking a balance reminder opens. Official quota reminders have no
+/// provider website and always open the Agent.
+enum BalanceNotificationClickTarget: String, Codable {
+    case agent
+    case website
+}
+
+/// Money as the settings pages and the notifications both write it.
+enum BalanceNotificationAmount {
+    static func symbol(for unit: String?) -> String {
+        switch unit?.uppercased() {
+        case nil, "", "$", "USD": "$"
+        case "CNY", "RMB", "¥": "¥"
+        case "€", "£": unit ?? ""
+        default: unit ?? ""
+        }
+    }
+
+    static func text(_ value: Double, unit: String?, fixedDecimals: Bool = false) -> String {
+        let amount = fixedDecimals || value.rounded() != value ? String(format: "%.2f", value) : String(format: "%.0f", value)
+        let symbol = symbol(for: unit)
+        return ["$", "¥", "€", "£"].contains(symbol) ? "\(symbol)\(amount)" : "\(amount) \(symbol)"
     }
 }
 
@@ -435,6 +462,9 @@ struct BalanceNotificationSettings: Codable, Equatable {
     var pauseUntil: Date?
     /// Preserves whether the user chose a fixed duration or local-day pause.
     var pauseMode: BalanceNotificationPauseMode?
+    /// Off by default: banners appear unasked, also while sharing the screen.
+    var showsAccountEmail = false
+    var balanceClickTarget = BalanceNotificationClickTarget.agent
 
     private enum CodingKeys: String, CodingKey {
         case globalEnabled
@@ -454,6 +484,8 @@ struct BalanceNotificationSettings: Codable, Equatable {
         case parkedProgress
         case pauseUntil
         case pauseMode
+        case showsAccountEmail
+        case balanceClickTarget
     }
 
     init() {}
@@ -478,6 +510,8 @@ struct BalanceNotificationSettings: Codable, Equatable {
         localOfficialAdoptedAgents = try container.decodeIfPresent([String].self, forKey: .localOfficialAdoptedAgents) ?? []
         parkedProgress = try container.decodeIfPresent([String: BalanceNotificationProgress].self, forKey: .parkedProgress) ?? [:]
         pauseUntil = try container.decodeIfPresent(Date.self, forKey: .pauseUntil)
+        showsAccountEmail = try container.decodeIfPresent(Bool.self, forKey: .showsAccountEmail) ?? false
+        balanceClickTarget = (try? container.decodeIfPresent(BalanceNotificationClickTarget.self, forKey: .balanceClickTarget)) ?? .agent
         if let rawMode = try? container.decode(String.self, forKey: .pauseMode) {
             pauseMode = BalanceNotificationPauseMode(rawValue: rawMode)
         }

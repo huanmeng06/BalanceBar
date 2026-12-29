@@ -1128,13 +1128,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 self.dashboardComposition.refreshNotificationsPage()
             }
         }
-        notificationCoordinator.onOpenAgent = { [weak self] agent in
-            guard let self else { return }
-            DispatchQueue.main.async {
-                if let client = agent.assistantClient {
-                    self.currentAgentOpener.open(client: client)
-                }
+        notificationCoordinator.onOpenAgent = { [weak self] agents in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let clients = agents.compactMap(\.assistantClient)
+                guard let client = clients.contains(self.activeClient) ? self.activeClient : clients.first else { return }
+                self.currentAgentOpener.open(client: client)
             }
+        }
+        notificationCoordinator.currentProviderID = { [weak self] agent in
+            guard let self, let client = agent.assistantClient else { return nil }
+            return self.currentProviderResolver.resolve(client)?.provider?.id
         }
         notificationCoordinator.onOpenNotificationSettings = { [weak self] route in
             DispatchQueue.main.async { [weak self] in

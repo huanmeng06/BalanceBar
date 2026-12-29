@@ -1004,7 +1004,7 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
-        let notifications = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        let notifications = BalanceNotificationCoordinator(defaults: defaults, client: client, walletAlertDelay: 0)
         let providerID = LocalOfficialProvider.id(for: .codex)
         notifications.setGlobalEnabled(true)
         let target = try XCTUnwrap(notifications.monitoredNotificationTargets().first { $0.client == .codex })
@@ -1980,7 +1980,8 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         }
         let notifications = BalanceNotificationCoordinator(
             defaults: defaults,
-            client: notificationClient
+            client: notificationClient,
+            walletAlertDelay: 0
         )
         notifications.setGlobalEnabled(true)
         notifications.setAgentEnabled(true, agent: .claude)
@@ -2103,7 +2104,8 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         }
         let notifications = BalanceNotificationCoordinator(
             defaults: defaults,
-            client: notificationClient
+            client: notificationClient,
+            walletAlertDelay: 0
         )
         notifications.setGlobalEnabled(true)
         notifications.setAgentEnabled(true, agent: .claude)
@@ -4979,7 +4981,7 @@ extension ProviderRefreshCoordinatorTests {
         let suite = "PR508.Notifications.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        let notifications = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        let notifications = BalanceNotificationCoordinator(defaults: defaults, client: client, walletAlertDelay: 0)
         let enable = {
             notifications.setGlobalEnabled(true)
             notifications.setAgentEnabled(true, agent: agent)

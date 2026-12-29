@@ -180,19 +180,10 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
 
     static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
 
-    static func balanceSymbol(for unit: String?) -> String {
-        switch unit?.uppercased() {
-        case nil, "", "$", "USD": "$"
-        case "CNY", "RMB", "¥": "¥"
-        case "€", "£": unit ?? ""
-        default: unit ?? ""
-        }
-    }
+    static func balanceSymbol(for unit: String?) -> String { BalanceNotificationAmount.symbol(for: unit) }
 
     static func balance(_ value: Double, unit: String?, fixedDecimals: Bool = false) -> String {
-        let amount = fixedDecimals || value.rounded() != value ? String(format: "%.2f", value) : String(format: "%.0f", value)
-        let symbol = balanceSymbol(for: unit)
-        return ["$", "¥", "€", "£"].contains(symbol) ? "\(symbol)\(amount)" : "\(amount) \(symbol)"
+        BalanceNotificationAmount.text(value, unit: unit, fixedDecimals: fixedDecimals)
     }
 
     func highlight() {
