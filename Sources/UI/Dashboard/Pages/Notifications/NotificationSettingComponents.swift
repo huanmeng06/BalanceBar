@@ -391,6 +391,8 @@ final class NotificationProviderMessages: NSStackView, NotificationProviderRowCo
 final class NotificationAgentNavigationRow: NSView {
     private let detail = notificationLabel("", wraps: true)
     private let agentTitle: String
+    private var committedSubtitleHeight: CGFloat = 0
+    private var heightCommitIsScheduled = false
     var onOpen: (() -> Void)?
     var isEnabled = true {
         didSet { setAccessibilityEnabled(isEnabled) }
@@ -399,6 +401,27 @@ final class NotificationAgentNavigationRow: NSView {
     func setSubtitle(_ subtitle: NSAttributedString) {
         detail.attributedStringValue = subtitle
         setAccessibilityLabel("\(agentTitle), \(subtitle.string)")
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        scheduleSubtitleHeightCommit()
+    }
+
+    /// The section caches its measured height, so it must hear when the subtitle starts or stops
+    /// wrapping. Deferred because invalidating inside layout() can loop the constraint pass.
+    private func scheduleSubtitleHeightCommit() {
+        guard !heightCommitIsScheduled else { return }
+        heightCommitIsScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            heightCommitIsScheduled = false
+            let height = detail.frame.height
+            guard abs(height - committedSubtitleHeight) > 0.5 else { return }
+            committedSubtitleHeight = height
+            SettingsSectionView.enclosing(self)?.cardView.invalidateHostedSettingsRowHeight()
+        }
     }
 
     init(agent: BalanceNotificationAgent, subtitle: String) {
