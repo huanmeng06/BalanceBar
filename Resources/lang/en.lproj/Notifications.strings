@@ -101,3 +101,7 @@
 "notifications.balance_click_agent" = "Open Agent";
 "notifications.balance_click_website" = "Open provider website";
 "notifications.provider_no_data" = "No data yet";
+"notifications.component.firstLineAt" = "First reminder: %1$@";
+"notifications.component.firstLineOff" = "First: off";
+"notifications.component.secondLineAt" = "Second reminder: %1$@";
+"notifications.component.secondLineOff" = "Second: off";

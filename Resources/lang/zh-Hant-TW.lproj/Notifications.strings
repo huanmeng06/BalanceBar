@@ -101,3 +101,7 @@
 "notifications.balance_click_agent" = "打開 Agent";
 "notifications.balance_click_website" = "打開服務商網站";
 "notifications.provider_no_data" = "暫無資料";
+"notifications.component.firstLineAt" = "第一次提醒：%1$@";
+"notifications.component.firstLineOff" = "第一次：不提醒";
+"notifications.component.secondLineAt" = "第二次提醒：%1$@";
+"notifications.component.secondLineOff" = "第二次：不提醒";

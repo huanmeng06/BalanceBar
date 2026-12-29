@@ -101,3 +101,7 @@
 "notifications.balance_click_agent" = "Agent 열기";
 "notifications.balance_click_website" = "제공업체 웹사이트 열기";
 "notifications.provider_no_data" = "아직 데이터 없음";
+"notifications.component.firstLineAt" = "첫 번째 알림: %1$@";
+"notifications.component.firstLineOff" = "첫 번째: 알림 안 함";
+"notifications.component.secondLineAt" = "두 번째 알림: %1$@";
+"notifications.component.secondLineOff" = "두 번째: 알림 안 함";

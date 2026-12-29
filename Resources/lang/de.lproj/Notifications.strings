@@ -101,3 +101,7 @@
 "notifications.balance_click_agent" = "Agent öffnen";
 "notifications.balance_click_website" = "Website des Anbieters öffnen";
 "notifications.provider_no_data" = "Noch keine Daten";
+"notifications.component.firstLineAt" = "Erste Warnung: %1$@";
+"notifications.component.firstLineOff" = "Erste: aus";
+"notifications.component.secondLineAt" = "Zweite Warnung: %1$@";
+"notifications.component.secondLineOff" = "Zweite: aus";

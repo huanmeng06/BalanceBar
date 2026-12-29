@@ -255,17 +255,23 @@ final class DashboardAccessibilityTests: XCTestCase {
             slider.doubleValue = value
             XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
         }
-        func legend() -> [String] {
-            descendants(of: sliders, as: NSTextField.self).map(\.stringValue).filter { $0.hasPrefix("●") }
+        let track = try XCTUnwrap(descendant(in: sliders, as: QuotaColorThresholdSlider.self))
+        func bubbles() -> [String] {
+            zip([QuotaProgressColor.orange, .red], [first, second]).map { color, thumb in
+                track.bubbleText?(color, Int(thumb.doubleValue)) ?? ""
+            }
         }
-        func expectedLegend(_ first: String, _ second: String) -> [String] {
-            ["● \(tr(.notificationAlert)) \(first)", "● \(tr(.notificationAlertAgain)) \(second)"]
+        func expected(_ first: Int, _ second: Int) -> [String] {
+            [QuotaThresholdSliders.bubbleText(.orange, first), QuotaThresholdSliders.bubbleText(.red, second)]
         }
+        XCTAssertEqual(tr("notifications.component.firstLineAt", arguments: ["20%"], language: .simplifiedChinese), "第一次提醒：20%")
+        XCTAssertEqual(tr("notifications.component.secondLineOff", language: .simplifiedChinese), "第二次：不提醒")
+        XCTAssertTrue(descendants(of: sliders, as: NSTextField.self).isEmpty, "values live in the bubbles")
         let off = tr("notifications.component.offPlaceholder")
 
         // Older versions could save values between two stops.
         row.apply(first: 18, second: 17, detail: "42%", canRestore: true)
-        XCTAssertEqual(legend(), expectedLegend("18%", "17%"))
+        XCTAssertEqual(bubbles(), expected(18, 17), "saved values are shown exactly")
         XCTAssertTrue(changes.isEmpty)
         drag(first, 40)
         XCTAssertEqual(changes, [[40, 17]], "the untouched line keeps its saved value")
@@ -280,15 +286,46 @@ final class DashboardAccessibilityTests: XCTestCase {
         drag(first, 100)
         XCTAssertEqual(changes.last, [100, 5])
         drag(second, 0)
-        XCTAssertEqual(legend(), expectedLegend("100%", off))
+        XCTAssertEqual(bubbles(), expected(100, 0))
         drag(first, 0)
         XCTAssertEqual(changes.last, [0, 0])
-        XCTAssertEqual(legend(), expectedLegend(off, off))
+        XCTAssertEqual(bubbles(), expected(0, 0))
         XCTAssertEqual(first.accessibilityValueDescription(), off)
         let count = changes.count
         drag(second, 50)
         XCTAssertEqual(changes.count, count, "there is no second reminder without a first one")
         XCTAssertEqual(second.doubleValue, 0)
+    }
+
+    func testHoveringAReminderKnobShowsItsLineAndLeavingHidesIt() throws {
+        let sliders = QuotaThresholdSliders(title: "Quota")
+        sliders.apply(first: 60, second: 10)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 90), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        sliders.frame = NSRect(x: 0, y: 0, width: 520, height: 60)
+        window.contentView?.addSubview(sliders)
+        ApplicationWindowPresentation.presentInBackground(window)
+        defer { window.close() }
+        window.layoutIfNeeded()
+        let track = try XCTUnwrap(descendant(in: sliders, as: QuotaColorThresholdSlider.self))
+        func center(_ thumb: NSSlider) throws -> NSPoint {
+            let knob = try XCTUnwrap(thumb.cell as? NSSliderCell).knobRect(flipped: thumb.isFlipped)
+            return thumb.convert(NSPoint(x: knob.midX, y: knob.midY), to: track)
+        }
+        track.updateHover(at: try center(sliders.firstSlider))
+        XCTAssertEqual(track.debugTooltipColor, .orange)
+        XCTAssertEqual(track.debugTooltipText, QuotaThresholdSliders.bubbleText(.orange, 60))
+        track.updateHover(at: try center(sliders.secondSlider))
+        XCTAssertEqual(track.debugTooltipColor, .red)
+        XCTAssertEqual(track.debugTooltipText, QuotaThresholdSliders.bubbleText(.red, 10))
+        track.updateHover(at: NSPoint(x: track.bounds.midX - 60, y: track.bounds.midY))
+        XCTAssertNil(track.debugTooltipColor)
+        track.updateHover(at: try center(sliders.firstSlider))
+        track.updateHover(at: nil)
+        XCTAssertNil(track.debugTooltipColor)
+        sliders.setProviderRowEnabled(false)
+        track.updateHover(at: try center(sliders.firstSlider))
+        XCTAssertNil(track.debugTooltipColor)
     }
 
     func testClickOnTwoReminderKnobsAtZeroMovesTheFirstLine() throws {
@@ -438,7 +475,6 @@ final class DashboardAccessibilityTests: XCTestCase {
         let slider = try XCTUnwrap(descendant(in: quota, as: QuotaColorThresholdSlider.self))
         let track = slider.convert(slider.bounds, to: quota)
         let title = try frame(quota) { $0 == "Quota" }
-        XCTAssertEqual(try frame(quota) { $0.hasPrefix("●") }.minX, title.minX, accuracy: 0.5)
         XCTAssertEqual(track.minX, title.minX, accuracy: 2.5)
         XCTAssertEqual(track.maxX, try frame(balance) { $0 == "5.00" }.maxX, accuracy: 2.5)
         let labels = try [LocalizationKey.notificationAlert, .notificationAlertAgain].map { key in try frame(balance) { $0 == tr(key) }.minX }
