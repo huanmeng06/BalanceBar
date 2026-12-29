@@ -433,12 +433,7 @@ final class QuotaColorThresholdSlider: NSControl {
     var onChange: ((QuotaProgressColorConfiguration) -> Void)?
     /// Names a boundary for VoiceOver. The default is its color.
     var boundaryLabel: ((QuotaProgressColor) -> String)? { didSet { synchronizeBoundarySliders() } }
-    /// What the bubble says about a boundary. The default is only its value.
-    var bubbleText: ((QuotaProgressColor, Int) -> String)?
-    /// Also shows the bubble while the pointer rests on a knob.
-    var showsBubbleOnHover = false { didSet { updateTrackingAreas() } }
-    private var hoverArea: NSTrackingArea?
-    /// VoiceOver text of a value, and the bubble's unless `bubbleText` is set.
+    /// The bubble and VoiceOver text of a value.
     var valueText: (Int) -> String = { "\($0)%" } { didSet { synchronizeBoundarySliders() } }
     var configuration: QuotaProgressColorConfiguration {
         get { configurationStorage }
@@ -1023,7 +1018,7 @@ final class QuotaColorThresholdSlider: NSControl {
     private func updatePopoverAnchor(for color: QuotaProgressColor, value: Int? = nil) {
         guard let rect = knobRect(for: color) else { dismissPopover(); return }
         let displayValue = axisValue(value ?? configurationStorage.boundary(after: color) ?? 0)
-        let text = bubbleText?(color, displayValue) ?? valueText(displayValue)
+        let text = valueText(displayValue)
         if popoverLabel.stringValue != text {
             popoverLabel.stringValue = text
             let labelSize = popoverLabel.fittingSize
@@ -1035,47 +1030,12 @@ final class QuotaColorThresholdSlider: NSControl {
     /// Keeps the bubble through a quick click's glide instead of flashing it.
     private func dismissPopoverAfterLinger() {
         guard popover.isShown else { return dismissPopover() }
-        let dismissal = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            if let window = self.window { self.updateHover(at: self.convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
-            if self.hoveredColor == nil { self.dismissPopover() }
-        }
+        let dismissal = DispatchWorkItem { [weak self] in self?.dismissPopover() }
         pendingPopoverDismissal = dismissal
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.popoverLingerAfterTracking, execute: dismissal)
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        hoverArea = nil
-        guard showsBubbleOnHover else { return }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
-        updateHover(at: convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        updateHover(at: nil)
-    }
-
-    private var hoveredColor: QuotaProgressColor?
-
-    func updateHover(at point: NSPoint?) {
-        guard showsBubbleOnHover, trackingColor == nil else { return }
-        let color = isEnabled ? point.flatMap(hitThumb) : nil
-        guard color != hoveredColor else { return }
-        hoveredColor = color
-        if let color { presentPopover(for: color) } else { dismissPopover() }
-    }
-
     private func dismissPopover() {
-        hoveredColor = nil
         pendingPopoverDismissal?.cancel()
         pendingPopoverDismissal = nil
         activePopoverColor = nil

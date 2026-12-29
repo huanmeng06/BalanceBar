@@ -101,7 +101,3 @@
 "notifications.balance_click_agent" = "Открыть Agent";
 "notifications.balance_click_website" = "Открыть сайт провайдера";
 "notifications.provider_no_data" = "Данных пока нет";
-"notifications.component.firstLineAt" = "Первое оповещение: %1$@";
-"notifications.component.firstLineOff" = "Первое: выкл.";
-"notifications.component.secondLineAt" = "Второе оповещение: %1$@";
-"notifications.component.secondLineOff" = "Второе: выкл.";

@@ -101,7 +101,3 @@
 "notifications.balance_click_agent" = "Agent を開く";
 "notifications.balance_click_website" = "プロバイダの Web サイトを開く";
 "notifications.provider_no_data" = "データはまだありません";
-"notifications.component.firstLineAt" = "1 回目の通知：%1$@";
-"notifications.component.firstLineOff" = "1 回目：通知しない";
-"notifications.component.secondLineAt" = "2 回目の通知：%1$@";
-"notifications.component.secondLineOff" = "2 回目：通知しない";

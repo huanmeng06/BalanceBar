@@ -101,7 +101,3 @@
 "notifications.balance_click_agent" = "Abrir o Agent";
 "notifications.balance_click_website" = "Abrir o site do provedor";
 "notifications.provider_no_data" = "Ainda sem dados";
-"notifications.component.firstLineAt" = "Primeiro aviso: %1$@";
-"notifications.component.firstLineOff" = "Primeiro: desativado";
-"notifications.component.secondLineAt" = "Segundo aviso: %1$@";
-"notifications.component.secondLineOff" = "Segundo: desativado";
