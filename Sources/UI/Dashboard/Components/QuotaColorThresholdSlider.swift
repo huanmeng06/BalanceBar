@@ -435,6 +435,11 @@ final class QuotaColorThresholdSlider: NSControl {
     var boundaryLabel: ((QuotaProgressColor) -> String)? { didSet { synchronizeBoundarySliders() } }
     /// The bubble and VoiceOver text of a value.
     var valueText: (Int) -> String = { "\($0)%" } { didSet { synchronizeBoundarySliders() } }
+    /// Turned off where the page already writes the value above each knob.
+    var showsValueBubble = true
+    /// Reports every knob center in this view's coordinates, also while AppKit animates a knob.
+    var onKnobCentersChange: (([QuotaProgressColor: CGFloat]) -> Void)?
+    private var reportedKnobCenters: [QuotaProgressColor: CGFloat] = [:]
     var configuration: QuotaProgressColorConfiguration {
         get { configurationStorage }
         set { applyExternalConfiguration(newValue.normalized()) }
@@ -638,6 +643,7 @@ final class QuotaColorThresholdSlider: NSControl {
             guard let self else { return }
             self.hideNativeBars()
             self.keepColorTrackOnKnobs()
+            self.reportKnobCenters()
             self.keepPopoverOnKnob()
             // Only while the native knob can still be animating.
             if self.trackingColor != nil || ProcessInfo.processInfo.systemUptime < self.hidesNativeBarsInLayoutUntil {
@@ -658,6 +664,16 @@ final class QuotaColorThresholdSlider: NSControl {
         guard activeBoundaries.map({ knobRect(for: $0.0)?.midX }) != drawnBoundaryCenters else { return }
         trackView.needsDisplay = true
         trackView.displayIfNeeded()
+    }
+
+    private func reportKnobCenters() {
+        guard let onKnobCentersChange else { return }
+        let centers = Dictionary(uniqueKeysWithValues: activeBoundaries.compactMap { color, _ in
+            stableKnobCenter(for: color).map { (color, $0) }
+        })
+        guard centers != reportedKnobCenters else { return }
+        reportedKnobCenters = centers
+        onKnobCentersChange(centers)
     }
 
     /// The native knob glides to a clicked value, so the bubble follows the
@@ -739,6 +755,7 @@ final class QuotaColorThresholdSlider: NSControl {
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
         if let activePopoverColor { updatePopoverAnchor(for: activePopoverColor) }
+        reportKnobCenters()
         invalidateVisuals()
     }
 
@@ -822,6 +839,7 @@ final class QuotaColorThresholdSlider: NSControl {
         focusedColor = color
         trackingColor = color
         invalidateVisuals()
+        guard showsValueBubble else { return }
         activePopoverColor = color
         presentPopover(for: color)
     }
@@ -854,7 +872,7 @@ final class QuotaColorThresholdSlider: NSControl {
         } else {
             updateInteractionAccessibility(for: color, value: actual)
         }
-        if trackingColor == color {
+        if trackingColor == color, showsValueBubble {
             updatePopoverAnchor(for: color, value: actual)
         }
         invalidateVisuals()

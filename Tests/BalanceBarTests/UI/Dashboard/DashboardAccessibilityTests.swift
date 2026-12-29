@@ -255,17 +255,17 @@ final class DashboardAccessibilityTests: XCTestCase {
             slider.doubleValue = value
             XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
         }
-        func legend() -> [String] {
-            descendants(of: sliders, as: NSTextField.self).map(\.stringValue).filter { $0.hasPrefix("●") }
+        func captions() -> [String] {
+            [sliders.captions.text(for: .orange), sliders.captions.text(for: .red)]
         }
-        func expectedLegend(_ first: String, _ second: String) -> [String] {
-            ["● \(tr(.notificationAlert)) \(first)", "● \(tr(.notificationAlertAgain)) \(second)"]
+        func expectedCaptions(_ first: String, _ second: String) -> [String] {
+            ["\(tr(.notificationAlert)) \(first)", "\(tr(.notificationAlertAgain)) \(second)"]
         }
         let off = tr("notifications.component.offPlaceholder")
 
         // Older versions could save values between two stops.
         row.apply(first: 18, second: 17, detail: "42%", canRestore: true)
-        XCTAssertEqual(legend(), expectedLegend("18%", "17%"))
+        XCTAssertEqual(captions(), expectedCaptions("18%", "17%"))
         XCTAssertTrue(changes.isEmpty)
         drag(first, 40)
         XCTAssertEqual(changes, [[40, 17]], "the untouched line keeps its saved value")
@@ -280,15 +280,64 @@ final class DashboardAccessibilityTests: XCTestCase {
         drag(first, 100)
         XCTAssertEqual(changes.last, [100, 5])
         drag(second, 0)
-        XCTAssertEqual(legend(), expectedLegend("100%", off))
+        XCTAssertEqual(captions(), ["\(tr(.notificationAlert)) 100%", tr("notifications.component.secondOff")])
         drag(first, 0)
         XCTAssertEqual(changes.last, [0, 0])
-        XCTAssertEqual(legend(), expectedLegend(off, off))
+        XCTAssertEqual(captions(), [off, ""], "there is no second reminder without a first one")
         XCTAssertEqual(first.accessibilityValueDescription(), off)
         let count = changes.count
         drag(second, 50)
         XCTAssertEqual(changes.count, count, "there is no second reminder without a first one")
         XCTAssertEqual(second.doubleValue, 0)
+    }
+
+    func testReminderCaptionsSitAboveTheirKnobsWithoutTouchingInAnyLanguage() throws {
+        let previous = AppLanguage.selected
+        defer { AppLanguage.selected = previous }
+        for language in AppLanguage.allCases {
+            AppLanguage.selected = language
+            let sliders = QuotaThresholdSliders(title: "Quota")
+            sliders.translatesAutoresizingMaskIntoConstraints = false
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 90), styleMask: .borderless, backing: .buffered, defer: false)
+            let host = try XCTUnwrap(window.contentView)
+            host.addSubview(sliders)
+            NSLayoutConstraint.activate([
+                sliders.topAnchor.constraint(equalTo: host.topAnchor),
+                sliders.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                sliders.trailingAnchor.constraint(equalTo: host.trailingAnchor)
+            ])
+            let captions = sliders.captions
+            for (first, second) in [(20, 5), (10, 5), (5, 5), (5, 0), (55, 50), (100, 95), (100, 100), (100, 0)] {
+                sliders.apply(first: Double(first), second: Double(second))
+                window.layoutIfNeeded()
+                let message = "\(language) \(first)/\(second)"
+                let left = try XCTUnwrap(captions.captionFrame(for: .red), message)
+                let right = try XCTUnwrap(captions.captionFrame(for: .orange), message)
+                XCTAssertGreaterThanOrEqual(left.minX, 0, message)
+                XCTAssertGreaterThanOrEqual(right.minX - left.maxX, 11, message)
+                XCTAssertLessThanOrEqual(right.maxX, captions.bounds.maxX, message)
+                for color in [QuotaProgressColor.red, .orange] {
+                    let label = try XCTUnwrap(descendants(of: captions, as: NSTextField.self)
+                        .first { $0.stringValue == captions.text(for: color) })
+                    XCTAssertGreaterThanOrEqual(label.frame.width, try XCTUnwrap(label.cell).cellSize.width, "\(message) is cut off")
+                }
+            }
+            sliders.apply(first: 0, second: 0)
+            window.layoutIfNeeded()
+            XCTAssertNil(captions.captionFrame(for: .red))
+            XCTAssertNotNil(captions.captionFrame(for: .orange))
+            // AppKit glides the knobs to new values and the captions go with them.
+            guard language == .simplifiedChinese else { continue }
+            sliders.apply(first: 80, second: 40)
+            func distance(_ slider: NSSlider, _ color: QuotaProgressColor) -> CGFloat {
+                guard let cell = slider.cell as? NSSliderCell, let caption = captions.captionFrame(for: color) else { return .infinity }
+                let knob = cell.knobRect(flipped: slider.isFlipped)
+                return abs(slider.convert(NSPoint(x: knob.midX, y: knob.midY), to: captions).x - caption.midX)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            XCTAssertLessThan(distance(sliders.firstSlider, .orange), 1)
+            XCTAssertLessThan(distance(sliders.secondSlider, .red), 1)
+        }
     }
 
     func testClickOnTwoReminderKnobsAtZeroMovesTheFirstLine() throws {
@@ -438,7 +487,7 @@ final class DashboardAccessibilityTests: XCTestCase {
         let slider = try XCTUnwrap(descendant(in: quota, as: QuotaColorThresholdSlider.self))
         let track = slider.convert(slider.bounds, to: quota)
         let title = try frame(quota) { $0 == "Quota" }
-        XCTAssertEqual(try frame(quota) { $0.hasPrefix("●") }.minX, title.minX, accuracy: 0.5)
+        XCTAssertEqual(try frame(quota) { $0.hasPrefix(tr(.notificationAlertAgain)) }.minX, title.minX, accuracy: 0.5)
         XCTAssertEqual(track.minX, title.minX, accuracy: 2.5)
         XCTAssertEqual(track.maxX, try frame(balance) { $0 == "5.00" }.maxX, accuracy: 2.5)
         let labels = try [LocalizationKey.notificationAlert, .notificationAlertAgain].map { key in try frame(balance) { $0 == tr(key) }.minX }

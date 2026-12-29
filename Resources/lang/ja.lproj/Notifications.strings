@@ -71,6 +71,7 @@
 "notifications.empty_title" = "%1$@のプロバイダーなし";
 "notifications.empty_detail" = "CC Switch で追加したプロバイダーがここに表示されます。";
 "notifications.component.offPlaceholder" = "オフ";
+"notifications.component.secondOff" = "再通知なし";
 "notifications.providers_all_on" = "すべてオン";
 "notifications.providers_all_off" = "すべてオフ";
 "notifications.providers_expand_all" = "すべて展開";

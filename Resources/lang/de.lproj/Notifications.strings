@@ -71,6 +71,7 @@
 "notifications.empty_title" = "Keine %1$@-Anbieter";
 "notifications.empty_detail" = "In CC Switch hinzugefügte Anbieter erscheinen hier.";
 "notifications.component.offPlaceholder" = "Aus";
+"notifications.component.secondOff" = "Keine zweite Erinnerung";
 "notifications.providers_all_on" = "Alle aktivieren";
 "notifications.providers_all_off" = "Alle deaktivieren";
 "notifications.providers_expand_all" = "Alle aufklappen";

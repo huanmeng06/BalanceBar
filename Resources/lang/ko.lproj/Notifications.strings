@@ -71,6 +71,7 @@
 "notifications.empty_title" = "%1$@ 제공업체 없음";
 "notifications.empty_detail" = "CC Switch에 추가한 제공업체가 여기에 표시됩니다.";
 "notifications.component.offPlaceholder" = "끔";
+"notifications.component.secondOff" = "다시 알리지 않음";
 "notifications.providers_all_on" = "모두 켜기";
 "notifications.providers_all_off" = "모두 끄기";
 "notifications.providers_expand_all" = "모두 펼치기";

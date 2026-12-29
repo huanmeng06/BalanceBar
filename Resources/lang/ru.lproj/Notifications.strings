@@ -71,6 +71,7 @@
 "notifications.empty_title" = "Нет провайдеров %1$@";
 "notifications.empty_detail" = "Здесь появятся провайдеры, добавленные в CC Switch.";
 "notifications.component.offPlaceholder" = "Выкл.";
+"notifications.component.secondOff" = "Без повторного напоминания";
 "notifications.providers_all_on" = "Включить все";
 "notifications.providers_all_off" = "Выключить все";
 "notifications.providers_expand_all" = "Развернуть все";

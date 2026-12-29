@@ -71,6 +71,7 @@
 "notifications.empty_title" = "No hay proveedores de %1$@";
 "notifications.empty_detail" = "Los proveedores que añadas en CC Switch aparecen aquí.";
 "notifications.component.offPlaceholder" = "Desactivado";
+"notifications.component.secondOff" = "Sin segundo aviso";
 "notifications.providers_all_on" = "Activar todo";
 "notifications.providers_all_off" = "Desactivar todo";
 "notifications.providers_expand_all" = "Expandir todo";

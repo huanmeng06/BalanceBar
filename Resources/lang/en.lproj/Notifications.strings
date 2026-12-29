@@ -71,6 +71,7 @@
 "notifications.empty_title" = "No %1$@ providers";
 "notifications.empty_detail" = "Providers you add in CC Switch appear here.";
 "notifications.component.offPlaceholder" = "Off";
+"notifications.component.secondOff" = "No second reminder";
 "notifications.providers_all_on" = "Turn all on";
 "notifications.providers_all_off" = "Turn all off";
 "notifications.providers_expand_all" = "Expand all";
