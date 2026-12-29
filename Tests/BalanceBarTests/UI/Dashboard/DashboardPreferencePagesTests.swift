@@ -174,6 +174,58 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(disabledRules.compactMap(\.quotaSliders).allSatisfy { !$0.firstSlider.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
     }
 
+    func testNotificationAgentRowHeightFollowsSubtitleWrapping() throws {
+        let (_, pages) = try notificationPages()
+        let page = pages.make()
+        let rows = descendants(of: page).compactMap { $0 as? NotificationAgentNavigationRow }
+        let row = try XCTUnwrap(rows.first)
+        let neighbor = try XCTUnwrap(rows.last)
+        let subtitle = NSMutableAttributedString(string: "12 个服务商 · 使用默认规则")
+        subtitle.append(NSAttributedString(string: " · 1 个刷新失败", attributes: [.foregroundColor: NSColor.systemOrange]))
+        row.setSubtitle(subtitle)
+
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 760, height: 1200))
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        page.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(page)
+        let width = page.widthAnchor.constraint(equalToConstant: 300)
+        NSLayoutConstraint.activate([
+            width,
+            page.topAnchor.constraint(equalTo: host.topAnchor),
+            page.leadingAnchor.constraint(equalTo: host.leadingAnchor)
+        ])
+        func height(at value: CGFloat) -> CGFloat {
+            width.constant = value
+            for _ in 0..<3 {
+                host.layoutSubtreeIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            }
+            return row.frame.height
+        }
+        let title = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSTextField }.first)
+
+        // First laid out narrow, then widened: no blank line may stay behind.
+        _ = height(at: 300)
+        let singleLine = height(at: 580)
+        XCTAssertEqual(singleLine, neighbor.frame.height, accuracy: 0.5)
+        let titleHeight = title.frame.height
+        for wide in [CGFloat(480), 580, 760] {
+            XCTAssertGreaterThan(height(at: 300), singleLine + 8, "a narrow row makes room for the wrapped subtitle")
+            XCTAssertEqual(title.frame.height, titleHeight, accuracy: 0.5, "the wrapped subtitle must not squash the title")
+            XCTAssertEqual(height(at: wide), singleLine, accuracy: 0.5, "width \(wide)")
+        }
+
+        // The failure count comes and goes while the page keeps its width.
+        let wrapped = height(at: 300)
+        row.setSubtitle(NSAttributedString(string: "12 个服务商"))
+        XCTAssertEqual(height(at: 300), singleLine, accuracy: 0.5)
+        row.setSubtitle(subtitle)
+        XCTAssertEqual(height(at: 300), wrapped, accuracy: 0.5)
+    }
+
     func testNotificationSwitchesKeepTheirInstancesAndUpdateEditingImmediately() throws {
         let (coordinator, pages) = try notificationPages(providers: [.init(id: "cloud", name: "Cloud", isCurrent: true)])
         coordinator.process(snapshot: notificationSnapshot(remaining: 42), agent: .claude, providerID: "cloud")
