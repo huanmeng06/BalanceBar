@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "Erneuter Hinweis bei Kontostand unter";
 "notifications.component.invalidAmount" = "Gib einen Betrag ab 0 mit höchstens 2 Nachkommastellen ein";
 "notifications.component.secondMustBeLowerValue" = "Muss unter dem ersten Hinweiswert liegen (%1$@)";
-"notifications.component.firstMustExceedPercent" = "Höher als „Erneut erinnern“ (%1$@)";
-"notifications.component.secondMustBeLowerPercent" = "Niedriger als „Erinnern“ (%1$@)";
 "notifications.component.firstMustExceedValue" = "Muss über dem zweiten Hinweiswert liegen (%1$@)";
 "notifications.component.openSettings" = "Systemeinstellungen öffnen";
 "notifications.component.permissionTitle" = "Systemmitteilungen sind deaktiviert";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "Lässt sich die Website nicht öffnen, wird stattdessen der Agent geöffnet";
 "notifications.balance_click_agent" = "Agent öffnen";
 "notifications.balance_click_website" = "Website des Anbieters öffnen";
+"notifications.provider_no_data" = "Noch keine Daten";

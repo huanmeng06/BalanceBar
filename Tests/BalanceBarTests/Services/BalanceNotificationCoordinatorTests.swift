@@ -357,7 +357,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(reloaded.rule(for: key)?.firstThreshold, 25)
     }
 
-    func testSettingsChangesWaitForNextSnapshotBeforeDelivering() {
+    func testSettingsChangesDoNotDeliverSynchronously() {
         let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
         let suiteName = "BalanceNotificationCoordinatorTests.SettingsChanges.\(UUID().uuidString)"
         let defaults = try! XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -390,7 +390,7 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
 
         XCTAssertTrue(client.deliveries.isEmpty)
 
-        // A real refresh is the first point at which the new settings may alert.
+        // A refresh evaluates the new settings without waiting for the settings check.
         coordinator.process(snapshot: snapshot, agent: .gpt, providerID: "openai")
         XCTAssertEqual(client.deliveries.count, 1)
     }
@@ -1135,7 +1135,7 @@ final class BalanceNotificationWalletTests: XCTestCase {
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
         // Tests flush held alerts themselves.
-        coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client, walletAlertDelay: 600)
+        coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client, walletAlertDelay: 600, settingsCheckDelay: 600)
         coordinator.setGlobalEnabled(true)
         coordinator.updateGlobalRule(resourceID: "balance", kind: .balance, firstThreshold: 1, secondThreshold: 0.5)
     }
@@ -1143,7 +1143,7 @@ final class BalanceNotificationWalletTests: XCTestCase {
     private func send(_ value: Double, _ agent: BalanceNotificationAgent, _ id: String, name: String = "tokenshop",
                       site: String? = "tokenshop.test", website: String? = "https://tokenshop.test/console") {
         var snapshot = Snapshot.balance(name, value, "USD", nil, Date())
-        snapshot.notificationContext = .init(walletSite: site, websiteURL: website.flatMap(URL.init(string:)))
+        snapshot.notificationContext = .init(walletSites: Set([site].compactMap { $0 }), websiteURL: website.flatMap(URL.init(string:)))
         coordinator.process(snapshot: snapshot, agent: agent, providerID: id, providerName: name)
     }
 
@@ -1176,6 +1176,57 @@ final class BalanceNotificationWalletTests: XCTestCase {
         XCTAssertEqual(shared.identifier, "balancebar.alert.gpt.a.balance")
         XCTAssertEqual(shared.userInfo["balancebar.agents"] as? [String], ["gpt", "grok"])
         XCTAssertEqual(client.deliveries[1].body, body("$1.00", "ChatGPT"))
+    }
+
+    func testAPIAddressesOfOneRelayShareAWalletThroughTheirWebsite() throws {
+        func sites(_ api: String, website: String) throws -> Set<String> {
+            try XCTUnwrap(BalanceQuery.make(
+                settingsText: #"{"apiKey":"k","baseUrl":"\#(api)"}"#,
+                metaText: #"{"usage_script":{"enabled":true,"code":"fetch({ url: \"{{baseUrl}}/v1/usage\" })"}}"#,
+                websiteText: website, appType: "codex")).notificationContext.walletSites
+        }
+        let first = try sites("https://api.relay.test", website: "https://www.relay.test/console")
+        let second = try sites("https://mirror.other.test", website: "https://relay.test")
+        XCTAssertEqual(first, ["api.relay.test", "relay.test"])
+        XCTAssertEqual(second, ["mirror.other.test", "relay.test"])
+        for (agent, id, sites) in [(BalanceNotificationAgent.gpt, "a", first), (.grok, "b", second)] {
+            var snapshot = Snapshot.balance("relay", 0.8, "USD", nil, Date())
+            snapshot.notificationContext.walletSites = sites
+            coordinator.process(snapshot: snapshot, agent: agent, providerID: id, providerName: "relay")
+        }
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$1.00", chatGPTAndGrok)])
+    }
+
+    func testRaisingTheLineChecksTheKnownBalanceOnceEditingStops() {
+        send(3, .gpt, "a")
+        send(3, .grok, "b")
+        coordinator.flushWalletAlerts()
+        for line in [2.0, 4, 6] {
+            coordinator.updateGlobalRule(resourceID: "balance", kind: .balance, firstThreshold: line, secondThreshold: 0.5)
+        }
+        XCTAssertTrue(client.deliveries.isEmpty, "nothing is sent while editing")
+        coordinator.runSettingsCheck()
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$6.00", chatGPTAndGrok)])
+
+        coordinator.runSettingsCheck()
+        coordinator.setProviderEnabled(false, agent: .gpt, providerID: "a")
+        coordinator.setProviderEnabled(true, agent: .gpt, providerID: "a")
+        coordinator.runSettingsCheck()
+        XCTAssertEqual(client.deliveries.count, 1, "a line that was already reported stays silent")
+    }
+
+    func testSettingsCheckRunsByItselfAfterTheDelay() throws {
+        let suite = "BalanceNotificationWalletTests.Delay.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client, settingsCheckDelay: 0.05)
+        coordinator.process(snapshot: .balance("Relay", 0.4, "USD", nil, Date()), agent: .gpt, providerID: "a")
+        coordinator.setGlobalEnabled(true)
+        XCTAssertTrue(client.deliveries.isEmpty)
+        let delivered = expectation(for: NSPredicate { _, _ in client.deliveries.count == 1 }, evaluatedWith: nil)
+        wait(for: [delivered], timeout: 3)
     }
 
     func testDifferentBalancesOnOneSiteStaySeparate() {

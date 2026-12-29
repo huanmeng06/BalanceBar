@@ -237,7 +237,8 @@ final class DashboardNotificationPages: NSObject {
         )
 
         sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "",
-                                            contentViews: [globalRow, pause, emailRow, clickRow, testNotification]))
+                                            contentViews: [globalRow, pause]))
+        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, testNotification]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
@@ -519,8 +520,9 @@ final class DashboardNotificationPages: NSObject {
         row.subtitleUsesWarningColor = row.isOn && stale
         if !row.isOn {
             // Off only stops reminders: a reading that is already here stays visible.
-            row.subtitle = (readings(descriptors.filter { $0.value != nil }) + [tr("notifications.scope_off")])
-                .joined(separator: " · ")
+            // The switch beside it already says that they are off.
+            let known = readings(descriptors.filter { $0.value != nil })
+            row.subtitle = known.isEmpty ? tr("notifications.provider_no_data") : known.joined(separator: " · ")
         } else if stale {
             let reason = providerFailureReason(agent: agent, providerID: providerID)
             let onlyQuota = descriptors.count == 1 && descriptors[0].kind == .quotaPercent ? resourceTitle(descriptors[0]) : nil
@@ -598,8 +600,7 @@ final class DashboardNotificationPages: NSObject {
         }
         // One resource is already named in the summary line. Repeat names only to tell several apart.
         let onlyRow = views.count == 1 ? views[0] : nil
-        onlyRow?.removeHeading { [weak provider] in provider?.notice = $0 }
-        provider.notice = nil
+        onlyRow?.removeHeading()
         provider.headerAccessory = onlyRow?.restoreButton
         let messages = NotificationProviderMessages(showsWaiting: views.isEmpty)
         let stack = NSStackView(views: [messages] + views)

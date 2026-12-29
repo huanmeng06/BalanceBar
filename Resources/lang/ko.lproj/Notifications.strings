@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "잔액이 이 금액보다 낮으면 다시 알림";
 "notifications.component.invalidAmount" = "0 이상의 금액을 소수점 이하 두 자리까지 입력하세요";
 "notifications.component.secondMustBeLowerValue" = "첫 알림 금액(%1$@)보다 낮아야 합니다";
-"notifications.component.firstMustExceedPercent" = "‘다시 알림’(%1$@)보다 높아야 합니다";
-"notifications.component.secondMustBeLowerPercent" = "‘알림’(%1$@)보다 낮아야 합니다";
 "notifications.component.firstMustExceedValue" = "두 번째 알림 금액(%1$@)보다 높아야 합니다";
 "notifications.component.openSettings" = "시스템 설정 열기";
 "notifications.component.permissionTitle" = "시스템 알림이 꺼져 있습니다";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "웹사이트를 열 수 없으면 Agent를 엽니다";
 "notifications.balance_click_agent" = "Agent 열기";
 "notifications.balance_click_website" = "제공업체 웹사이트 열기";
+"notifications.provider_no_data" = "아직 데이터 없음";

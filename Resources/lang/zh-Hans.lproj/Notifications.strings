@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "再次提醒：余额低于";
 "notifications.component.invalidAmount" = "请输入不小于 0 的金额，最多两位小数";
 "notifications.component.secondMustBeLowerValue" = "需低于提醒金额 %1$@";
-"notifications.component.firstMustExceedPercent" = "需高于“再次提醒”的 %1$@";
-"notifications.component.secondMustBeLowerPercent" = "需低于“提醒”的 %1$@";
 "notifications.component.firstMustExceedValue" = "需高于再次提醒金额 %1$@";
 "notifications.component.openSettings" = "打开系统设置";
 "notifications.component.permissionTitle" = "系统通知已关闭";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "网站无法打开时，会改为打开 Agent";
 "notifications.balance_click_agent" = "打开 Agent";
 "notifications.balance_click_website" = "打开服务商网站";
+"notifications.provider_no_data" = "暂无数据";

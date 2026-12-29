@@ -897,7 +897,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }()
     private let balanceAPIClient = BalanceAPIClient()
     private let balanceProgressStore = ProviderBalanceProgressStore()
-    private lazy var notificationCoordinator = BalanceNotificationCoordinator()
+    private lazy var notificationCoordinator = BalanceNotificationCoordinator(
+        walletAlertDelay: BalanceNotificationCoordinator.settleDelay,
+        settingsCheckDelay: BalanceNotificationCoordinator.settleDelay
+    )
     private var providerRefreshCoordinator: ProviderRefreshCoordinator!
     private var providerSwitchCoordinator: ProviderSwitchCoordinator!
     private let preferences = AppPreferences()

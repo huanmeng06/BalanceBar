@@ -564,8 +564,6 @@ final class NotificationProviderDisclosureRow: NSView {
     var contentView: NSView? { didSet { installContentView() } }
     /// A control for the expanded content, shown beside the switch only while expanded.
     var headerAccessory: NSView? { didSet { installHeaderAccessory() } }
-    /// A short-lived reason shown in place of the summary.
-    var notice: String? { didSet { if notice != oldValue { showSubtitle() } } }
     var subtitle: String = "" {
         didSet { subtitleCopy = nil; showSubtitle() }
     }
@@ -608,8 +606,8 @@ final class NotificationProviderDisclosureRow: NSView {
     private var subtitleCopy: NSAttributedString?
 
     private func showSubtitle() {
-        subtitleLabel.stringValue = notice ?? subtitle
-        if notice == nil, let subtitleCopy, subtitleCopy.string == subtitle {
+        subtitleLabel.stringValue = subtitle
+        if let subtitleCopy, subtitleCopy.string == subtitle {
             subtitleLabel.attributedStringValue = subtitleCopy
         }
         subtitleLine.isHidden = subtitle.isEmpty
@@ -876,7 +874,7 @@ final class NotificationProviderDisclosureRow: NSView {
     }
     private func updateSubtitleColor() {
         warning.isHidden = !subtitleUsesWarningColor
-        subtitleLabel.textColor = subtitleUsesWarningColor || notice != nil ? .systemOrange : .secondaryLabelColor
+        subtitleLabel.textColor = subtitleUsesWarningColor ? .systemOrange : .secondaryLabelColor
         alignMessages()
     }
 

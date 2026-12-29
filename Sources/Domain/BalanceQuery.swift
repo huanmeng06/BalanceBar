@@ -120,11 +120,12 @@ struct BalanceQuery {
     var configuredWebsiteURL: URL? = nil
 
     var notificationContext: SnapshotNotificationContext {
-        let components = URLComponents(string: url)
-        let site = components?.host.map { host in
-            components?.port.map { "\(host.lowercased()):\($0)" } ?? host.lowercased()
+        let sites = [URL(string: url), configuredWebsiteURL].compactMap { address -> String? in
+            guard let host = address?.host?.lowercased() else { return nil }
+            let name = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            return address?.port.map { "\(name):\($0)" } ?? name
         }
-        return SnapshotNotificationContext(walletSite: site, websiteURL: configuredWebsiteURL)
+        return SnapshotNotificationContext(walletSites: Set(sites), websiteURL: configuredWebsiteURL)
     }
 
     static func make(

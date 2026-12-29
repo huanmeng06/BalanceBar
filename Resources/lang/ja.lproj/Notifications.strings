@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "残高がこれを下回ったら再通知";
 "notifications.component.invalidAmount" = "0 以上の金額を小数点以下 2 桁以内で入力してください";
 "notifications.component.secondMustBeLowerValue" = "最初の通知額（%1$@）より小さくしてください";
-"notifications.component.firstMustExceedPercent" = "「再通知」の %1$@ より高くしてください";
-"notifications.component.secondMustBeLowerPercent" = "「通知」の %1$@ より低くしてください";
 "notifications.component.firstMustExceedValue" = "再通知額（%1$@）より大きくしてください";
 "notifications.component.openSettings" = "システム設定を開く";
 "notifications.component.permissionTitle" = "システム通知はオフです";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "Web サイトを開けない場合は Agent を開きます";
 "notifications.balance_click_agent" = "Agent を開く";
 "notifications.balance_click_website" = "プロバイダの Web サイトを開く";
+"notifications.provider_no_data" = "データはまだありません";

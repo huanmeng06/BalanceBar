@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "Напомнить снова при балансе ниже";
 "notifications.component.invalidAmount" = "Введите сумму от 0 с точностью до 2 знаков после запятой";
 "notifications.component.secondMustBeLowerValue" = "Должно быть меньше порога первого напоминания (%1$@)";
-"notifications.component.firstMustExceedPercent" = "Выше «Напомнить снова» (%1$@)";
-"notifications.component.secondMustBeLowerPercent" = "Ниже «Напомнить» (%1$@)";
 "notifications.component.firstMustExceedValue" = "Должно быть больше порога второго напоминания (%1$@)";
 "notifications.component.openSettings" = "Открыть системные настройки";
 "notifications.component.permissionTitle" = "Системные уведомления выключены";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "Если сайт не открывается, откроется Agent";
 "notifications.balance_click_agent" = "Открыть Agent";
 "notifications.balance_click_website" = "Открыть сайт провайдера";
+"notifications.provider_no_data" = "Данных пока нет";

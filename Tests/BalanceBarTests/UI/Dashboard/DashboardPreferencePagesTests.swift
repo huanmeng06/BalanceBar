@@ -95,11 +95,13 @@ final class DashboardPreferencePagesTests: XCTestCase {
             window.layoutIfNeeded()
             SettingsRowView.flushPendingWrappingHeightCommits(in: content)
             content.layoutSubtreeIfNeeded()
-            let sliders = descendants(of: page).compactMap { $0 as? NSSlider }
-            XCTAssertEqual(sliders.count, agent == nil ? 4 : 2)
-            for slider in sliders {
-                let center = slider.convert(NSPoint(x: slider.bounds.midX, y: slider.bounds.midY), to: content.superview)
-                XCTAssertTrue(content.hitTest(center) === slider)
+            let tracks = descendants(of: page).compactMap { $0 as? QuotaThresholdSliders }
+            XCTAssertEqual(tracks.count, agent == nil ? 2 : 1)
+            for thumb in tracks.flatMap({ [$0.firstSlider, $0.secondSlider] }) {
+                let cell = try XCTUnwrap(thumb.cell as? NSSliderCell)
+                let knob = cell.knobRect(flipped: thumb.isFlipped)
+                let center = thumb.convert(NSPoint(x: knob.midX, y: knob.midY), to: content.superview)
+                XCTAssertEqual(content.hitTest(center)?.isDescendant(of: thumb), true)
             }
             XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
                 !$0.isEditable && $0.isSelectable
@@ -238,9 +240,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let page = pages.make()
         pages.showAgent(.claude)
         let subtitles = descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.map(\.subtitle)
-        XCTAssertEqual(subtitles, [
-            "\(tr(.notificationBalance)) $3.20 · \(tr("notifications.scope_off"))", tr("notifications.scope_off")
-        ])
+        XCTAssertEqual(subtitles, ["\(tr(.notificationBalance)) $3.20", tr("notifications.provider_no_data")])
     }
 
     func testNotificationAgentRowHeightFollowsSubtitleWrapping() throws {
@@ -453,8 +453,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
         pages.showAgent(.claude)
         let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
         let row = try XCTUnwrap(pages.resourceRowForTesting(key))
-        let sliders = descendants(of: row).compactMap { $0 as? NSSlider }.sorted { $0.tag < $1.tag }
-        XCTAssertEqual(sliders.count, 2)
+        let track = try XCTUnwrap(row.quotaSliders)
+        let sliders = [track.firstSlider, track.secondSlider]
         func drag(_ index: Int, to value: Double) {
             sliders[index].doubleValue = value
             XCTAssertTrue(sliders[index].sendAction(sliders[index].action, to: sliders[index].target))
@@ -682,7 +682,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let slider = try XCTUnwrap(row.quotaSliders?.firstSlider)
         slider.doubleValue = 0
         XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
-        XCTAssertEqual(provider.notice, tr("notifications.component.firstMustExceedPercent", arguments: ["5%"]))
+        XCTAssertEqual(slider.doubleValue, 10, "the reminder line stops above the second one")
         coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"], reason: "Offline")
         waitForNotificationUpdates(coordinator)
         XCTAssertEqual(provider.subtitle, "\(name) · Offline")

@@ -163,14 +163,14 @@ final class BalanceNotificationCoordinator {
     /// signs of that.
     private struct WalletSample {
         static let depth = 3
-        let site: String
+        let sites: Set<String>
         let unit: String?
         let recent: [Double]
 
         /// Keys refresh at different moments while the wallet is being spent,
         /// so one matching recent reading is enough.
         func sharesWallet(with other: WalletSample) -> Bool {
-            site == other.site
+            !sites.isDisjoint(with: other.sites)
                 && BalanceNotificationAmount.symbol(for: unit) == BalanceNotificationAmount.symbol(for: other.unit)
                 && recent.contains { value in other.recent.contains { Self.isSame($0, value) } }
         }
@@ -211,6 +211,10 @@ final class BalanceNotificationCoordinator {
     /// Balance alerts held briefly so one refresh round yields one reminder per wallet.
     private var heldWalletAlerts: [BalanceNotificationAlert] = []
     private let walletAlertDelay: TimeInterval
+    private let settingsCheckDelay: TimeInterval
+    private var settingsCheck: DispatchWorkItem?
+    /// How long the app waits for a refresh round, or for the user to finish editing.
+    static let settleDelay: TimeInterval = 3
 
     var onPermissionStateChanged: ((BalanceNotificationPermissionState) -> Void)?
     /// Agents the clicked reminder applies to, in display order.
@@ -225,9 +229,11 @@ final class BalanceNotificationCoordinator {
     init(
         defaults: UserDefaults = .standard,
         client: BalanceNotificationClient = SystemBalanceNotificationClient(),
-        walletAlertDelay: TimeInterval = 3
+        walletAlertDelay: TimeInterval = 0,
+        settingsCheckDelay: TimeInterval = 0
     ) {
         self.walletAlertDelay = walletAlertDelay
+        self.settingsCheckDelay = settingsCheckDelay
         store = BalanceNotificationSettingsStore(defaults: defaults)
         self.client = client
         self.defaults = defaults
@@ -343,6 +349,7 @@ final class BalanceNotificationCoordinator {
             self.store.update { $0.globalEnabled = enabled }
             self.notifyMenuStateChanged()
             guard enabled else { return }
+            self.scheduleSettingsCheck()
             self.client.authorizationStatus { [weak self] status in
                 guard let self else { return }
                 self.onQueue {
@@ -360,6 +367,7 @@ final class BalanceNotificationCoordinator {
                                 let next: BalanceNotificationPermissionState = granted ? .authorized : .denied
                                 self.permissionStateStorage = next
                                 self.notifyPermissionStateChanged(next)
+                                self.scheduleSettingsCheck()
                             }
                         }
                     }
@@ -375,6 +383,7 @@ final class BalanceNotificationCoordinator {
     func setAgentEnabled(_ enabled: Bool, agent: BalanceNotificationAgent) {
         onQueue {
             self.store.update { $0.setAgentEnabled(enabled, for: agent) }
+            if enabled { self.scheduleSettingsCheck() }
         }
     }
 
@@ -398,6 +407,7 @@ final class BalanceNotificationCoordinator {
     ) {
         onQueue {
             self.store.update { $0.setProviderEnabled(enabled, for: agent, providerID: providerID) }
+            if enabled { self.scheduleSettingsCheck() }
         }
     }
 
@@ -408,6 +418,7 @@ final class BalanceNotificationCoordinator {
                     settings.setProviderEnabled(enabled, for: agent, providerID: providerID)
                 }
             }
+            if enabled { self.scheduleSettingsCheck() }
         }
     }
 
@@ -448,6 +459,7 @@ final class BalanceNotificationCoordinator {
                     settings.resourceRules[index] = rule
                 }
             }
+            self.scheduleSettingsCheck()
         }
     }
 
@@ -487,6 +499,7 @@ final class BalanceNotificationCoordinator {
                     settings.resourceRules[index] = rule
                 }
             }
+            self.scheduleSettingsCheck()
         }
     }
 
@@ -531,6 +544,7 @@ final class BalanceNotificationCoordinator {
                 }
                 settings.upsert(rule)
             }
+            self.scheduleSettingsCheck()
         }
     }
 
@@ -558,6 +572,7 @@ final class BalanceNotificationCoordinator {
                 }
                 settings.upsert(rule)
             }
+            self.scheduleSettingsCheck()
         }
     }
 
@@ -589,7 +604,32 @@ final class BalanceNotificationCoordinator {
             settings.pauseMode = nil
         }
             self.notifyMenuStateChanged()
+            self.scheduleSettingsCheck()
         }
+    }
+
+    /// Checks the readings already at hand once the user stops editing, so a line
+    /// raised above the current balance does not wait for the next refresh.
+    private func scheduleSettingsCheck() {
+        guard settingsCheckDelay > 0 else { return }
+        settingsCheck?.cancel()
+        let check = DispatchWorkItem { [weak self] in self?.runSettingsCheck() }
+        settingsCheck = check
+        queue.asyncAfter(deadline: .now() + settingsCheckDelay, execute: check)
+    }
+
+    func runSettingsCheck() {
+        onQueue {
+            settingsCheck?.cancel()
+            settingsCheck = nil
+            log("reminder check started; trigger=settings; samples=\(snapshots.count)")
+            processStoredSnapshotsOnQueue()
+            flushWalletAlerts()
+        }
+    }
+
+    private func log(_ message: String, throttleKey: String? = nil, minimumInterval: TimeInterval = 0) {
+        SwitchLog.write(message, category: "notifications", throttleKey: throttleKey, minimumInterval: minimumInterval)
     }
 
     func setShowsAccountEmail(_ shows: Bool) {
@@ -724,10 +764,11 @@ final class BalanceNotificationCoordinator {
         let key = SnapshotKey(agent: agent, providerID: providerID)
         let previous = resourceDescriptors[key] ?? []
         snapshots[key] = (snapshot, providerName)
-        if snapshot.kind == .balance, let site = snapshot.notificationContext.walletSite, let value = snapshot.amount {
-            let old = walletSamples[key].flatMap { $0.site == site ? $0.recent : nil } ?? []
+        let sites = snapshot.notificationContext.walletSites
+        if snapshot.kind == .balance, !sites.isEmpty, let value = snapshot.amount {
+            let old = walletSamples[key].flatMap { $0.sites == sites ? $0.recent : nil } ?? []
             let recent = [value] + old.filter { !WalletSample.isSame($0, value) }
-            walletSamples[key] = WalletSample(site: site, unit: snapshot.unit, recent: Array(recent.prefix(WalletSample.depth)))
+            walletSamples[key] = WalletSample(sites: sites, unit: snapshot.unit, recent: Array(recent.prefix(WalletSample.depth)))
         } else {
             walletSamples.removeValue(forKey: key)
         }
@@ -795,6 +836,14 @@ final class BalanceNotificationCoordinator {
                     resourceTitle: descriptor.title,
                     providerName: providerName
                 )
+                if let alert = evaluation.alert {
+                    // Withheld crossings are evaluated again on every sample.
+                    let reason = canDeliver ? nil : withheldReason(agent: agent, providerID: providerID, settings: settings)
+                    log("reminder line crossed; agent=\(agent.rawValue); resource=\(descriptor.key.resourceID); "
+                            + "stage=\(alert.stage.rawValue); result=\(reason.map { "withheld; reason=\($0)" } ?? "accepted")",
+                        throttleKey: reason.map { "withheld|\(descriptor.key.storageKey)|\($0)" },
+                        minimumInterval: reason == nil ? 0 : 3_600)
+                }
                 if canDeliver {
                     rule = evaluation.rule
                     settings.upsert(rule)
@@ -830,6 +879,16 @@ final class BalanceNotificationCoordinator {
         store.settings.globalEnabled
             && permissionStateStorage == .authorized
             && (store.settings.pauseUntil.map { $0 <= Date() } ?? true)
+    }
+
+    private func withheldReason(
+        agent: BalanceNotificationAgent, providerID: String, settings: BalanceNotificationSettings
+    ) -> String {
+        if !settings.globalEnabled { return "reminders_off" }
+        if !settings.isAgentEnabled(agent) { return "agent_off" }
+        if !settings.isProviderEnabled(agent, providerID: providerID) { return "provider_off" }
+        if permissionStateStorage != .authorized { return "no_permission" }
+        return "paused"
     }
 
     private func isReminderEnabled(_ key: SnapshotKey) -> Bool {
@@ -874,6 +933,7 @@ final class BalanceNotificationCoordinator {
             }
             body = (lines + [tr("notifications.account_line", arguments: [account])]).joined(separator: "\n")
         }
+        log("reminder sent; agent=\(agent.rawValue); low=\(alerts.count); restored=\(recoveries.count)")
         var userInfo: [AnyHashable: Any] = [
             "balancebar.agent": agent.rawValue,
             "balancebar.route": "agent-window",
@@ -938,6 +998,9 @@ final class BalanceNotificationCoordinator {
                 settings.upsert(rule)
             }
         }
+        if allowed.count < held.count {
+            log("balance reminder dropped; reason=settings_changed; count=\(held.count - allowed.count)")
+        }
         guard let first = allowed.first else { return }
         let members = walletMembers(of: snapshotKey(first)).filter(isReminderEnabled)
         let heldKeys = Set(allowed.map(snapshotKey))
@@ -947,7 +1010,10 @@ final class BalanceNotificationCoordinator {
         let fresh = allowed.filter { alert in
             !reportedLines.contains { $0 <= (alert.threshold ?? 0) }
         }
-        guard let latest = fresh.min(by: { $0.value < $1.value }) else { return }
+        guard let latest = fresh.min(by: { $0.value < $1.value }) else {
+            log("balance reminder skipped; reason=wallet_already_reported; agent=\(first.key.agent.rawValue); wallet_keys=\(members.count)")
+            return
+        }
         // Keys that have not refreshed yet would cross their own lines on this
         // balance a moment later. Count them in now instead of alerting twice.
         var line = fresh.compactMap(\.threshold).min() ?? 0
@@ -977,6 +1043,8 @@ final class BalanceNotificationCoordinator {
         if let website = websites.lazy.compactMap({ self.website(of: $0) }).first {
             userInfo["balancebar.website"] = website.absoluteString
         }
+        log("balance reminder sent; agents=\(agents.map(\.rawValue).joined(separator: ",")); wallet_keys=\(members.count); "
+            + "crossed=\(fresh.count); website=\(userInfo["balancebar.website"] != nil)")
         // The same wallet keeps one identifier whichever key noticed it first.
         let owner = members.min(by: Self.stableOrder) ?? shown
         client.deliver(

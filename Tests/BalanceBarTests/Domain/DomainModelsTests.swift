@@ -2853,7 +2853,7 @@ final class DomainModelsTests: XCTestCase {
         XCTAssertEqual(query?.apiKey, "test-token")
         XCTAssertEqual(query?.intervalMinutes, 12)
         XCTAssertEqual(query?.notificationContext, SnapshotNotificationContext(
-            walletSite: "tokenshop.example.test", websiteURL: URL(string: "https://tokenshop.example.test")))
+            walletSites: ["tokenshop.example.test"], websiteURL: URL(string: "https://tokenshop.example.test")))
         XCTAssertEqual(query?.timeoutSeconds, 9)
         XCTAssertFalse(query?.isRightCode ?? true)
         XCTAssertEqual(query?.subscriptionPrefix, "/claude")

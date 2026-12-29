@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "Ricorda di nuovo quando il saldo scende sotto";
 "notifications.component.invalidAmount" = "Inserisci un importo pari o superiore a 0, con al massimo 2 decimali";
 "notifications.component.secondMustBeLowerValue" = "Deve essere inferiore alla prima soglia del promemoria (%1$@)";
-"notifications.component.firstMustExceedPercent" = "Deve superare «Avvisa di nuovo» (%1$@)";
-"notifications.component.secondMustBeLowerPercent" = "Deve essere inferiore ad «Avvisa» (%1$@)";
 "notifications.component.firstMustExceedValue" = "Deve essere superiore alla seconda soglia del promemoria (%1$@)";
 "notifications.component.openSettings" = "Apri Impostazioni di Sistema";
 "notifications.component.permissionTitle" = "Le notifiche di sistema sono disattivate";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "Se il sito web non si apre, viene aperto l’Agent";
 "notifications.balance_click_agent" = "Apri l’Agent";
 "notifications.balance_click_website" = "Apri il sito web del fornitore";
+"notifications.provider_no_data" = "Ancora nessun dato";

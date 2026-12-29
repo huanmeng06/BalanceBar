@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "Remind again when balance is below";
 "notifications.component.invalidAmount" = "Enter an amount of 0 or more, with up to 2 decimal places";
 "notifications.component.secondMustBeLowerValue" = "Must be lower than the first reminder (%1$@)";
-"notifications.component.firstMustExceedPercent" = "Must be higher than “Remind again” (%1$@)";
-"notifications.component.secondMustBeLowerPercent" = "Must be lower than “Remind” (%1$@)";
 "notifications.component.firstMustExceedValue" = "Must be higher than the second reminder (%1$@)";
 "notifications.component.openSettings" = "Open System Settings";
 "notifications.component.permissionTitle" = "System notifications are off";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "Opens the Agent instead if the website can’t be opened";
 "notifications.balance_click_agent" = "Open Agent";
 "notifications.balance_click_website" = "Open provider website";
+"notifications.provider_no_data" = "No data yet";

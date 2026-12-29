@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "Avisar novamente quando o saldo ficar abaixo de";
 "notifications.component.invalidAmount" = "Insira um valor a partir de 0 com até 2 casas decimais";
 "notifications.component.secondMustBeLowerValue" = "Deve ser menor que o primeiro limite de aviso (%1$@)";
-"notifications.component.firstMustExceedPercent" = "Deve superar “Avisar novamente” (%1$@)";
-"notifications.component.secondMustBeLowerPercent" = "Deve ser menor que “Avisar” (%1$@)";
 "notifications.component.firstMustExceedValue" = "Deve ser maior que o segundo limite de aviso (%1$@)";
 "notifications.component.openSettings" = "Abrir Ajustes do Sistema";
 "notifications.component.permissionTitle" = "As notificações do sistema estão desativadas";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "Se o site não puder ser aberto, o Agent é aberto";
 "notifications.balance_click_agent" = "Abrir o Agent";
 "notifications.balance_click_website" = "Abrir o site do provedor";
+"notifications.provider_no_data" = "Ainda sem dados";

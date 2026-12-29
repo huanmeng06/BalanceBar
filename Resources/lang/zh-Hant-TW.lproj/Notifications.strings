@@ -38,8 +38,6 @@
 "notifications.component.secondTitle" = "再次提醒：餘額低於";
 "notifications.component.invalidAmount" = "請輸入不小於 0 的金額，最多兩位小數";
 "notifications.component.secondMustBeLowerValue" = "須低於提醒金額 %1$@";
-"notifications.component.firstMustExceedPercent" = "需高於「再次提醒」的 %1$@";
-"notifications.component.secondMustBeLowerPercent" = "需低於「提醒」的 %1$@";
 "notifications.component.firstMustExceedValue" = "須高於再次提醒金額 %1$@";
 "notifications.component.openSettings" = "打開系統設定";
 "notifications.component.permissionTitle" = "系統通知已關閉";
@@ -102,3 +100,4 @@
 "notifications.balance_click_detail" = "網站無法打開時，會改為打開 Agent";
 "notifications.balance_click_agent" = "打開 Agent";
 "notifications.balance_click_website" = "打開服務商網站";
+"notifications.provider_no_data" = "暫無資料";
