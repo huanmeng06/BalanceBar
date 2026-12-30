@@ -238,7 +238,8 @@ final class DashboardNotificationPages: NSObject {
         let openFocus = NSButton(title: tr(.notificationOpenFocusSettings), target: self, action: #selector(openFocusSettings))
         openFocus.bezelStyle = .rounded
         let testMissing = SettingsRowView(
-            title: tr(.notificationTestMissing), detail: tr(.notificationTestMissingDetail), accessoryView: openFocus
+            title: tr(.notificationTestMissing),
+            detail: tr(.notificationTestMissingDetail, arguments: [SystemSettingsWording.current.name(.allowedApps)]), accessoryView: openFocus
         )
         testMissing.isHidden = true
         testMissingRow = testMissing
@@ -755,13 +756,13 @@ final class DashboardNotificationPages: NSObject {
     private func showAlertStyle(_ style: BalanceNotificationAlertStyle?) {
         guard let persistentRow else { return }
         persistentRow.isHidden = style == nil
-        let detail: LocalizationKey
-        switch style {
-        case .persistent, nil: detail = .notificationPersistentOn
-        case .banner: detail = .notificationPersistentBanner
-        case .off: detail = .notificationPersistentNone
+        guard style == .banner || style == .off else {
+            persistentRow.updateDetail(tr(.notificationPersistentOn))
+            return
         }
-        persistentRow.updateDetail(tr(detail))
+        let wording = SystemSettingsWording.current
+        persistentRow.updateDetail(tr(style == .banner ? .notificationPersistentBanner : .notificationPersistentNone,
+                                      arguments: [wording.name(.alertStyle), wording.name(.persistentStyle)]))
     }
 
     @objc private func openSystemSettings() { coordinator.openSystemSettings() }

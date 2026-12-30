@@ -198,6 +198,11 @@
     case notificationTestMissing = "notifications.test_missing"
     case notificationTestMissingDetail = "notifications.test_missing_detail"
     case notificationOpenFocusSettings = "notifications.open_focus_settings"
+    case systemTermAlertStyle = "notifications.term_alert_style"
+    case systemTermPersistent = "notifications.term_persistent"
+    /// What macOS called Persistent before macOS 26.
+    case systemTermAlerts = "notifications.term_alerts"
+    case systemTermAllowedApps = "notifications.term_allowed_apps"
     case notificationShowAccountEmail = "notifications.show_account_email"
     case notificationShowAccountEmailDetail = "notifications.show_account_email_detail"
     case notificationBalanceClick = "notifications.balance_click"
@@ -1048,6 +1053,7 @@
              .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationSendTestDetail,
              .notificationPersistent, .notificationPersistentOn, .notificationPersistentBanner, .notificationPersistentNone,
              .notificationTestMissing, .notificationTestMissingDetail, .notificationOpenFocusSettings,
+             .systemTermAlertStyle, .systemTermPersistent, .systemTermAlerts, .systemTermAllowedApps,
              .notificationShowAccountEmail, .notificationShowAccountEmailDetail, .notificationBalanceClick,
              .notificationBalanceClickDetail, .notificationBalanceClickAgent, .notificationBalanceClickWebsite,
              .notificationGlobalDescription,

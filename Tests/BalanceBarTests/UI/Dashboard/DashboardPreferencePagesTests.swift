@@ -198,7 +198,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let page = pages.make()
         let row = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationPersistent.rawValue) as? SettingsRowView)
         XCTAssertFalse(row.isHidden)
-        XCTAssertEqual(row.detailLabel.stringValue, tr(.notificationPersistentBanner))
+        let names = [SystemSettingsWording.current.name(.alertStyle), SystemSettingsWording.current.name(.persistentStyle)]
+        XCTAssertEqual(row.detailLabel.stringValue, tr(.notificationPersistentBanner, arguments: names))
         let button = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
         XCTAssertTrue(button.sendAction(button.action, to: button.target))
         XCTAssertEqual(client.openedSettings, 1)
@@ -208,7 +209,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             coordinator.refreshPermission()
             pages.refresh()
             waitForNotificationUpdates(coordinator)
-            XCTAssertEqual(row.detailLabel.stringValue, tr(key))
+            XCTAssertEqual(row.detailLabel.stringValue, tr(key, arguments: style == .off ? names : []))
         }
         let (_, denied) = try notificationPages(permission: .denied)
         let hidden = denied.make().settingsSearchTarget(LocalizationKey.notificationPersistent.rawValue)

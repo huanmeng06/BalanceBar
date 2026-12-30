@@ -179,11 +179,12 @@ struct DashboardSettingsIndex {
             row(.notificationBalanceClick, .notificationBalanceClickDetail,
                 keywords: [.notificationBalanceClickAgent, .notificationBalanceClickWebsite])
             row(.notificationPersistent, .notificationPersistentOn,
-                keywords: [.notificationPersistentBanner, .notificationOpenSystemSettings],
+                keywords: [.notificationOpenSystemSettings, .systemTermAlertStyle, .systemTermPersistent],
                 available: !context.notificationPermissionDenied)
             // The Focus hint only shows after a test, so its words lead to the test itself.
             row(.notificationSendTest, .notificationSendTestDetail,
-                keywords: [.notificationTestMissing, .notificationTestMissingDetail, .notificationOpenFocusSettings])
+                keywords: [.notificationTestMissing, .notificationOpenFocusSettings, .systemTermAllowedApps],
+                extraKeywords: [tr(.notificationTestMissingDetail, arguments: [localized(.systemTermAllowedApps)], language: context.language)])
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)
             heading(.notificationReminderRules)
