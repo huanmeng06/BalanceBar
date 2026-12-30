@@ -838,15 +838,41 @@ enum CodexResetForecastParser {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return .unavailable
         }
-        let probabilities = object["probabilities"] as? [String: Any]
+        let forecast = ordinaryForecast(from: object)
         return CodexResetForecast(
-            probability24h: percent(probabilities?["rounded_24h"]),
-            probability48h: percent(probabilities?["rounded_48h"]),
-            confidence: confidence(object["confidence"]),
+            probability24h: forecast.probability24h,
+            probability48h: forecast.probability48h,
+            confidence: forecast.confidence,
             updatedAt: ResponseParsingSupport.timestampDate(object["updated_at"]),
             isCached: false,
+            scope: forecast.scope,
             officialSignal: officialSignal(from: object, now: now)
         )
+    }
+
+    /// The site headline is `reset_outlook`: a global reset or a new banked reset.
+    /// The older top-level fields cover global resets only and can differ widely, so
+    /// probabilities and confidence always come from the same block, never a mix.
+    /// Without either block the result stays equal to `.unavailable`.
+    private static func ordinaryForecast(
+        from object: [String: Any]
+    ) -> (probability24h: CodexResetProbability, probability48h: CodexResetProbability,
+          confidence: CodexResetConfidence, scope: CodexResetForecastScope) {
+        let outlook = object["reset_outlook"] as? [String: Any]
+        let outlookProbabilities = outlook?["probabilities"] as? [String: Any]
+        let outlook24h = percent(outlookProbabilities?["rounded_24h"])
+        if outlook24h != .unavailable {
+            return (outlook24h,
+                    percent(outlookProbabilities?["rounded_48h"]),
+                    confidence(outlook?["confidence"]),
+                    .globalOrNewCards)
+        }
+        let probabilities = object["probabilities"] as? [String: Any]
+        let global24h = percent(probabilities?["rounded_24h"])
+        let global48h = percent(probabilities?["rounded_48h"])
+        let hasGlobalForecast = global24h != .unavailable || global48h != .unavailable
+        return (global24h, global48h, confidence(object["confidence"]),
+                hasGlobalForecast ? .globalOnly : .globalOrNewCards)
     }
 
     private static func officialSignal(

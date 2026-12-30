@@ -529,9 +529,10 @@
 "codex.banked_reset.remaining_minutes" = "%1$@ minutos";
 "codex.banked_reset.probability_prefix" = "Probabilidade de reset";
 "codex.banked_reset.probability_source" = "Fonte dos dados";
-"codex.banked_reset.probability_hint" = "Probabilidade de reset em 24 horas\n\nPrevisão de um reset global extra em 24 / 48 horas.\n\nFonte: codex-reset.com · Atualizado %1$@\n\nPrevisão de terceiros, sem garantia do horário de reset desta conta ou de cartões de reset. A confiança é uma categoria do modelo, apenas para referência.";
+"codex.banked_reset.probability_hint" = "Probabilidade de reset em 24 horas\n\nPrevisão de um reset global ou de novos cartões de reset em 24 / 48 horas.\n\nFonte: codex-reset.com · Atualizado %1$@\n\nPrevisão de terceiros, sem garantia do horário de reset desta conta ou de cartões de reset. A confiança é uma categoria do modelo, apenas para referência.";
 "codex.banked_reset.tooltip.title" = "Probabilidade de reset em 24 horas";
-"codex.banked_reset.tooltip.body" = "Previsão de um reset global extra em 24 / 48 horas.";
+"codex.banked_reset.tooltip.body" = "Previsão de um reset global ou de novos cartões de reset em 24 / 48 horas.";
+"codex.banked_reset.tooltip.body_global_only" = "Previsão de um reset global extra em 24 / 48 horas.";
 "codex.banked_reset.tooltip.source" = "Fonte: codex-reset.com · Atualizado %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Previsão de terceiros, sem garantia do horário de reset desta conta ou de cartões de reset. A confiança é uma categoria do modelo, apenas para referência.";
 "codex.banked_reset.probability_24h" = "Em 24 h";

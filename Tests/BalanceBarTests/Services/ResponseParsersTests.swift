@@ -1018,6 +1018,44 @@ final class ResponseParsersTests: XCTestCase {
         XCTAssertFalse(noteOnly.hasAnyValue)
     }
 
+    func testCodexResetForecastParserPrefersJointOutlookShownOnSite() {
+        // Trimmed from the live response on 2026-12-30: the site showed 46% / 71% / Low.
+        let live = CodexResetForecastParser.parse(data: Data(#"""
+        {"updated_at":"2026-12-30T15:53:49.425Z","probabilities":{"rounded_24h":11,"rounded_48h":21},
+         "confidence":"medium","official_signal":null,
+         "reset_outlook":{"version":"reset-opportunity-v1","scope":"global_or_new_banked",
+          "probabilities":{"model_24h":79,"model_48h":96,"rounded_24h":46,"rounded_48h":71},
+          "confidence":"low"}}
+        """#.utf8))
+        XCTAssertEqual(live.probability24h, .percent(46))
+        XCTAssertEqual(live.probability48h, .percent(71))
+        XCTAssertEqual(live.confidence, .low)
+        XCTAssertEqual(live.scope, .globalOrNewCards)
+        XCTAssertNil(live.officialSignal)
+        XCTAssertEqual(live.menuPrimaryDisplayText(language: .english), "46%")
+        XCTAssertEqual(live.updatedAt, ResponseParsingSupport.timestampDate("2026-12-30T15:53:49.425Z"))
+    }
+
+    func testCodexResetForecastParserNeverMixesOutlookWithLegacyForecast() {
+        for outlook in ["null", "{}", #"{"probabilities":null,"confidence":"low"}"#,
+                        #"{"probabilities":{"rounded_24h":101,"rounded_48h":71},"confidence":"low"}"#] {
+            let legacy = CodexResetForecastParser.parse(data: Data(
+                #"{"probabilities":{"rounded_24h":11,"rounded_48h":21},"confidence":"medium","reset_outlook":\#(outlook)}"#.utf8
+            ))
+            XCTAssertEqual(legacy.probability24h, .percent(11), outlook)
+            XCTAssertEqual(legacy.probability48h, .percent(21), outlook)
+            XCTAssertEqual(legacy.confidence, .medium, outlook)
+            XCTAssertEqual(legacy.scope, .globalOnly, outlook)
+        }
+        let partial = CodexResetForecastParser.parse(data: Data(
+            #"{"probabilities":{"rounded_24h":11,"rounded_48h":21},"confidence":"medium","reset_outlook":{"probabilities":{"rounded_24h":46}}}"#.utf8
+        ))
+        XCTAssertEqual(partial.probability24h, .percent(46))
+        XCTAssertEqual(partial.probability48h, .unavailable)
+        XCTAssertEqual(partial.confidence, .unavailable)
+        XCTAssertEqual(partial.scope, .globalOrNewCards)
+    }
+
     func testCodexResetForecastParserReadsOfficialSignalIndependentlyOfOrdinaryForecast() {
         let ordinary = CodexResetForecastParser.parse(
             data: Data(#"{"probabilities":{"rounded_24h":20,"rounded_48h":35,"signal_percent":71,"commitment":0.72},"signal_score":{"value":73}}"#.utf8)
