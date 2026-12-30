@@ -268,7 +268,9 @@ final class DashboardNotificationPages: NSObject {
 
         sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "",
                                             contentViews: [globalRow, pause]))
-        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, persistent, testNotification]))
+        // What a notification says and does, then whether and how long macOS shows it.
+        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow]))
+        sections.append(SettingsSectionView(title: "", contentViews: [persistent, testNotification]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),

@@ -858,6 +858,33 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual(saved, [5, 0.10])
     }
 
+    func testBannerCloseButtonAnswersThePointer() throws {
+        let button = NotificationCloseButton(label: "Close")
+        button.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
+        XCTAssertEqual(button.accessibilityLabel(), "Close")
+        /// Alpha left of the cross, inside the backdrop.
+        func backdrop() throws -> CGFloat {
+            let bitmap = try XCTUnwrap(button.bitmapImageRepForCachingDisplay(in: button.bounds))
+            button.cacheDisplay(in: button.bounds, to: bitmap)
+            return try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 8, y: bitmap.pixelsHigh / 2)).alphaComponent
+        }
+        let event = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, trackingNumber: 0, userData: nil))
+        XCTAssertEqual(try backdrop(), 0)
+        button.mouseEntered(with: event)
+        let hovered = try backdrop()
+        XCTAssertGreaterThan(hovered, 0)
+        button.highlight(true)
+        XCTAssertGreaterThan(try backdrop(), hovered, "pressing is darker than hovering")
+        button.highlight(false)
+        button.mouseExited(with: event)
+        XCTAssertEqual(try backdrop(), 0)
+        button.mouseEntered(with: event)
+        button.isHidden = true
+        XCTAssertFalse(button.isHovered, "it must not come back highlighted")
+    }
+
     func testNotificationPermissionBannerCallsItsAction() throws {
         let banner = NotificationPermissionBanner(frame: NSRect(x: 0, y: 0, width: 460, height: 70))
         let button = try XCTUnwrap(descendant(in: banner, as: NSButton.self))

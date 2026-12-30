@@ -993,20 +993,12 @@ class NotificationBanner: NSView {
         actionButton.action = #selector(performAction)
         var accessory: NSView = actionButton
         if let closeLabel {
-            let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil) ?? NSImage(),
-                                 target: self, action: #selector(performClose))
-            close.isBordered = false
-            close.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
-            close.contentTintColor = .secondaryLabelColor
-            close.toolTip = closeLabel
-            close.setAccessibilityLabel(closeLabel)
-            NSLayoutConstraint.activate([
-                close.widthAnchor.constraint(equalToConstant: 20),
-                close.heightAnchor.constraint(equalToConstant: 20)
-            ])
+            let close = NotificationCloseButton(label: closeLabel)
+            close.target = self
+            close.action = #selector(performClose)
             closeButton = close
             let stack = NSStackView(views: [actionButton, close])
-            stack.spacing = 10
+            stack.spacing = 8
             accessory = stack
         }
         let row = SettingsRowView(
@@ -1048,6 +1040,68 @@ final class NotificationFocusBanner: NotificationBanner {
     }
 
     required init?(coder: NSCoder) { nil }
+}
+
+/// A bare cross that shows a backdrop under the pointer and a darker one while pressed.
+/// The backdrop has the height and corners of the push button beside it.
+final class NotificationCloseButton: NSButton {
+    private static let side: CGFloat = 24
+    private static let cornerRadius: CGFloat = 6
+    private var hoverArea: NSTrackingArea?
+    private(set) var isHovered = false {
+        didSet {
+            guard isHovered != oldValue else { return }
+            contentTintColor = isHovered ? .labelColor : .secondaryLabelColor
+            needsDisplay = true
+        }
+    }
+
+    init(label: String) {
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
+        imagePosition = .imageOnly
+        isBordered = false
+        symbolConfiguration = .init(pointSize: 11, weight: .semibold)
+        contentTintColor = .secondaryLabelColor
+        toolTip = label
+        setAccessibilityLabel(label)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: Self.side),
+            heightAnchor.constraint(equalToConstant: Self.side)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// The symbol's own insets would stretch the backdrop.
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+        // Scrolling moves the button without any mouse event.
+        guard let window else { isHovered = false; return }
+        isHovered = window.isKeyWindow && visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        isHovered = false
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isHovered || isHighlighted {
+            (isHighlighted ? NSColor.tertiaryLabelColor : .quaternaryLabelColor).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
+        }
+        super.draw(dirtyRect)
+    }
 }
 
 /// White symbol on a colored rounded square, as in System Settings.
