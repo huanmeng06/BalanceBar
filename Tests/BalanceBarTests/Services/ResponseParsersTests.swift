@@ -1030,6 +1030,7 @@ final class ResponseParsersTests: XCTestCase {
         XCTAssertEqual(live.probability24h, .percent(46))
         XCTAssertEqual(live.probability48h, .percent(71))
         XCTAssertEqual(live.confidence, .low)
+        XCTAssertEqual(live.scope, .globalOrNewCards)
         XCTAssertNil(live.officialSignal)
         XCTAssertEqual(live.menuPrimaryDisplayText(language: .english), "46%")
         XCTAssertEqual(live.updatedAt, ResponseParsingSupport.timestampDate("2026-12-30T15:53:49.425Z"))
@@ -1044,6 +1045,7 @@ final class ResponseParsersTests: XCTestCase {
             XCTAssertEqual(legacy.probability24h, .percent(11), outlook)
             XCTAssertEqual(legacy.probability48h, .percent(21), outlook)
             XCTAssertEqual(legacy.confidence, .medium, outlook)
+            XCTAssertEqual(legacy.scope, .globalOnly, outlook)
         }
         let partial = CodexResetForecastParser.parse(data: Data(
             #"{"probabilities":{"rounded_24h":11,"rounded_48h":21},"confidence":"medium","reset_outlook":{"probabilities":{"rounded_24h":46}}}"#.utf8
@@ -1051,6 +1053,7 @@ final class ResponseParsersTests: XCTestCase {
         XCTAssertEqual(partial.probability24h, .percent(46))
         XCTAssertEqual(partial.probability48h, .unavailable)
         XCTAssertEqual(partial.confidence, .unavailable)
+        XCTAssertEqual(partial.scope, .globalOrNewCards)
     }
 
     func testCodexResetForecastParserReadsOfficialSignalIndependentlyOfOrdinaryForecast() {

@@ -1436,7 +1436,7 @@ final class LocalizationTests: XCTestCase {
         let localizableKeys = LocalizationKey.allCases.filter { $0.stringsTable == "Localizable" }
         let expectedKeys = Set(localizableKeys.map(\.rawKey))
         XCTAssertEqual(expectedKeys.count, localizableKeys.count)
-        XCTAssertEqual(expectedKeys.count, 992)
+        XCTAssertEqual(expectedKeys.count, 993)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))

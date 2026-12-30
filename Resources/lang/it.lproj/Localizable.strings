@@ -532,6 +532,7 @@
 "codex.banked_reset.probability_hint" = "Probabilità di reset entro 24 ore\n\nPrevisione di un reset globale o di nuove carte di reset entro 24 / 48 ore.\n\nFonte: codex-reset.com · Aggiornato %1$@\n\nPrevisione di terze parti, non un orario di reset garantito per questo account né una promessa di carte di reset. L’affidabilità è una categoria del modello, solo a titolo informativo.";
 "codex.banked_reset.tooltip.title" = "Probabilità di reset entro 24 ore";
 "codex.banked_reset.tooltip.body" = "Previsione di un reset globale o di nuove carte di reset entro 24 / 48 ore.";
+"codex.banked_reset.tooltip.body_global_only" = "Previsione di un reset globale extra entro 24 / 48 ore.";
 "codex.banked_reset.tooltip.source" = "Fonte: codex-reset.com · Aggiornato %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Previsione di terze parti, non un orario di reset garantito per questo account né una promessa di carte di reset. L’affidabilità è una categoria del modello, solo a titolo informativo.";
 "codex.banked_reset.probability_24h" = "Entro 24 h";

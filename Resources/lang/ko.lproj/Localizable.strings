@@ -532,6 +532,7 @@
 "codex.banked_reset.probability_hint" = "24시간 이내 리셋 확률\n\n향후 24 / 48시간 이내 전역 리셋 또는 새 리셋 카드 지급 가능성에 대한 예측입니다.\n\n출처: codex-reset.com · 업데이트 %1$@\n\n제3자 예측으로, 이 계정의 확정 리셋 시각이나 리셋 카드 지급을 보장하지 않습니다. 신뢰도는 모델 분류이며 참고용입니다.";
 "codex.banked_reset.tooltip.title" = "24시간 이내 리셋 확률";
 "codex.banked_reset.tooltip.body" = "향후 24 / 48시간 이내 전역 리셋 또는 새 리셋 카드 지급 가능성에 대한 예측입니다.";
+"codex.banked_reset.tooltip.body_global_only" = "향후 24 / 48시간 이내 추가 전역 리셋 가능성에 대한 예측입니다.";
 "codex.banked_reset.tooltip.source" = "출처: codex-reset.com · 업데이트 %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "제3자 예측으로, 이 계정의 확정 리셋 시각이나 리셋 카드 지급을 보장하지 않습니다. 신뢰도는 모델 분류이며 참고용입니다.";
 "codex.banked_reset.probability_24h" = "24시간 이내";

@@ -532,6 +532,7 @@
 "codex.banked_reset.probability_hint" = "Reset-Wahrscheinlichkeit innerhalb von 24 Stunden\n\nPrognose eines globalen Resets oder neu vergebener Reset-Karten innerhalb von 24 / 48 Stunden.\n\nQuelle: codex-reset.com · Aktualisiert %1$@\n\nDrittprognose, keine garantierte Reset-Zeit für dieses Konto oder Zusage einer Reset-Karte. Die Konfidenz ist eine Modellkategorie und dient nur zur Orientierung.";
 "codex.banked_reset.tooltip.title" = "Reset-Wahrscheinlichkeit innerhalb von 24 Stunden";
 "codex.banked_reset.tooltip.body" = "Prognose eines globalen Resets oder neu vergebener Reset-Karten innerhalb von 24 / 48 Stunden.";
+"codex.banked_reset.tooltip.body_global_only" = "Prognose eines zusätzlichen globalen Resets innerhalb von 24 / 48 Stunden.";
 "codex.banked_reset.tooltip.source" = "Quelle: codex-reset.com · Aktualisiert %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Drittprognose, keine garantierte Reset-Zeit für dieses Konto oder Zusage einer Reset-Karte. Die Konfidenz ist eine Modellkategorie und dient nur zur Orientierung.";
 "codex.banked_reset.probability_24h" = "Innerhalb 24 Std.";

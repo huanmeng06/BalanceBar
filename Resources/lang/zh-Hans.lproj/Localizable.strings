@@ -532,6 +532,7 @@
 "codex.banked_reset.probability_hint" = "24 小时内重置概率\n\n预测未来 24 / 48 小时内出现全局重置或新发重置卡的概率。\n\n来源：codex-reset.com · 更新于 %1$@\n\n第三方预测，不代表当前账户的确定重置时间，也不保证发放重置卡；置信度由模型分类得出，仅供参考。";
 "codex.banked_reset.tooltip.title" = "24 小时内重置概率";
 "codex.banked_reset.tooltip.body" = "预测未来 24 / 48 小时内出现全局重置或新发重置卡的概率。";
+"codex.banked_reset.tooltip.body_global_only" = "预测未来 24 / 48 小时内的额外全局重置概率。";
 "codex.banked_reset.tooltip.source" = "来源：codex-reset.com · 更新于 %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "第三方预测，不代表当前账户的确定重置时间，也不保证发放重置卡；置信度由模型分类得出，仅供参考。";
 "codex.banked_reset.probability_24h" = "24 小时内";

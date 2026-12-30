@@ -532,6 +532,7 @@
 "codex.banked_reset.probability_hint" = "Probabilidad de reinicio en 24 horas\n\nPrevisión de un reinicio global o de nuevas tarjetas de reinicio en 24 / 48 horas.\n\nFuente: codex-reset.com · Actualizado %1$@\n\nPrevisión de terceros, no una hora de reinicio garantizada para esta cuenta ni una promesa de tarjetas de reinicio. La confianza es una categoría del modelo, solo como referencia.";
 "codex.banked_reset.tooltip.title" = "Probabilidad de reinicio en 24 horas";
 "codex.banked_reset.tooltip.body" = "Previsión de un reinicio global o de nuevas tarjetas de reinicio en 24 / 48 horas.";
+"codex.banked_reset.tooltip.body_global_only" = "Previsión de un reinicio global extra en 24 / 48 horas.";
 "codex.banked_reset.tooltip.source" = "Fuente: codex-reset.com · Actualizado %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Previsión de terceros, no una hora de reinicio garantizada para esta cuenta ni una promesa de tarjetas de reinicio. La confianza es una categoría del modelo, solo como referencia.";
 "codex.banked_reset.probability_24h" = "En 24 h";
