@@ -838,15 +838,40 @@ enum CodexResetForecastParser {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return .unavailable
         }
-        let probabilities = object["probabilities"] as? [String: Any]
+        let forecast = ordinaryForecast(from: object)
         return CodexResetForecast(
-            probability24h: percent(probabilities?["rounded_24h"]),
-            probability48h: percent(probabilities?["rounded_48h"]),
-            confidence: confidence(object["confidence"]),
+            probability24h: forecast.probability24h,
+            probability48h: forecast.probability48h,
+            confidence: forecast.confidence,
             updatedAt: ResponseParsingSupport.timestampDate(object["updated_at"]),
             isCached: false,
             officialSignal: officialSignal(from: object, now: now)
         )
+    }
+
+    /// The site headline is `reset_outlook`: a global reset or a new banked reset.
+    /// The older top-level fields cover global resets only and can differ widely, so
+    /// probabilities and confidence always come from the same block, never a mix.
+    private static func ordinaryForecast(
+        from object: [String: Any]
+    ) -> (probability24h: CodexResetProbability, probability48h: CodexResetProbability,
+          confidence: CodexResetConfidence) {
+        func read(_ block: [String: Any]) -> (
+            probability24h: CodexResetProbability, probability48h: CodexResetProbability,
+            confidence: CodexResetConfidence
+        ) {
+            let probabilities = block["probabilities"] as? [String: Any]
+            return (percent(probabilities?["rounded_24h"]),
+                    percent(probabilities?["rounded_48h"]),
+                    confidence(block["confidence"]))
+        }
+        if let outlook = object["reset_outlook"] as? [String: Any] {
+            let forecast = read(outlook)
+            if forecast.probability24h != .unavailable {
+                return forecast
+            }
+        }
+        return read(object)
     }
 
     private static func officialSignal(
