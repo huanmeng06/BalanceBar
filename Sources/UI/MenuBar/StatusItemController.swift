@@ -8670,9 +8670,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let titleKey: LocalizationKey = isWindowDeadline
             ? .keyCodexBankedResetWindowDeadlineCountdown
             : (isSignal ? .keyCodexResetSignalTooltipTitle : .keyCodexBankedResetTooltipTitle)
+        let forecastBodyKey: LocalizationKey = forecast.scope == .globalOnly
+            ? .keyCodexBankedResetTooltipBodyGlobalOnly
+            : .keyCodexBankedResetTooltipBody
         let bodyKey: LocalizationKey = isWindowDeadline
             ? .keyCodexResetSignalWindowTooltipBody
-            : (isSignal ? .keyCodexResetSignalTooltipBody : .keyCodexBankedResetTooltipBody)
+            : (isSignal ? .keyCodexResetSignalTooltipBody : forecastBodyKey)
         let disclaimerKey: LocalizationKey = isWindowDeadline
             ? .keyCodexResetSignalWindowTooltipDisclaimer
             : (isSignal ? .keyCodexResetSignalTooltipDisclaimer : .keyCodexBankedResetTooltipDisclaimer)

@@ -529,9 +529,10 @@
 "codex.banked_reset.remaining_minutes" = "%1$@ 分鐘";
 "codex.banked_reset.probability_prefix" = "重置機率";
 "codex.banked_reset.probability_source" = "資料來源";
-"codex.banked_reset.probability_hint" = "24 小時內重置概率\n\n預測未來 24 / 48 小時內的額外全域重置概率。\n\n來源：codex-reset.com · 更新於 %1$@\n\n第三方預測，不代表目前帳戶的確定重置時間，也不保證發放重置卡；置信度由模型分類得出，僅供參考。";
+"codex.banked_reset.probability_hint" = "24 小時內重置概率\n\n預測未來 24 / 48 小時內出現全域重置或新發重置卡的概率。\n\n來源：codex-reset.com · 更新於 %1$@\n\n第三方預測，不代表目前帳戶的確定重置時間，也不保證發放重置卡；置信度由模型分類得出，僅供參考。";
 "codex.banked_reset.tooltip.title" = "24 小時內重置概率";
-"codex.banked_reset.tooltip.body" = "預測未來 24 / 48 小時內的額外全域重置概率。";
+"codex.banked_reset.tooltip.body" = "預測未來 24 / 48 小時內出現全域重置或新發重置卡的概率。";
+"codex.banked_reset.tooltip.body_global_only" = "預測未來 24 / 48 小時內的額外全域重置概率。";
 "codex.banked_reset.tooltip.source" = "來源：codex-reset.com · 更新於 %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "第三方預測，不代表目前帳戶的確定重置時間，也不保證發放重置卡；置信度由模型分類得出，僅供參考。";
 "codex.banked_reset.probability_24h" = "24 小時內";

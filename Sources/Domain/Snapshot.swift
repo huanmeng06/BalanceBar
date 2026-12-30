@@ -676,12 +676,21 @@ enum CodexResetConfidence: Equatable {
     }
 }
 
+/// Which events the ordinary 24h / 48h probabilities count.
+enum CodexResetForecastScope: Equatable {
+    /// A global reset or newly issued reset cards, as on the site's home page.
+    case globalOrNewCards
+    /// Global resets only: the older fields, used when the joint outlook is missing.
+    case globalOnly
+}
+
 struct CodexResetForecast: Equatable {
     var probability24h: CodexResetProbability
     var probability48h: CodexResetProbability
     var confidence: CodexResetConfidence
     var updatedAt: Date?
     var isCached: Bool
+    var scope: CodexResetForecastScope = .globalOrNewCards
     /// Nil keeps ordinary 24h/48h forecast. Non-nil enters strong-signal mode
     /// even when nested probability fields cannot be read.
     var officialSignal: CodexResetOfficialSignal? = nil

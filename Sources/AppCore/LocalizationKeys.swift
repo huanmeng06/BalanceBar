@@ -791,6 +791,7 @@
     case keyCodexBankedResetProbabilityHint = "codex.banked_reset.probability_hint"
     case keyCodexBankedResetTooltipTitle = "codex.banked_reset.tooltip.title"
     case keyCodexBankedResetTooltipBody = "codex.banked_reset.tooltip.body"
+    case keyCodexBankedResetTooltipBodyGlobalOnly = "codex.banked_reset.tooltip.body_global_only"
     case keyCodexBankedResetTooltipSource = "codex.banked_reset.tooltip.source"
     case keyCodexBankedResetTooltipDisclaimer = "codex.banked_reset.tooltip.disclaimer"
     case keyCodexBankedResetProbability24h = "codex.banked_reset.probability_24h"
