@@ -25,7 +25,6 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
         slider.valueText = Self.text
         slider.onPick = { [weak self] in self?.commit($1, for: $0) }
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        slider.showsValueBubble = false
         slider.onKnobCentersChange = { [weak self] in self?.captions.knobCenters = $0 }
         // First in the stack, so the leader lines end behind the knobs.
         addArrangedSubview(captions)
@@ -92,8 +91,9 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
     }
 }
 
-/// The name and value of each reminder line, centered above its knob and tied
-/// to it by a leader line. Neighbors move apart when their knobs are close.
+/// The text of each boundary on a color track, such as the name and value of a
+/// reminder line, centered above its knob and tied to it by a leader line.
+/// Neighbors move apart when their knobs are close.
 ///
 /// A new value can move a caption far from where it was, remove its neighbor
 /// and reword it, all at once. So captions glide and fade to where they belong.
@@ -139,10 +139,17 @@ final class QuotaReminderLineCaptions: NSView {
     private static let glideRate = 34.0
     private static let fadeTime: TimeInterval = 0.12
 
-    private let red = Caption()
-    private let orange = Caption()
-    /// The second line is never above the first, so red is always on the left.
-    private var captions: [Caption] { [red, orange] }
+    private let captionsByColor: [QuotaProgressColor: Caption]
+    /// The colors from left to right. Reversing them moves every caption across
+    /// its neighbors, so they fade in at their new places instead.
+    var order: [QuotaProgressColor] {
+        didSet {
+            guard order != oldValue else { return }
+            captions.forEach { $0.presence = 0 }
+            arrange()
+        }
+    }
+    private var captions: [Caption] { order.compactMap { captionsByColor[$0] } }
     private var arrangedWidth: CGFloat = 0
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval?
@@ -150,7 +157,10 @@ final class QuotaReminderLineCaptions: NSView {
     var knobCenters: [QuotaProgressColor: CGFloat] = [:] { didSet { arrange() } }
     var isEnabled = true { didSet { updateColors() } }
 
-    init() {
+    /// The second reminder line is never above the first, so red is on the left there.
+    init(order: [QuotaProgressColor] = [.red, .orange]) {
+        self.order = order
+        captionsByColor = Dictionary(uniqueKeysWithValues: order.map { ($0, Caption()) })
         super.init(frame: .zero)
         for caption in captions {
             caption.clip.clipsToBounds = true
@@ -177,8 +187,7 @@ final class QuotaReminderLineCaptions: NSView {
 
     /// An empty text hides the caption and its leader line.
     func show(_ text: String, for color: QuotaProgressColor, isOff: Bool) {
-        let caption = caption(for: color)
-        guard caption.text != text || caption.isOff != isOff else { return }
+        guard let caption = captionsByColor[color], caption.text != text || caption.isOff != isOff else { return }
         caption.text = text
         caption.isShown = !text.isEmpty
         // A caption on its way out keeps its last wording.
@@ -197,19 +206,18 @@ final class QuotaReminderLineCaptions: NSView {
         arrange()
     }
 
-    private func caption(for color: QuotaProgressColor) -> Caption { color == .red ? red : orange }
-    func text(for color: QuotaProgressColor) -> String { caption(for: color).text }
+    func text(for color: QuotaProgressColor) -> String { captionsByColor[color]?.text ?? "" }
     /// Where the text itself is, without the label's inner margins.
     func captionFrame(for color: QuotaProgressColor) -> NSRect? {
-        let caption = caption(for: color)
-        return caption.isShown ? textFrame(caption) : nil
+        guard let caption = captionsByColor[color], caption.isShown else { return nil }
+        return textFrame(caption)
     }
     /// The part of a caption that is on screen, also while it goes away.
     func visibleFrame(for color: QuotaProgressColor) -> NSRect {
-        let clip = caption(for: color).clip
-        return clip.isHidden ? .zero : clip.frame
+        guard let clip = captionsByColor[color]?.clip, !clip.isHidden else { return .zero }
+        return clip.frame
     }
-    func captionOpacity(for color: QuotaProgressColor) -> CGFloat { caption(for: color).presence }
+    func captionOpacity(for color: QuotaProgressColor) -> CGFloat { captionsByColor[color]?.presence ?? 0 }
 
     private func textFrame(_ caption: Caption) -> NSRect {
         let scale = window?.backingScaleFactor ?? 2
@@ -242,7 +250,7 @@ final class QuotaReminderLineCaptions: NSView {
     private func arrange() {
         // Until the slider has laid out its knobs, there is no place to start a glide from.
         guard bounds.width > 0, !knobCenters.isEmpty else { return }
-        let shown = [(red, QuotaProgressColor.red), (orange, .orange)].compactMap { caption, color in
+        let shown = zip(captions, order).compactMap { caption, color in
             knobCenters[color].flatMap { caption.isShown ? (caption, $0) : nil }
         }
         let origins = Self.origins(centers: shown.map(\.1), widths: shown.map(\.0.width), in: bounds.width)
@@ -309,15 +317,16 @@ final class QuotaReminderLineCaptions: NSView {
     }
 
     private func place() {
-        for caption in captions {
+        let captions = captions
+        for (index, caption) in captions.enumerated() {
             let frame = textFrame(caption).insetBy(dx: -Self.textInset, dy: 0)
             var outgoingWidth: CGFloat = 0
             caption.outgoing.isHidden = caption.rewording == 1
             if !caption.outgoing.isHidden { outgoingWidth = ceil(caption.outgoing.cell?.cellSize.width ?? 0) }
             var visible = frame
             visible.size.width = max(frame.width, outgoingWidth)
-            if caption === red, orange.presence > 0 {
-                visible.size.width = max(0, min(visible.width, textFrame(orange).minX - Self.spacing / 2 - frame.minX))
+            if let next = captions[(index + 1)...].first(where: { $0.presence > 0 }) {
+                visible.size.width = max(0, min(visible.width, textFrame(next).minX - Self.spacing / 2 - frame.minX))
             }
             caption.clip.frame = visible
             caption.clip.isHidden = caption.presence == 0 || visible.width == 0
@@ -331,28 +340,34 @@ final class QuotaReminderLineCaptions: NSView {
         needsDisplay = true
     }
 
-    /// Left edges of one or two captions, given left to right.
+    /// Left edges of the captions, given left to right. Captions that would touch
+    /// form a group, which stays centered over where its members want to be.
     static func origins(centers: [CGFloat], widths: [CGFloat], in width: CGFloat) -> [CGFloat] {
-        var origins = zip(centers, widths).map { $0 - $1 / 2 }
-        if origins.count == 2 {
-            let overlap = origins[0] + widths[0] + spacing - origins[1]
-            if overlap > 0 {
-                origins[0] -= overlap / 2
-                origins[1] += overlap / 2
-            }
-            origins[0] = max(0, origins[0])
-            origins[1] = min(max(origins[1], origins[0] + widths[0] + spacing), width - widths[1])
-            origins[0] = max(0, min(origins[0], origins[1] - spacing - widths[0]))
-        } else if let only = origins.first {
-            origins[0] = max(0, min(only, width - widths[0]))
+        // Without the room its predecessors take up, each caption only has to stay right of the last one.
+        var offsets: [CGFloat] = [], end: CGFloat = 0
+        for width in widths {
+            offsets.append(end)
+            end += width + spacing
         }
-        return origins
+        let highest = max(0, width - (end - spacing))
+        var groups: [(position: CGFloat, count: CGFloat)] = []
+        for (index, offset) in offsets.enumerated() {
+            var group = (position: centers[index] - widths[index] / 2 - offset, count: CGFloat(1))
+            while let last = groups.last, last.position > group.position {
+                let count = last.count + group.count
+                group = ((last.position * last.count + group.position * group.count) / count, count)
+                groups.removeLast()
+            }
+            groups.append(group)
+        }
+        let positions = groups.flatMap { Array(repeating: min(highest, max(0, $0.position)), count: Int($0.count)) }
+        return zip(positions, offsets).map(+)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let top = bounds.maxY - textHeight - 1
         let color: NSColor = isEnabled ? .tertiaryLabelColor : .quaternaryLabelColor
-        for (caption, boundary) in [(red, QuotaProgressColor.red), (orange, .orange)] {
+        for (caption, boundary) in zip(captions, order) {
             let opacity = caption.presence
             guard let center = knobCenters[boundary], opacity > 0 else { continue }
             let text = textFrame(caption), knob = floor(center) + 0.5

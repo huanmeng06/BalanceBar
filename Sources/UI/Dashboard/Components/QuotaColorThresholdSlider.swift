@@ -136,7 +136,7 @@ private final class QuotaThresholdKnobCell: NSSliderCell {
 }
 
 /// Lays out after its sibling sliders. AppKit can rebuild their bar layers in the
-/// layout phase of any commit, including one forced by showing the bubble.
+/// layout phase of any commit.
 private final class QuotaNativeBarHidingView: NSView {
     var onLayout: (() -> Void)?
 
@@ -383,14 +383,11 @@ final class QuotaColorThresholdSlider: NSControl {
         let frame: NSRect
     }
 
-    private static let popoverLingerAfterTracking: TimeInterval = 0.4
-
     private var configurationStorage: QuotaProgressColorConfiguration
     private var boundarySliders: [QuotaProgressColor: ThresholdInteractionSlider] = [:]
     private let trackView = QuotaThresholdTrackView()
     private let scaleView = DashboardSliderScaleView()
     private var activeBoundaryColor: QuotaProgressColor?
-    private var activePopoverColor: QuotaProgressColor?
     private var trackingColor: QuotaProgressColor?
     private var focusedColor: QuotaProgressColor?
     private var nativeBarObserver: CFRunLoopObserver?
@@ -401,7 +398,6 @@ final class QuotaColorThresholdSlider: NSControl {
     private var drawnBoundaryCenters: [CGFloat?] = []
     private let nativeBarHidingView = QuotaNativeBarHidingView(frame: .zero)
     private var hidesNativeBarsInLayoutUntil: TimeInterval = 0
-    private var pendingPopoverDismissal: DispatchWorkItem?
     private let geometryProbe: NSSlider = {
         let slider = NSSlider()
         slider.minValue = 0
@@ -414,10 +410,9 @@ final class QuotaColorThresholdSlider: NSControl {
         slider.trackFillColor = .clear
         return slider
     }()
-    private let popover = DashboardTextTooltip.makePopover()
-    private let popoverLabel = NSTextField(labelWithString: "")
-    // Percentage labels are shown only for an active native drag. This keeps
-    // the resting control quiet while preserving its normal tracking path.
+    /// Red's knob is at the end of the track. Until it is released there it can still come back,
+    /// so the stored configuration keeps red at its smallest value.
+    private var redIsAtEnd = false
 
     var axis: MenuBarQuotaValueMode = .remaining {
         didSet {
@@ -436,10 +431,13 @@ final class QuotaColorThresholdSlider: NSControl {
     var onPick: ((QuotaProgressColor, Int) -> Void)?
     /// Names a boundary for VoiceOver. The default is its color.
     var boundaryLabel: ((QuotaProgressColor) -> String)? { didSet { synchronizeBoundarySliders() } }
-    /// The bubble and VoiceOver text of a value.
+    /// The VoiceOver text of a value.
     var valueText: (Int) -> String = { "\($0)%" } { didSet { synchronizeBoundarySliders() } }
-    /// Turned off where the page already writes the value above each knob.
-    var showsValueBubble = true
+    /// Lets red's knob reach the end of the track while enough other colors remain.
+    /// Called once it stays there: on release, or at once for the keyboard and VoiceOver.
+    var onRemoveRed: (() -> Void)?
+    /// Reports the value at every knob, in the direction of `axis`.
+    var onShownValuesChange: (([QuotaProgressColor: Int]) -> Void)? { didSet { synchronizeBoundarySliders() } }
     /// Reports every knob center in this view's coordinates, also while AppKit animates a knob.
     var onKnobCentersChange: (([QuotaProgressColor: CGFloat]) -> Void)?
     private var reportedKnobCenters: [QuotaProgressColor: CGFloat] = [:]
@@ -499,8 +497,6 @@ final class QuotaColorThresholdSlider: NSControl {
     var debugScaleDoesNotHitTest: Bool {
         scaleView.hitTest(NSPoint(x: scaleView.bounds.midX, y: scaleView.bounds.midY)) == nil
     }
-    var debugTooltipText: String { popoverLabel.stringValue }
-    var debugTooltipColor: QuotaProgressColor? { activePopoverColor }
     var debugNativeSliderAlphaByColor: [QuotaProgressColor: CGFloat] {
         Dictionary(uniqueKeysWithValues: boundarySliders.map { ($0.key, $0.value.alphaValue) })
     }
@@ -565,23 +561,6 @@ final class QuotaColorThresholdSlider: NSControl {
         // A dot aligned with a boundary must disappear behind its knob rather
         // than being painted on top of it.
         addSubview(scaleView, positioned: .above, relativeTo: trackView)
-
-        let contentView = NSView(frame: .zero)
-        DashboardTextTooltip.configure(popoverLabel, alignment: .center)
-        popoverLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(popoverLabel)
-        NSLayoutConstraint.activate([
-            popoverLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 7),
-            popoverLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -7),
-            popoverLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 5),
-            popoverLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -5)
-        ])
-        let controller = NSViewController()
-        controller.view = contentView
-        popover.contentViewController = controller
-        // A transient popover would close and reopen on every click of the track.
-        popover.behavior = .applicationDefined
-        popover.animates = false
     }
 
     required init?(coder: NSCoder) { nil }
@@ -589,15 +568,13 @@ final class QuotaColorThresholdSlider: NSControl {
     deinit {
         if let nativeBarObserver { CFRunLoopObserverInvalidate(nativeBarObserver) }
         if let trackingMonitor { NSEvent.removeMonitor(trackingMonitor) }
-        pendingPopoverDismissal?.cancel()
-        popover.close()
     }
 
     func teardown() {
         trackingColor = nil
+        redIsAtEnd = false
         synchronizeBoundarySliders()
         invalidateVisuals()
-        dismissPopover()
     }
 
     override func viewDidMoveToWindow() {
@@ -647,7 +624,6 @@ final class QuotaColorThresholdSlider: NSControl {
             self.hideNativeBars()
             self.keepColorTrackOnKnobs()
             self.reportKnobCenters()
-            self.keepPopoverOnKnob()
             // Only while the native knob can still be animating.
             if self.trackingColor != nil || ProcessInfo.processInfo.systemUptime < self.hidesNativeBarsInLayoutUntil {
                 self.nativeBarHidingView.needsLayout = true
@@ -677,14 +653,6 @@ final class QuotaColorThresholdSlider: NSControl {
         guard centers != reportedKnobCenters else { return }
         reportedKnobCenters = centers
         onKnobCentersChange(centers)
-    }
-
-    /// The native knob glides to a clicked value, so the bubble follows the
-    /// knob's current position rather than its position at the last action.
-    private func keepPopoverOnKnob() {
-        guard popover.isShown, let activePopoverColor, let rect = knobRect(for: activePopoverColor),
-              popover.positioningRect != rect else { return }
-        popover.positioningRect = rect
     }
 
     override var intrinsicContentSize: NSSize {
@@ -743,7 +711,7 @@ final class QuotaColorThresholdSlider: NSControl {
     }
     private var activeBoundaries: [(QuotaProgressColor, Int)] {
         configurationStorage.enabledColorsInOrder.dropLast().compactMap { color in
-            configurationStorage.boundary(after: color).map { (color, $0) }
+            configurationStorage.boundary(after: color).map { (color, color == .red && redIsAtEnd ? 0 : $0) }
         }
     }
 
@@ -757,7 +725,6 @@ final class QuotaColorThresholdSlider: NSControl {
         for slider in boundarySliders.values { slider.frame = sliderFrame }
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
-        if let activePopoverColor { updatePopoverAnchor(for: activePopoverColor) }
         reportKnobCenters()
         invalidateVisuals()
     }
@@ -800,11 +767,17 @@ final class QuotaColorThresholdSlider: NSControl {
             if trackingColor != color, abs(slider.doubleValue - stop) > 0.01 { slider.doubleValue = stop }
             updateInteractionAccessibility(for: color, value: value)
         }
+        onShownValuesChange?(Dictionary(uniqueKeysWithValues: activeBoundaries.map { ($0.0, axisValue($0.1)) }))
+    }
+
+    /// The last two colors always stay.
+    private var canRemoveRed: Bool {
+        onRemoveRed != nil && configurationStorage.enabledColors.contains(.red) && configurationStorage.enabledColors.count > 2
     }
 
     private func allowedAxisRange(for color: QuotaProgressColor) -> ClosedRange<Double> {
         guard let range = configurationStorage.allowedRange(after: color) else { return 0...100 }
-        let first = axisValue(range.lowerBound)
+        let first = axisValue(color == .red && canRemoveRed ? 0 : range.lowerBound)
         let second = axisValue(range.upperBound)
         return Double(min(first, second))...Double(max(first, second))
     }
@@ -813,7 +786,7 @@ final class QuotaColorThresholdSlider: NSControl {
         guard value != configurationStorage else { return }
         let colorsChanged = configurationStorage.enabledColors != value.enabledColors
         if let trackingColor, let slider = slider(for: trackingColor), let boundary = value.boundary(after: trackingColor),
-           boundary != configurationStorage.boundary(after: trackingColor) {
+           boundary != activeBoundaries.first(where: { $0.0 == trackingColor })?.1 {
             supersededTrackedStop = QuotaThresholdSliderMath.snapped(slider.doubleValue)
             slider.doubleValue = Double(axisValue(boundary))
         }
@@ -822,10 +795,10 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func refreshConfigurationPresentation(reconcile: Bool) {
+        redIsAtEnd = false
         if reconcile {
             trackingColor = nil
             if let focusedColor, !configurationStorage.enabledColors.contains(focusedColor) { self.focusedColor = nil }
-            dismissPopover()
             reconcileBoundarySliders()
         } else {
             synchronizeBoundarySliders()
@@ -842,9 +815,6 @@ final class QuotaColorThresholdSlider: NSControl {
         focusedColor = color
         trackingColor = color
         invalidateVisuals()
-        guard showsValueBubble else { return }
-        activePopoverColor = color
-        presentPopover(for: color)
     }
 
     private func applyTrackedBoundaryChange(color: QuotaProgressColor, value: Double) {
@@ -869,20 +839,22 @@ final class QuotaColorThresholdSlider: NSControl {
         let updated = configurationStorage.settingBoundary(after: color, to: snappedValue)
         guard let actual = updated.boundary(after: color) else { return }
         let didChangeConfiguration = updated != configurationStorage
-        if didChangeConfiguration {
-            configurationStorage = updated
-            synchronizeBoundarySliders()
-        } else {
-            updateInteractionAccessibility(for: color, value: actual)
-        }
-        if trackingColor == color, showsValueBubble {
-            updatePopoverAnchor(for: color, value: actual)
-        }
+        configurationStorage = updated
+        if color == .red { redIsAtEnd = canRemoveRed && snappedValue == 0 }
+        synchronizeBoundarySliders()
         invalidateVisuals()
         onPick?(color, actual)
-        guard didChangeConfiguration else { return }
-        onChange?(updated)
-        sendAction(action, to: target)
+        if didChangeConfiguration {
+            onChange?(updated)
+            sendAction(action, to: target)
+        }
+        if trackingColor != color { removeRedAtEnd() }
+    }
+
+    private func removeRedAtEnd() {
+        guard redIsAtEnd, trackingColor == nil else { return }
+        redIsAtEnd = false
+        onRemoveRed?()
     }
 
     private func stepBoundary(color: QuotaProgressColor, by delta: Int) {
@@ -893,15 +865,14 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func finishTracking(color: QuotaProgressColor) {
         guard trackingColor == color else { return }
-        defer {
-            trackingColor = nil
-            supersededTrackedStop = nil
-            hidesNativeBarsInLayoutUntil = ProcessInfo.processInfo.systemUptime + 1
-            synchronizeBoundarySliders()
-            invalidateVisuals()
-        }
         // Every value has already arrived through the slider's action.
-        dismissPopoverAfterLinger()
+        trackingColor = nil
+        supersededTrackedStop = nil
+        hidesNativeBarsInLayoutUntil = ProcessInfo.processInfo.systemUptime + 1
+        synchronizeBoundarySliders()
+        invalidateVisuals()
+        // This can run inside the native slider's own mouse tracking, which must end before the slider goes away.
+        if redIsAtEnd { DispatchQueue.main.async { [weak self] in self?.removeRedAtEnd() } }
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -1025,43 +996,6 @@ final class QuotaColorThresholdSlider: NSControl {
         slider(for: color)?.setAccessibilityMaxValue(Int(slider(for: color)?.maxValue ?? 100))
         slider(for: color)?.setAccessibilityValue(displayValue)
         slider(for: color)?.setAccessibilityValueDescription(valueText(displayValue))
-    }
-
-    private func presentPopover(for color: QuotaProgressColor) {
-        pendingPopoverDismissal?.cancel()
-        pendingPopoverDismissal = nil
-        activePopoverColor = color
-        updatePopoverAnchor(for: color)
-        if !popover.isShown, let rect = knobRect(for: color) {
-            popover.show(relativeTo: rect, of: self, preferredEdge: .maxY)
-        }
-    }
-
-    private func updatePopoverAnchor(for color: QuotaProgressColor, value: Int? = nil) {
-        guard let rect = knobRect(for: color) else { dismissPopover(); return }
-        let displayValue = axisValue(value ?? configurationStorage.boundary(after: color) ?? 0)
-        let text = valueText(displayValue)
-        if popoverLabel.stringValue != text {
-            popoverLabel.stringValue = text
-            let labelSize = popoverLabel.fittingSize
-            popover.contentSize = NSSize(width: ceil(labelSize.width) + 14, height: ceil(labelSize.height) + 10)
-        }
-        if popover.isShown { popover.positioningRect = rect }
-    }
-
-    /// Keeps the bubble through a quick click's glide instead of flashing it.
-    private func dismissPopoverAfterLinger() {
-        guard popover.isShown else { return dismissPopover() }
-        let dismissal = DispatchWorkItem { [weak self] in self?.dismissPopover() }
-        pendingPopoverDismissal = dismissal
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.popoverLingerAfterTracking, execute: dismissal)
-    }
-
-    private func dismissPopover() {
-        pendingPopoverDismissal?.cancel()
-        pendingPopoverDismissal = nil
-        activePopoverColor = nil
-        popover.close()
     }
 
     private func invalidateVisuals() {
