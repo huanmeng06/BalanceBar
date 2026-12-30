@@ -431,6 +431,18 @@ final class QuotaColorThresholdSlider: NSControl {
     private func axisValue(_ value: Double) -> Double { axis == .used ? 100 - value : value }
 
     var onChange: ((QuotaProgressColorConfiguration) -> Void)?
+    /// The stop the user chose for one boundary, also when the knob already sat there.
+    /// A page may have saved a value between two stops that this track can only show rounded.
+    var onPick: ((QuotaProgressColor, Int) -> Void)?
+    /// Names a boundary for VoiceOver. The default is its color.
+    var boundaryLabel: ((QuotaProgressColor) -> String)? { didSet { synchronizeBoundarySliders() } }
+    /// The bubble and VoiceOver text of a value.
+    var valueText: (Int) -> String = { "\($0)%" } { didSet { synchronizeBoundarySliders() } }
+    /// Turned off where the page already writes the value above each knob.
+    var showsValueBubble = true
+    /// Reports every knob center in this view's coordinates, also while AppKit animates a knob.
+    var onKnobCentersChange: (([QuotaProgressColor: CGFloat]) -> Void)?
+    private var reportedKnobCenters: [QuotaProgressColor: CGFloat] = [:]
     var configuration: QuotaProgressColorConfiguration {
         get { configurationStorage }
         set { applyExternalConfiguration(newValue.normalized()) }
@@ -634,6 +646,7 @@ final class QuotaColorThresholdSlider: NSControl {
             guard let self else { return }
             self.hideNativeBars()
             self.keepColorTrackOnKnobs()
+            self.reportKnobCenters()
             self.keepPopoverOnKnob()
             // Only while the native knob can still be animating.
             if self.trackingColor != nil || ProcessInfo.processInfo.systemUptime < self.hidesNativeBarsInLayoutUntil {
@@ -654,6 +667,16 @@ final class QuotaColorThresholdSlider: NSControl {
         guard activeBoundaries.map({ knobRect(for: $0.0)?.midX }) != drawnBoundaryCenters else { return }
         trackView.needsDisplay = true
         trackView.displayIfNeeded()
+    }
+
+    private func reportKnobCenters() {
+        guard let onKnobCentersChange else { return }
+        let centers = Dictionary(uniqueKeysWithValues: activeBoundaries.compactMap { color, _ in
+            stableKnobCenter(for: color).map { (color, $0) }
+        })
+        guard centers != reportedKnobCenters else { return }
+        reportedKnobCenters = centers
+        onKnobCentersChange(centers)
     }
 
     /// The native knob glides to a clicked value, so the bubble follows the
@@ -735,6 +758,7 @@ final class QuotaColorThresholdSlider: NSControl {
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
         if let activePopoverColor { updatePopoverAnchor(for: activePopoverColor) }
+        reportKnobCenters()
         invalidateVisuals()
     }
 
@@ -779,16 +803,9 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func allowedAxisRange(for color: QuotaProgressColor) -> ClosedRange<Double> {
-        let colors = configurationStorage.enabledColorsInOrder
-        guard let index = colors.firstIndex(of: color) else { return 0...100 }
-        let lowerStorage = index == 0
-            ? QuotaProgressColorConfiguration.step
-            : (configurationStorage.boundary(after: colors[index - 1]) ?? 0) + QuotaProgressColorConfiguration.step
-        let upperStorage = index == colors.count - 2
-            ? 100 - QuotaProgressColorConfiguration.step
-            : (configurationStorage.boundary(after: colors[index + 1]) ?? 100) - QuotaProgressColorConfiguration.step
-        let first = axisValue(lowerStorage)
-        let second = axisValue(upperStorage)
+        guard let range = configurationStorage.allowedRange(after: color) else { return 0...100 }
+        let first = axisValue(range.lowerBound)
+        let second = axisValue(range.upperBound)
         return Double(min(first, second))...Double(max(first, second))
     }
 
@@ -825,6 +842,7 @@ final class QuotaColorThresholdSlider: NSControl {
         focusedColor = color
         trackingColor = color
         invalidateVisuals()
+        guard showsValueBubble else { return }
         activePopoverColor = color
         presentPopover(for: color)
     }
@@ -857,10 +875,11 @@ final class QuotaColorThresholdSlider: NSControl {
         } else {
             updateInteractionAccessibility(for: color, value: actual)
         }
-        if trackingColor == color {
+        if trackingColor == color, showsValueBubble {
             updatePopoverAnchor(for: color, value: actual)
         }
         invalidateVisuals()
+        onPick?(color, actual)
         guard didChangeConfiguration else { return }
         onChange?(updated)
         sendAction(action, to: target)
@@ -974,17 +993,22 @@ final class QuotaColorThresholdSlider: NSControl {
         activeBoundaries.compactMap { color, _ -> (QuotaProgressColor, CGFloat)? in
             guard let rect = knobRect(for: color), rect.insetBy(dx: -4, dy: -4).contains(point) else { return nil }
             return (color, abs(rect.midX - point.x))
-        }.min { lhs, rhs in
-            return lhs.1 < rhs.1
-        }?.0
+        }.min(by: isPreferredThumb)?.0
     }
 
     private func nearestBoundary(to x: CGFloat) -> QuotaProgressColor? {
-        activeBoundaries.min { lhs, rhs in
-            let leftDistance = abs((knobRect(for: lhs.0)?.midX ?? 0) - x)
-            let rightDistance = abs((knobRect(for: rhs.0)?.midX ?? 0) - x)
-            return leftDistance < rightDistance
-        }?.0
+        activeBoundaries.map { color, _ in (color, abs((knobRect(for: color)?.midX ?? 0) - x)) }
+            .min(by: isPreferredThumb)?.0
+    }
+
+    /// Two knobs can share the 0 stop. Only the one that can leave it is useful there.
+    private func isPreferredThumb(_ left: (QuotaProgressColor, CGFloat), _ right: (QuotaProgressColor, CGFloat)) -> Bool {
+        guard abs(left.1 - right.1) < 0.5 else { return left.1 < right.1 }
+        func canMove(_ color: QuotaProgressColor) -> Bool {
+            let range = allowedAxisRange(for: color)
+            return range.lowerBound < range.upperBound
+        }
+        return canMove(left.0) && !canMove(right.0)
     }
 
     private func updateInteractionAccessibility(for color: QuotaProgressColor, value: Int) {
@@ -995,12 +1019,12 @@ final class QuotaColorThresholdSlider: NSControl {
         case .yellow: label = tr(.keyDashboardMenuPageColorYellow)
         case .green: label = tr(.keyDashboardMenuPageColorGreen)
         }
-        slider(for: color)?.setAccessibilityLabel(label)
+        slider(for: color)?.setAccessibilityLabel(boundaryLabel?(color) ?? label)
         let displayValue = axisValue(value)
         slider(for: color)?.setAccessibilityMinValue(Int(slider(for: color)?.minValue ?? 0))
         slider(for: color)?.setAccessibilityMaxValue(Int(slider(for: color)?.maxValue ?? 100))
         slider(for: color)?.setAccessibilityValue(displayValue)
-        slider(for: color)?.setAccessibilityValueDescription("\(displayValue)%")
+        slider(for: color)?.setAccessibilityValueDescription(valueText(displayValue))
     }
 
     private func presentPopover(for color: QuotaProgressColor) {
@@ -1016,7 +1040,7 @@ final class QuotaColorThresholdSlider: NSControl {
     private func updatePopoverAnchor(for color: QuotaProgressColor, value: Int? = nil) {
         guard let rect = knobRect(for: color) else { dismissPopover(); return }
         let displayValue = axisValue(value ?? configurationStorage.boundary(after: color) ?? 0)
-        let text = "\(displayValue)%"
+        let text = valueText(displayValue)
         if popoverLabel.stringValue != text {
             popoverLabel.stringValue = text
             let labelSize = popoverLabel.fittingSize

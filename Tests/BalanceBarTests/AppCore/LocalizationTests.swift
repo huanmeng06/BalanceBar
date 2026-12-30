@@ -3,6 +3,40 @@ import XCTest
 @testable import BalanceBar
 
 final class LocalizationTests: XCTestCase {
+    func testSystemSettingsNamesAddTheSystemLanguageOnlyWhenItDiffers() {
+        let table: [String: [String: Any]] = [
+            "en": ["Alert Style": "Alert Style", "Persistent": "Persistent", "ALLOWED_APPS": "Allowed Apps"],
+            "zh_CN": ["Alert Style": "提醒样式", "Persistent": "持续", "ALLOWED_APPS": "允许的App"],
+            "nl": ["Alert Style": "Meldingsstijl", "Persistent": "Blijvend", "ALLOWED_APPS": "Toegestane apps"]
+        ]
+        func name(_ term: SystemSettingsWording.Term, _ system: [String], _ app: AppLanguage,
+                  _ table: [String: [String: Any]]?) -> String {
+            SystemSettingsWording(systemLanguages: system, loadTable: { _ in table }).name(term, language: app)
+        }
+        XCTAssertEqual(name(.alertStyle, ["en-US", "zh-Hans-US"], .simplifiedChinese, table), "提醒样式（Alert Style）")
+        XCTAssertEqual(name(.persistentStyle, ["en-US"], .simplifiedChinese, table), "持续（Persistent）")
+        XCTAssertEqual(name(.allowedApps, ["en-US"], .simplifiedChinese, table), "允许的 App（Allowed Apps）")
+        XCTAssertEqual(name(.alertStyle, ["zh-Hans-CN"], .english, table), "Alert Style (提醒样式)")
+        XCTAssertEqual(name(.allowedApps, ["zh-Hans-CN"], .simplifiedChinese, table), "允许的 App", "one language, one name")
+        XCTAssertEqual(name(.alertStyle, ["en-GB"], .english, table), "Alert Style")
+        XCTAssertEqual(name(.alertStyle, ["nl-NL"], .english, table), "Alert Style (Meldingsstijl)", "BalanceBar has no Dutch")
+        // A system version that keeps its strings elsewhere.
+        XCTAssertEqual(name(.alertStyle, ["de-DE"], .simplifiedChinese, nil), "提醒样式（Hinweisstil）")
+        XCTAssertEqual(name(.alertStyle, ["nl-NL"], .simplifiedChinese, nil), "提醒样式")
+        // Before macOS 26 the style had another name.
+        let old = table.mapValues { $0.filter { $0.key != "Persistent" } }
+        XCTAssertEqual(name(.persistentStyle, ["en-US"], .simplifiedChinese, old), "提醒（Alerts）")
+    }
+
+    /// Fails when macOS moves or renames its strings, which would silently fall back to our translations.
+    func testSystemSettingsNamesComeFromThisSystem() throws {
+        guard #available(macOS 27.0, *) else { throw XCTSkip("names checked on macOS 27 only") }
+        let wording = SystemSettingsWording(systemLanguages: ["nl-NL"])
+        XCTAssertEqual(wording.name(.alertStyle, language: .english), "Alert Style (Meldingsstijl)")
+        XCTAssertEqual(wording.name(.persistentStyle, language: .english), "Persistent (Blijvend)")
+        XCTAssertEqual(wording.name(.allowedApps, language: .english), "Allowed Apps (Toegestane apps)")
+    }
+
     /// French keeps a no-break space inside its marks, so they never end up alone on a line.
     private let quotationMarks = [
         "zh-Hans": ("“", "”"), "zh-Hant-TW": ("「", "」"), "zh-Hant-HK": ("「", "」"),
@@ -1436,7 +1470,7 @@ final class LocalizationTests: XCTestCase {
         let localizableKeys = LocalizationKey.allCases.filter { $0.stringsTable == "Localizable" }
         let expectedKeys = Set(localizableKeys.map(\.rawKey))
         XCTAssertEqual(expectedKeys.count, localizableKeys.count)
-        XCTAssertEqual(expectedKeys.count, 993)
+        XCTAssertEqual(expectedKeys.count, 999)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))

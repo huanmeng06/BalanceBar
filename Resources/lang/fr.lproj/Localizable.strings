@@ -1031,3 +1031,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Cette version doit être installée manuellement.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Installer maintenant";
+"status.item.controller.quota_reminders" = "Alertes de quota";
+"status.item.controller.quota_reminders_paused" = "Alertes de quota · suspendues jusqu’à %1$@";
+"status.item.controller.pause_for_one_hour" = "Suspendre pendant 1 h";
+"status.item.controller.pause_until_today_ends" = "Suspendre jusqu’à la fin de la journée";
+"status.item.controller.resume_reminders" = "Reprendre maintenant";
+"status.item.controller.notification_settings" = "Réglages des alertes…";

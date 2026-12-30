@@ -189,6 +189,27 @@
     case notificationSevenDay = "notifications.seven_day_reminder"
     case notificationBalance = "notifications.balance_reminder"
     case notificationAgentSettings = "notifications.agent_settings"
+    case notificationSendTest = "notifications.send_test"
+    case notificationSendTestDetail = "notifications.send_test_detail"
+    case notificationPersistent = "notifications.persistent"
+    case notificationPersistentOn = "notifications.persistent_on"
+    case notificationPersistentBanner = "notifications.persistent_banner"
+    case notificationPersistentNone = "notifications.persistent_none"
+    case notificationFocusHint = "notifications.focus_hint"
+    case notificationFocusHintDetail = "notifications.focus_hint_detail"
+    case notificationFocusHintClose = "notifications.focus_hint_close"
+    case notificationOpenFocusSettings = "notifications.open_focus_settings"
+    case notificationTermAlertStyle = "notifications.term_alert_style"
+    case notificationTermPersistent = "notifications.term_persistent"
+    /// What macOS called Persistent before macOS 26.
+    case notificationTermAlerts = "notifications.term_alerts"
+    case notificationTermAllowedApps = "notifications.term_allowed_apps"
+    case notificationShowAccountEmail = "notifications.show_account_email"
+    case notificationShowAccountEmailDetail = "notifications.show_account_email_detail"
+    case notificationBalanceClick = "notifications.balance_click"
+    case notificationBalanceClickDetail = "notifications.balance_click_detail"
+    case notificationBalanceClickAgent = "notifications.balance_click_agent"
+    case notificationBalanceClickWebsite = "notifications.balance_click_website"
     case notificationGlobalDescription = "notifications.global_description"
     case notificationPauseDuration = "notifications.pause_duration"
     case notificationPauseNone = "notifications.pause_none"
@@ -707,6 +728,12 @@
     case keyStatusLinksEditorActionCompleted = "status.links.editor.action_completed"
     case keyStatusItemControllerRefreshNow = "status.item.controller.refresh_now"
     case keyStatusItemControllerOpenMainWindow = "status.item.controller.open_main_window"
+    case keyStatusItemControllerQuotaReminders = "status.item.controller.quota_reminders"
+    case keyStatusItemControllerQuotaRemindersPaused = "status.item.controller.quota_reminders_paused"
+    case keyStatusItemControllerPauseForOneHour = "status.item.controller.pause_for_one_hour"
+    case keyStatusItemControllerPauseUntilTodayEnds = "status.item.controller.pause_until_today_ends"
+    case keyStatusItemControllerResumeNotificationReminders = "status.item.controller.resume_reminders"
+    case keyStatusItemControllerNotificationSettings = "status.item.controller.notification_settings"
     case keyStatusItemControllerUpdateAvailableBadge = "status.item.controller.update_available_badge"
     case keyStatusItemControllerOpenChatgpt = "status.item.controller.open_chatgpt"
     case keyStatusItemControllerOpenGrok = "status.item.controller.open_grok"
@@ -1025,7 +1052,13 @@
         case .notificationSidebarTitle, .notificationPageTitle, .notificationQuotaReminders, .notificationPause,
              .notificationPermission, .notificationReminderRules, .notificationAlert,
              .notificationAlertAgain, .notificationFiveHour, .notificationSevenDay,
-             .notificationBalance, .notificationAgentSettings, .notificationGlobalDescription,
+             .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationSendTestDetail,
+             .notificationPersistent, .notificationPersistentOn, .notificationPersistentBanner, .notificationPersistentNone,
+             .notificationFocusHint, .notificationFocusHintDetail, .notificationFocusHintClose, .notificationOpenFocusSettings,
+             .notificationTermAlertStyle, .notificationTermPersistent, .notificationTermAlerts, .notificationTermAllowedApps,
+             .notificationShowAccountEmail, .notificationShowAccountEmailDetail, .notificationBalanceClick,
+             .notificationBalanceClickDetail, .notificationBalanceClickAgent, .notificationBalanceClickWebsite,
+             .notificationGlobalDescription,
              .notificationPauseDuration, .notificationPauseNone, .notificationPauseOneHour,
              .notificationPauseToday, .notificationPermissionDisabled, .notificationOpenSystemSettings,
              .notificationGlobalRulesHint, .notificationResume:

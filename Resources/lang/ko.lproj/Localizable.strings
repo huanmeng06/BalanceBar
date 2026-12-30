@@ -1031,3 +1031,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "이 버전은 수동 설치가 필요합니다.";
 
 "dashboard.general.and.refresh.pages.install_now" = "지금 설치";
+"status.item.controller.quota_reminders" = "할당량 알림";
+"status.item.controller.quota_reminders_paused" = "할당량 알림 · %1$@까지 일시 중지";
+"status.item.controller.pause_for_one_hour" = "1시간 일시 중지";
+"status.item.controller.pause_until_today_ends" = "오늘 종료까지 일시 중지";
+"status.item.controller.resume_reminders" = "지금 다시 시작";
+"status.item.controller.notification_settings" = "알림 설정…";

@@ -2317,6 +2317,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     struct Actions {
         let manualRefresh: () -> Void
         let openDashboard: () -> Void
+        let openNotificationSettings: () -> Void
+        let pauseNotificationsForOneHour: () -> Void
+        let pauseNotificationsUntilTodayEnds: () -> Void
+        let resumeNotificationReminders: () -> Void
         let openAbout: () -> Void
         let copyText: (String) -> Void
         let openChatGPT: () -> Void
@@ -2345,6 +2349,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         init(
             manualRefresh: @escaping () -> Void,
             openDashboard: @escaping () -> Void,
+            openNotificationSettings: @escaping () -> Void = {},
+            pauseNotificationsForOneHour: @escaping () -> Void = {},
+            pauseNotificationsUntilTodayEnds: @escaping () -> Void = {},
+            resumeNotificationReminders: @escaping () -> Void = {},
             openChatGPT: @escaping () -> Void,
             openCCSwitch: @escaping () -> Void,
             quit: @escaping () -> Void,
@@ -2372,6 +2380,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             self.manualRefreshBlockedUntil = manualRefreshBlockedUntil
                 self.manualRefresh = manualRefresh
             self.openDashboard = openDashboard
+            self.openNotificationSettings = openNotificationSettings
+            self.pauseNotificationsForOneHour = pauseNotificationsForOneHour
+            self.pauseNotificationsUntilTodayEnds = pauseNotificationsUntilTodayEnds
+            self.resumeNotificationReminders = resumeNotificationReminders
             self.openAbout = openAbout
             self.copyText = copyText
             self.openChatGPT = openChatGPT
@@ -2530,6 +2542,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         /// worded for old data or for live Mod data.
         let claudeLoginPrompt: ClaudeLoginPrompt?
         let claudeLoginPromptNeedsRelogin: Bool
+        let notificationRemindersEnabled: Bool
+        let notificationPauseTime: String?
+        let notificationPauseMode: BalanceNotificationPauseMode?
 
         init(
             choices: [ProviderChoice],
@@ -2553,6 +2568,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             modRow: ModMenuRow = .none,
             claudeLoginPrompt: ClaudeLoginPrompt? = nil,
             claudeLoginPromptNeedsRelogin: Bool = false,
+            notificationRemindersEnabled: Bool = false,
+            notificationPauseTime: String? = nil,
+            notificationPauseMode: BalanceNotificationPauseMode? = nil,
             aggregatedProviders: [AggregatedProviderDisplay] = [],
             aggregationQuickSwitchBlocked: Bool = false,
             quickSwitchSafety: CCSwitchQuickSwitchSafety? = nil
@@ -2582,6 +2600,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             self.modRow = modRow
             self.claudeLoginPrompt = claudeLoginPrompt
             self.claudeLoginPromptNeedsRelogin = claudeLoginPromptNeedsRelogin
+            self.notificationRemindersEnabled = notificationRemindersEnabled
+            self.notificationPauseTime = notificationPauseTime
+            self.notificationPauseMode = notificationPauseMode
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
@@ -2611,6 +2632,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 && lhs.modRow == rhs.modRow
                 && lhs.claudeLoginPrompt == rhs.claudeLoginPrompt
                 && lhs.claudeLoginPromptNeedsRelogin == rhs.claudeLoginPromptNeedsRelogin
+                && lhs.notificationRemindersEnabled == rhs.notificationRemindersEnabled
+                && lhs.notificationPauseTime == rhs.notificationPauseTime
+                && lhs.notificationPauseMode == rhs.notificationPauseMode
         }
         func hasSameNativeItems(as other: Self) -> Bool {
             activeClient == other.activeClient
@@ -2621,6 +2645,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 && language == other.language && modRow == other.modRow
                 && claudeLoginPrompt == other.claudeLoginPrompt
                 && claudeLoginPromptNeedsRelogin == other.claudeLoginPromptNeedsRelogin
+                && notificationRemindersEnabled == other.notificationRemindersEnabled
+                && notificationPauseTime == other.notificationPauseTime
+                && notificationPauseMode == other.notificationPauseMode
         }
     }
 
@@ -6469,6 +6496,45 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         return item
     }
 
+    private func makeNotificationRemindersMenuItem() -> NSMenuItem {
+        let pauseTime = menuInput.notificationRemindersEnabled ? menuInput.notificationPauseTime : nil
+        let title = pauseTime.map {
+            tr(.keyStatusItemControllerQuotaRemindersPaused, arguments: [$0])
+        } ?? tr(.keyStatusItemControllerQuotaReminders)
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.identifier = NSUserInterfaceItemIdentifier("notifications.parent")
+        let submenu = NSMenu()
+        item.submenu = submenu
+
+        if menuInput.notificationRemindersEnabled {
+            if pauseTime != nil {
+                let resume = submenu.addItem(withTitle: tr(.keyStatusItemControllerResumeNotificationReminders),
+                                             action: #selector(resumeNotificationReminders), keyEquivalent: "")
+                resume.target = self
+                submenu.addItem(.separator())
+            }
+            let oneHour = submenu.addItem(withTitle: tr(.keyStatusItemControllerPauseForOneHour),
+                                          action: #selector(pauseNotificationsForOneHour), keyEquivalent: "")
+            oneHour.target = self
+            oneHour.state = menuInput.notificationPauseMode == .oneHour ? .on : .off
+            let today = submenu.addItem(withTitle: tr(.keyStatusItemControllerPauseUntilTodayEnds),
+                                        action: #selector(pauseNotificationsUntilTodayEnds), keyEquivalent: "")
+            today.target = self
+            today.state = menuInput.notificationPauseMode == .today ? .on : .off
+            submenu.addItem(.separator())
+        }
+
+        let settings = submenu.addItem(withTitle: tr(.keyStatusItemControllerNotificationSettings),
+                                       action: #selector(openNotificationSettings), keyEquivalent: "")
+        settings.target = self
+        return item
+    }
+
+    @objc private func openNotificationSettings() { actions.openNotificationSettings() }
+    @objc private func pauseNotificationsForOneHour() { actions.pauseNotificationsForOneHour() }
+    @objc private func pauseNotificationsUntilTodayEnds() { actions.pauseNotificationsUntilTodayEnds() }
+    @objc private func resumeNotificationReminders() { actions.resumeNotificationReminders() }
+
     private func rebuildStatusMenu(reason: String? = nil, replacingMenu: Bool = false) {
         guard !isStatusMenuTracking else { statusMenuNeedsRebuild = true; return }
         let oldMenu = statusMenu
@@ -6536,6 +6602,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             keyEquivalent: "r"
         )
         refreshItem.target = self
+        menu.addItem(.separator())
+        menu.addItem(makeNotificationRemindersMenuItem())
         menu.addItem(.separator())
         menu.addItem(makeOpenDashboardMenuItem())
         if menuInput.showOpenChatGPTMenu {

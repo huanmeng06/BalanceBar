@@ -1031,3 +1031,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Esta versão requer instalação manual.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Instalar agora";
+"status.item.controller.quota_reminders" = "Avisos de cota";
+"status.item.controller.quota_reminders_paused" = "Avisos de cota · pausados até %1$@";
+"status.item.controller.pause_for_one_hour" = "Pausar por 1 hora";
+"status.item.controller.pause_until_today_ends" = "Pausar até o fim do dia";
+"status.item.controller.resume_reminders" = "Retomar agora";
+"status.item.controller.notification_settings" = "Ajustes de avisos…";

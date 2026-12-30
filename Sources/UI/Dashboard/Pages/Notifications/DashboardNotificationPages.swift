@@ -5,6 +5,11 @@ struct DashboardNotificationPageConfiguration {
     let providerChoices: (BalanceNotificationAgent) -> [ProviderChoice]
     var displayTimeZone: () -> TimeZone = { .autoupdatingCurrent }
     var openCCSwitch: () -> Void = {}
+    /// Returns whether System Settings opened.
+    var openFocusSettings: () -> Bool = { NSWorkspace.shared.open(Self.focusSettingsURL) }
+
+    /// There is no public link to one Focus or to its allowed apps, only to the list of them.
+    static let focusSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Focus-Settings.extension")!
 }
 
 final class DashboardNotificationPages: NSObject {
@@ -29,6 +34,10 @@ final class DashboardNotificationPages: NSObject {
     private weak var restoreAllSection: SettingsSectionView?
     private weak var pauseRow: SettingsRowView?
     private weak var pauseMenu: NSPopUpButton?
+    private weak var testNotificationButton: NSButton?
+    private weak var focusBanner: NotificationFocusBanner?
+    private weak var persistentRow: SettingsRowView?
+    private var testNotificationPermissionEnabled = false
     private var pauseTimer: Timer?
     private var applyGlobalRulesAlert: NSAlert?
 
@@ -62,13 +71,21 @@ final class DashboardNotificationPages: NSObject {
     func refreshDisplayTimeZone() { updatePausePresentation() }
 
     func refresh() {
+        updatePausePresentation()
         guard let permissionBanner else { return }
         let coordinator = self.coordinator
-        coordinator.performAsync { [weak permissionBanner] in
+        coordinator.performAsync { [weak self, weak permissionBanner] in
             let denied = coordinator.permissionState == .denied
-            DispatchQueue.main.async {
-                guard let permissionBanner, permissionBanner.isHidden == denied else { return }
+            let canSendTest = coordinator.permissionState == .authorized
+            let alertStyle = coordinator.alertStyle
+            let showsFocusHint = coordinator.showsFocusHint
+            DispatchQueue.main.async { [weak self, weak permissionBanner] in
+                guard let self, let permissionBanner else { return }
                 permissionBanner.isHidden = !denied
+                self.focusBanner?.isHidden = !showsFocusHint
+                self.showAlertStyle(alertStyle)
+                self.testNotificationPermissionEnabled = canSendTest
+                self.testNotificationButton?.isEnabled = canSendTest && coordinator.settings.globalEnabled
                 DashboardKeyViewLoop.invalidate(permissionBanner.window)
             }
         }
@@ -103,6 +120,8 @@ final class DashboardNotificationPages: NSObject {
         switch (parts[1], parts.count) {
         case ("agent", 3):
             (providerID, resourceID) = (nil, nil)
+        case ("agent", 4):
+            (providerID, resourceID) = (parts[3].removingPercentEncoding, nil)
         case ("provider", 4):
             let legacyID = parts[3]
             let isRawID = configuration.providerChoices(agent).contains { $0.id == legacyID }
@@ -121,15 +140,23 @@ final class DashboardNotificationPages: NSObject {
         setExpanded(true, agent: agent, providerID: providerID)
         provider.isExpanded = true
         updateDisclosureButton()
-        let target = resource.map { $0 as NSView } ?? provider
+        let showTarget = { [weak provider, weak resource] in
+            guard let provider else { return }
+            // Show the name as well, unless both do not fit.
+            provider.scrollToVisible(provider.bounds)
+            if let resource { resource.scrollToVisible(resource.bounds) }
+        }
         container.layoutSubtreeIfNeeded()
-        target.scrollToVisible(target.bounds)
-        resource?.highlight()
+        showTarget()
         // The page host can lay out its scroll document after presenting a route.
-        DispatchQueue.main.async { [weak target] in
-            guard let target, let scroll = target.enclosingScrollView else { return }
-            scroll.layoutSubtreeIfNeeded()
-            target.scrollToVisible(target.bounds)
+        DispatchQueue.main.async { [weak provider, weak resource] in
+            guard let provider else { return }
+            provider.enclosingScrollView?.layoutSubtreeIfNeeded()
+            showTarget()
+            guard let resource else { return }
+            DashboardSettingsComponents.flashRevealHighlight(
+                on: provider, part: provider.revealArea(of: resource),
+                startingAt: CACurrentMediaTime() + DashboardSettingsComponents.revealHighlightDelay)
         }
         return true
     }
@@ -139,6 +166,9 @@ final class DashboardNotificationPages: NSObject {
         pauseTimer = nil
         pauseRow = nil
         pauseMenu = nil
+        testNotificationButton = nil
+        focusBanner = nil
+        persistentRow = nil
         applyScopeEnabled = nil
         providerBulkButton = nil
         providerDisclosureButton = nil
@@ -166,11 +196,19 @@ final class DashboardNotificationPages: NSObject {
     private func makeRootPage() -> NSView {
         let settings = coordinator.settings
         let banner = NotificationPermissionBanner()
-        banner.settingsSearchID = LocalizationKey.notificationPermission.rawValue
         banner.onAction = { [weak self] in self?.coordinator.openSystemSettings() }
         banner.isHidden = coordinator.permissionState != .denied
         permissionBanner = banner
-        var sections: [NSView] = [banner]
+        let focus = NotificationFocusBanner()
+        // Stays while the user follows it in System Settings and is gone when they come back.
+        focus.onAction = { [weak self] in self?.openFocusSettings() }
+        focus.onClose = { [weak self, weak focus] in
+            focus?.isHidden = true
+            self?.dismissFocusHint()
+        }
+        focus.isHidden = !coordinator.showsFocusHint
+        focusBanner = focus
+        var sections: [NSView] = [banner, focus]
         let enabled = settings.globalEnabled
         let global = makeSwitch(title: tr(.notificationQuotaReminders), identifier: "notification-global",
                                 isOn: enabled, action: #selector(globalToggle))
@@ -195,7 +233,52 @@ final class DashboardNotificationPages: NSObject {
         updatePausePresentation()
         startPauseTimer()
 
-        sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "", contentViews: [globalRow, pause]))
+        let sendTest = NSButton(title: tr("notifications.send"), target: self, action: #selector(sendTestNotification))
+        sendTest.bezelStyle = .rounded
+        sendTest.setAccessibilityLabel(tr("notifications.send"))
+        testNotificationPermissionEnabled = coordinator.permissionState == .authorized
+        sendTest.isEnabled = testNotificationPermissionEnabled && enabled
+        testNotificationButton = sendTest
+        let testNotification = SettingsRowView(
+            searchID: .notificationSendTest,
+            title: tr(.notificationSendTest),
+            detail: tr(.notificationSendTestDetail),
+            accessoryView: sendTest
+        )
+        let changeStyle = NSButton(title: tr(.notificationOpenSystemSettings), target: self, action: #selector(openSystemSettings))
+        changeStyle.bezelStyle = .rounded
+        let persistent = SettingsRowView(
+            searchID: .notificationPersistent, title: tr(.notificationPersistent),
+            detail: tr(.notificationPersistentOn), accessoryView: changeStyle
+        )
+        persistentRow = persistent
+        showAlertStyle(coordinator.alertStyle)
+
+        let showEmail = makeSwitch(title: tr(.notificationShowAccountEmail), identifier: "notification-account-email",
+                                   isOn: settings.showsAccountEmail, action: #selector(accountEmailToggle))
+        let emailRow = SettingsRowView(
+            searchID: .notificationShowAccountEmail, title: tr(.notificationShowAccountEmail),
+            detail: tr(.notificationShowAccountEmailDetail), accessoryView: showEmail
+        )
+        let clickMenu = DashboardSettingsComponents.makePopUpButton(
+            items: [.init(title: tr(.notificationBalanceClickAgent),
+                          representedObject: BalanceNotificationClickTarget.agent.rawValue),
+                    .init(title: tr(.notificationBalanceClickWebsite),
+                          representedObject: BalanceNotificationClickTarget.website.rawValue)],
+            selectedIndex: settings.balanceClickTarget == .website ? 1 : 0,
+            target: self, action: #selector(balanceClickSelected(_:))
+        )
+        clickMenu.setAccessibilityLabel(tr(.notificationBalanceClick))
+        let clickRow = SettingsRowView(
+            searchID: .notificationBalanceClick, title: tr(.notificationBalanceClick),
+            detail: tr(.notificationBalanceClickDetail), accessoryView: clickMenu
+        )
+
+        sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "",
+                                            contentViews: [globalRow, pause]))
+        // What a notification says and does, then whether and how long macOS shows it.
+        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow]))
+        sections.append(SettingsSectionView(title: "", contentViews: [persistent, testNotification]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
@@ -222,8 +305,10 @@ final class DashboardNotificationPages: NSObject {
         }
         let agents = SettingsSectionView(searchID: .notificationAgentSettings, title: tr(.notificationAgentSettings), contentViews: rows)
         sections.append(agents)
-        applyScopeEnabled = { enabled in
-            pause.setDependencyEnabled(enabled)
+        applyScopeEnabled = { [weak self] enabled in
+            [pause, emailRow, clickRow, persistent, testNotification].forEach { $0.setDependencyEnabled(enabled) }
+            self?.updatePausePresentation()
+            sendTest.isEnabled = enabled && self?.testNotificationPermissionEnabled == true
             rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
             rules.footnoteLabel?.textColor = enabled ? .secondaryLabelColor : .disabledControlTextColor
             agents.alphaValue = enabled ? 1 : 0.42
@@ -377,7 +462,7 @@ final class DashboardNotificationPages: NSObject {
         agent: BalanceNotificationAgent, provider: ProviderChoice, settings: BalanceNotificationSettings
     ) -> NotificationProviderDisclosureRow {
         let id = provider.id
-        let row = NotificationProviderDisclosureRow(providerName: provider.name,
+        let row = NotificationProviderDisclosureRow(providerName: provider.name, note: provider.note,
                                                     tag: provider.isCurrent ? tr("notifications.component.currentUse") : nil)
         providerRows[id] = row
         let key = "\(agent.rawValue)/\(id)"
@@ -457,12 +542,27 @@ final class DashboardNotificationPages: NSObject {
         )
     }
 
+    private func readings(_ descriptors: [BalanceNotificationResourceDescriptor]) -> [String] {
+        descriptors.map { descriptor in
+            let name: String
+            switch descriptor.key.resourceID {
+            case "five-hour": name = tr("notifications.five_hour_short")
+            case "weekly": name = tr("notifications.seven_day_short")
+            default: name = resourceTitle(descriptor)
+            }
+            return "\(name) \(currentText(descriptor))"
+        }
+    }
+
     private func updateProviderSubtitle(_ row: NotificationProviderDisclosureRow, agent: BalanceNotificationAgent,
                                         providerID: String) {
         guard let (descriptors, stale, custom) = providerPresentation[providerID] else { return }
         row.subtitleUsesWarningColor = row.isOn && stale
         if !row.isOn {
-            row.subtitle = tr("notifications.scope_off")
+            // Off only stops reminders: a reading that is already here stays visible.
+            // The switch beside it already says that they are off.
+            let known = readings(descriptors.filter { $0.value != nil })
+            row.subtitle = known.isEmpty ? tr("notifications.provider_no_data") : known.joined(separator: " · ")
         } else if stale {
             let reason = providerFailureReason(agent: agent, providerID: providerID)
             let onlyQuota = descriptors.count == 1 && descriptors[0].kind == .quotaPercent ? resourceTitle(descriptors[0]) : nil
@@ -474,16 +574,7 @@ final class DashboardNotificationPages: NSObject {
             let summaries = waiting
                 // Several resources are named below. A lone one is named only here.
                 ? (descriptors.count == 1 ? [resourceTitle(descriptors[0])] : []) + [tr("notifications.provider_refreshing")]
-                : descriptors.map { descriptor in
-                    let value = currentText(descriptor)
-                    let name: String
-                    switch descriptor.key.resourceID {
-                    case "five-hour": name = tr("notifications.five_hour_short")
-                    case "weekly": name = tr("notifications.seven_day_short")
-                    default: name = resourceTitle(descriptor)
-                    }
-                    return "\(name) \(value)"
-                }
+                : readings(descriptors)
             let source = custom ? tr("notifications.provider_custom")
                 : descriptors.count == 1 && borrowsFiveHourDefault(descriptors[0])
                 ? tr("notifications.follows_default_named", arguments: [tr(.notificationFiveHour)]) : tr("notifications.follows_default")
@@ -549,8 +640,7 @@ final class DashboardNotificationPages: NSObject {
         }
         // One resource is already named in the summary line. Repeat names only to tell several apart.
         let onlyRow = views.count == 1 ? views[0] : nil
-        onlyRow?.removeHeading { [weak provider] in provider?.notice = $0 }
-        provider.notice = nil
+        onlyRow?.removeHeading()
         provider.headerAccessory = onlyRow?.restoreButton
         let messages = NotificationProviderMessages(showsWaiting: views.isEmpty)
         let stack = NSStackView(views: [messages] + views)
@@ -640,7 +730,11 @@ final class DashboardNotificationPages: NSObject {
         applyScopeEnabled?(enabled)
         DashboardKeyViewLoop.invalidate(sender.window)
         let coordinator = self.coordinator
-        coordinator.performAsync { coordinator.setGlobalEnabled(enabled) }
+        coordinator.performAsync { [weak self] in
+            coordinator.setGlobalEnabled(enabled)
+            let showsFocusHint = coordinator.showsFocusHint
+            DispatchQueue.main.async { self?.focusBanner?.isHidden = !showsFocusHint }
+        }
     }
 
     @objc private func agentToggle(_ sender: NSSwitch) {
@@ -652,7 +746,51 @@ final class DashboardNotificationPages: NSObject {
         coordinator.performAsync { coordinator.setAgentEnabled(enabled, agent: agent) }
     }
 
+    @objc private func accountEmailToggle(_ sender: NSSwitch) {
+        let shows = sender.state == .on
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.setShowsAccountEmail(shows) }
+    }
+
+    @objc private func balanceClickSelected(_ menu: NSPopUpButton) {
+        guard let target = (menu.selectedItem?.representedObject as? String)
+            .flatMap(BalanceNotificationClickTarget.init(rawValue:)) else { return }
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.setBalanceClickTarget(target) }
+    }
+
     @objc private func openCCSwitch() { configuration.openCCSwitch() }
+
+    @objc private func sendTestNotification() {
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.sendTestNotification() }
+    }
+
+    /// An app can read this choice but not make it, so the row reports it and leads to System Settings
+    /// instead of pretending to be a switch.
+    private func showAlertStyle(_ style: BalanceNotificationAlertStyle?) {
+        guard let persistentRow else { return }
+        persistentRow.isHidden = style == nil
+        guard style == .banner || style == .off else {
+            persistentRow.updateDetail(tr(.notificationPersistentOn))
+            return
+        }
+        let wording = SystemSettingsWording.current
+        persistentRow.updateDetail(tr(style == .banner ? .notificationPersistentBanner : .notificationPersistentNone,
+                                      arguments: [wording.name(.alertStyle), wording.name(.persistentStyle)]))
+    }
+
+    @objc private func openSystemSettings() { coordinator.openSystemSettings() }
+
+    private func openFocusSettings() {
+        if configuration.openFocusSettings() { dismissFocusHint() } else { coordinator.openSystemSettings() }
+    }
+
+    private func dismissFocusHint() {
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.dismissFocusHint() }
+        DashboardKeyViewLoop.invalidate(container.window)
+    }
 
     @objc private func restoreAll() {
         if let agent { presentRestoreDefaultRulesConfirmation(for: agent) }
@@ -667,7 +805,7 @@ final class DashboardNotificationPages: NSObject {
             case "none": coordinator.resume()
             case "oneHour": coordinator.pause(for: 3_600)
             case "today":
-                if let end = AppDisplayTime.nextDayStart(after: Date(), timeZone: timeZone) {
+                if let end = BalanceNotificationPauseDeadline.todayEnd(timeZone: timeZone) {
                     coordinator.pause(until: end)
                 }
             default: return
@@ -697,25 +835,26 @@ final class DashboardNotificationPages: NSObject {
         let now = Date()
         if let deadline, deadline > now {
             let timeZone = configuration.displayTimeZone()
-            let endOfDay = AppDisplayTime.nextDayStart(after: now, timeZone: timeZone)
+            let endOfDay = BalanceNotificationPauseDeadline.todayEnd(after: now, timeZone: timeZone)
             let mode = settings.pauseMode ?? (deadline == endOfDay ? .today : .oneHour)
             pauseMenu?.selectItem(at: mode == .today ? 2 : 1)
-            let calendar = AppDisplayTime.calendar(timeZone: timeZone)
-            let time = AppDisplayTime.formatter(timeZone: timeZone, dateFormat: "HH:mm").string(from: deadline)
-            let date = calendar.isDateInToday(deadline) ? tr("notifications.pause_today_time", arguments: [time])
-                : AppDisplayTime.formatter(timeZone: timeZone, dateFormat: "M/d HH:mm").string(from: deadline)
+            let time = BalanceNotificationPauseDeadline.displayText(for: deadline, now: now, timeZone: timeZone)
+            let date = BalanceNotificationPauseDeadline.isSameDay(deadline, as: now, timeZone: timeZone)
+                ? tr("notifications.pause_today_time", arguments: [time])
+                : time
             let copy = NSMutableAttributedString(string: "")
             let icon = NSTextAttachment()
             icon.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: nil)
             copy.append(NSAttributedString(attachment: icon))
             copy.append(NSAttributedString(string: " " + tr("notifications.pause_status",
                                                               arguments: [date])))
-            copy.addAttribute(.foregroundColor, value: NSColor.systemOrange, range: NSRange(location: 0, length: copy.length))
+            copy.addAttribute(.foregroundColor, value: pauseRow.dependencyEnabled ? NSColor.systemOrange : .disabledControlTextColor,
+                              range: NSRange(location: 0, length: copy.length))
             pauseRow.detailLabel.attributedStringValue = copy
         } else {
             if deadline != nil { resumePause() }
             pauseRow.detailLabel.stringValue = tr(.notificationPauseDuration)
-            pauseRow.detailLabel.textColor = .secondaryLabelColor
+            pauseRow.detailLabel.textColor = pauseRow.dependencyEnabled ? .secondaryLabelColor : .disabledControlTextColor
             pauseMenu?.selectItem(at: 0)
         }
         DashboardKeyViewLoop.invalidate(pauseRow.window)

@@ -53,6 +53,7 @@ struct DashboardSettingsIndex {
         let autoUpdatesAvailable: Bool
         let notificationsAvailable: Bool
         let notificationPermissionDenied: Bool
+        let notificationFocusHintShown: Bool
         let timeZone: AppTimeZoneSelection
     }
 
@@ -175,6 +176,16 @@ struct DashboardSettingsIndex {
             row(.notificationQuotaReminders, .notificationGlobalDescription)
             row(.notificationPause, .notificationPauseDuration,
                 keywords: [.notificationPauseNone, .notificationPauseOneHour, .notificationPauseToday, .notificationResume])
+            row(.notificationShowAccountEmail, .notificationShowAccountEmailDetail)
+            row(.notificationBalanceClick, .notificationBalanceClickDetail,
+                keywords: [.notificationBalanceClickAgent, .notificationBalanceClickWebsite])
+            row(.notificationPersistent, .notificationPersistentOn,
+                keywords: [.notificationOpenSystemSettings, .notificationTermAlertStyle, .notificationTermPersistent],
+                available: !context.notificationPermissionDenied)
+            row(.notificationSendTest, .notificationSendTestDetail)
+            row(.notificationFocusHint, keywords: [.notificationOpenFocusSettings, .notificationTermAllowedApps],
+                extraKeywords: [tr(.notificationFocusHintDetail, arguments: [localized(.notificationTermAllowedApps)], language: context.language)],
+                available: context.notificationFocusHintShown)
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)
             heading(.notificationReminderRules)

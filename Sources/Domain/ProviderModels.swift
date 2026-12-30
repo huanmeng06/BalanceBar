@@ -47,6 +47,8 @@ struct ProviderChoice: Equatable {
     let id: String
     let name: String
     let isCurrent: Bool
+    /// What the user wrote below the name in CC Switch, often to tell apart several keys of one site.
+    var note: String? = nil
 }
 
 /// Subscription badge for official accounts. Codex and Claude plan claims use

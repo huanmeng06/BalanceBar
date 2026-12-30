@@ -1105,7 +1105,7 @@ enum FailureRecovery: Equatable {
 struct Snapshot: Equatable {
     enum Kind: Equatable { case placeholder, official, balance, error }
     let kind: Kind
-    let provider: String
+    private(set) var provider: String
     let amount: Double?
     let unit: String?
     let date: Date?
@@ -1142,6 +1142,7 @@ struct Snapshot: Equatable {
     /// Opaque identity of the account this official quota belongs to, so
     /// notification progress and stored samples never cross accounts.
     var notificationAccountScope: String? = nil
+    var notificationContext = SnapshotNotificationContext()
     let officialQuotaWindows: [OfficialQuotaWindow]
     let quotaPredictionContexts: [QuotaPredictionContext]
     let quotaPredictionAccountKey: String?
@@ -1195,6 +1196,12 @@ struct Snapshot: Equatable {
         self.bankedReset = bankedReset
         self.resetForecast = resetForecast
         self.menuBarUsesLunaReserve = menuBarUsesLunaReserve
+    }
+
+    func namedProvider(_ name: String) -> Snapshot {
+        var copy = self
+        copy.provider = name
+        return copy
     }
 
     static let placeholder = loadingProvider("")

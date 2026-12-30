@@ -1970,16 +1970,21 @@ final class SourceAudienceTagView: NSView {
     let text: String
     private let tagHeight: CGFloat
     private let tagHorizontalPadding: CGFloat
+    private let maximumWidth: CGFloat
     private var attributedText: NSAttributedString {
-        NSAttributedString(string: text, attributes: [
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        return NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
             .foregroundColor: NSColor.secondaryLabelColor,
+            .paragraphStyle: paragraph,
         ])
     }
 
     init(text: String, height: CGFloat = SourceAudienceTagView.height,
-         horizontalPadding: CGFloat = SourceAudienceTagView.horizontalPadding) {
+         horizontalPadding: CGFloat = SourceAudienceTagView.horizontalPadding, maximumWidth: CGFloat = .infinity) {
         self.text = text
+        self.maximumWidth = maximumWidth
         tagHeight = height
         tagHorizontalPadding = horizontalPadding
         super.init(frame: .zero)
@@ -1992,8 +1997,10 @@ final class SourceAudienceTagView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
+    var isTruncated: Bool { ceil(attributedText.size().width) + tagHorizontalPadding * 2 > maximumWidth }
+
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(attributedText.size().width) + tagHorizontalPadding * 2, height: tagHeight)
+        NSSize(width: min(maximumWidth, ceil(attributedText.size().width) + tagHorizontalPadding * 2), height: tagHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -2002,7 +2009,13 @@ final class SourceAudienceTagView: NSView {
         NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
         let label = attributedText
         let size = label.size()
-        label.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+        let y = (bounds.height - size.height) / 2
+        guard size.width > bounds.width - tagHorizontalPadding * 2 + 1 else {
+            label.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: y))
+            return
+        }
+        label.draw(with: NSRect(x: tagHorizontalPadding, y: y, width: bounds.width - tagHorizontalPadding * 2, height: size.height),
+                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }
 
