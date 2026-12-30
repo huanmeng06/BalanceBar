@@ -180,11 +180,11 @@ struct DashboardSettingsIndex {
             row(.notificationBalanceClick, .notificationBalanceClickDetail,
                 keywords: [.notificationBalanceClickAgent, .notificationBalanceClickWebsite])
             row(.notificationPersistent, .notificationPersistentOn,
-                keywords: [.notificationOpenSystemSettings, .systemTermAlertStyle, .systemTermPersistent],
+                keywords: [.notificationOpenSystemSettings, .notificationTermAlertStyle, .notificationTermPersistent],
                 available: !context.notificationPermissionDenied)
             row(.notificationSendTest, .notificationSendTestDetail)
-            row(.notificationFocusHint, keywords: [.notificationOpenFocusSettings, .systemTermAllowedApps],
-                extraKeywords: [tr(.notificationFocusHintDetail, arguments: [localized(.systemTermAllowedApps)], language: context.language)],
+            row(.notificationFocusHint, keywords: [.notificationOpenFocusSettings, .notificationTermAllowedApps],
+                extraKeywords: [tr(.notificationFocusHintDetail, arguments: [localized(.notificationTermAllowedApps)], language: context.language)],
                 available: context.notificationFocusHintShown)
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)

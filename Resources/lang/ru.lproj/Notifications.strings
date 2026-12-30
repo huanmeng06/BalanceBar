@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "Баланс %1$@: осталось %2$@";
 "notifications.batch_alert_title" = "У %1$@ мало квоты в %2$@ ресурсах";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@ (порог %3$@)";
 "notifications.action_pause_1h" = "Приостановить на 1 час";
 "notifications.action_open_settings" = "Настройки уведомлений…";
 "notifications.test_title" = "Это тестовое уведомление";

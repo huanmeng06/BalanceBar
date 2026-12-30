@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "%1$@ 余额只剩 %2$@";
 "notifications.batch_alert_title" = "%1$@ 有 %2$@ 项额度偏低";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@（提醒线 %3$@）";
 "notifications.action_pause_1h" = "暂停 1 小时";
 "notifications.action_open_settings" = "提醒设置…";
 "notifications.test_title" = "这是一条测试提醒";

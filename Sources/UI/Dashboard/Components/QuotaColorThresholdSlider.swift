@@ -431,6 +431,9 @@ final class QuotaColorThresholdSlider: NSControl {
     private func axisValue(_ value: Double) -> Double { axis == .used ? 100 - value : value }
 
     var onChange: ((QuotaProgressColorConfiguration) -> Void)?
+    /// The stop the user chose for one boundary, also when the knob already sat there.
+    /// A page may have saved a value between two stops that this track can only show rounded.
+    var onPick: ((QuotaProgressColor, Int) -> Void)?
     /// Names a boundary for VoiceOver. The default is its color.
     var boundaryLabel: ((QuotaProgressColor) -> String)? { didSet { synchronizeBoundarySliders() } }
     /// The bubble and VoiceOver text of a value.
@@ -876,6 +879,7 @@ final class QuotaColorThresholdSlider: NSControl {
             updatePopoverAnchor(for: color, value: actual)
         }
         invalidateVisuals()
+        onPick?(color, actual)
         guard didChangeConfiguration else { return }
         onChange?(updated)
         sendAction(action, to: target)

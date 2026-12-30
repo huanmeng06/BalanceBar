@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "%1$@ balance: only %2$@ left";
 "notifications.batch_alert_title" = "%1$@ has %2$@ low quota items";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@ (line %3$@)";
 "notifications.action_pause_1h" = "Pause for 1 hour";
 "notifications.action_open_settings" = "Reminder settings…";
 "notifications.test_title" = "This is a test notification";

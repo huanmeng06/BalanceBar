@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "Guthaben von %1$@: nur noch %2$@";
 "notifications.batch_alert_title" = "%1$@: %2$@ Kontingente sind niedrig";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@ (Schwelle %3$@)";
 "notifications.action_pause_1h" = "1 Stunde pausieren";
 "notifications.action_open_settings" = "Erinnerungseinstellungen…";
 "notifications.test_title" = "Dies ist eine Testbenachrichtigung";

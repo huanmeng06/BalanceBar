@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "Saldo di %1$@: solo %2$@ rimanenti";
 "notifications.batch_alert_title" = "%1$@: %2$@ quote sono basse";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@ (soglia %3$@)";
 "notifications.action_pause_1h" = "Pausa per 1 ora";
 "notifications.action_open_settings" = "Impostazioni avvisi…";
 "notifications.test_title" = "Questa è una notifica di prova";

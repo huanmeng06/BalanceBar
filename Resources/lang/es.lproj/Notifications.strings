@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "Saldo de %1$@: solo queda %2$@";
 "notifications.batch_alert_title" = "%1$@: %2$@ cuotas están bajas";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@ (umbral %3$@)";
 "notifications.action_pause_1h" = "Pausar durante 1 hora";
 "notifications.action_open_settings" = "Ajustes de avisos…";
 "notifications.test_title" = "Este es un aviso de prueba";

@@ -239,6 +239,17 @@ final class BalanceNotificationCoordinator {
     private let walletAlertDelay: TimeInterval
     private let settingsCheckDelay: TimeInterval
     private var settingsCheck: DispatchWorkItem?
+    /// Rules whose lines were edited since the last settings check. They wait for it, so a
+    /// refresh that arrives while the user is still dragging does not remind about a passing value.
+    private enum EditedRules: Hashable {
+        case inheriting(resourceID: String)
+        case agent(BalanceNotificationAgent)
+        case rule(BalanceNotificationResourceKey)
+    }
+    private var editedRules: Set<EditedRules> = []
+    /// Providers whose stored reminder belongs to an earlier low of their wallet: another key saw
+    /// the wallet recover since. Such a reminder must not silence the next one.
+    private var outdatedReports: Set<SnapshotKey> = []
     /// How long the app waits for a refresh round, or for the user to finish editing.
     static let settleDelay: TimeInterval = 3
 
@@ -502,7 +513,7 @@ final class BalanceNotificationCoordinator {
                     settings.resourceRules[index] = rule
                 }
             }
-            self.scheduleSettingsCheck()
+            self.scheduleSettingsCheck(edited: .inheriting(resourceID: resourceID))
         }
     }
 
@@ -542,7 +553,7 @@ final class BalanceNotificationCoordinator {
                     settings.resourceRules[index] = rule
                 }
             }
-            self.scheduleSettingsCheck()
+            self.scheduleSettingsCheck(edited: .agent(agent))
         }
     }
 
@@ -587,7 +598,7 @@ final class BalanceNotificationCoordinator {
                 }
                 settings.upsert(rule)
             }
-            self.scheduleSettingsCheck()
+            self.scheduleSettingsCheck(edited: .rule(key))
         }
     }
 
@@ -615,7 +626,7 @@ final class BalanceNotificationCoordinator {
                 }
                 settings.upsert(rule)
             }
-            self.scheduleSettingsCheck()
+            self.scheduleSettingsCheck(edited: .rule(key))
         }
     }
 
@@ -653,8 +664,9 @@ final class BalanceNotificationCoordinator {
 
     /// Checks the readings already at hand once the user stops editing, so a line
     /// raised above the current balance does not wait for the next refresh.
-    private func scheduleSettingsCheck() {
+    private func scheduleSettingsCheck(edited: EditedRules? = nil) {
         guard settingsCheckDelay > 0 else { return }
+        if let edited { editedRules.insert(edited) }
         settingsCheck?.cancel()
         let check = DispatchWorkItem { [weak self] in self?.runSettingsCheck() }
         settingsCheck = check
@@ -665,10 +677,16 @@ final class BalanceNotificationCoordinator {
         onQueue {
             settingsCheck?.cancel()
             settingsCheck = nil
+            editedRules.removeAll()
             log("reminder check started; trigger=settings; samples=\(snapshots.count)")
             processStoredSnapshotsOnQueue()
             flushWalletAlerts()
         }
+    }
+
+    private func isBeingEdited(_ rule: BalanceNotificationResourceRule) -> Bool {
+        editedRules.contains(.rule(rule.key)) || editedRules.contains(.agent(rule.key.agent))
+            || (rule.usesGlobalDefaults && editedRules.contains(.inheriting(resourceID: rule.key.resourceID)))
     }
 
     private func log(_ message: String, throttleKey: String? = nil, minimumInterval: TimeInterval = 0) {
@@ -822,6 +840,11 @@ final class BalanceNotificationCoordinator {
             let old = walletSamples[key].flatMap { $0.sites == sites ? $0.recent : nil } ?? []
             let recent = [value] + old.filter { !WalletSample.isSame($0, value) }
             walletSamples[key] = WalletSample(sites: sites, unit: snapshot.unit, recent: Array(recent.prefix(WalletSample.depth)))
+            // Only a rise in this key's own readings is a recovery. A key that merely lags behind
+            // still shows the higher balance from before the reminder.
+            if let previous = old.first, value > previous, !WalletSample.isSame(value, previous) {
+                markOutdatedReports(onWalletOf: key, recoveredTo: value)
+            }
         } else {
             walletSamples.removeValue(forKey: key)
         }
@@ -883,6 +906,16 @@ final class BalanceNotificationCoordinator {
                 if settings.activateProgress(&rule, scope: snapshot.notificationAccountScope) {
                     settings.upsert(rule)
                 }
+                // The stored sample is evaluated once by the settings check.
+                if isBeingEdited(rule) { continue }
+                let sampleKey = SnapshotKey(agent: agent, providerID: providerID)
+                // This key was away while its wallet recovered. A new low is a new crossing;
+                // an unchanged reading may still be the old one.
+                if outdatedReports.contains(sampleKey), rule.lastValue.map({ !WalletSample.isSame($0, value) }) ?? true,
+                   value < BalanceNotificationThresholdEvaluator.recoveryThreshold(for: rule) {
+                    rule.stage = .normal
+                    rule.lastValue = nil
+                }
                 let evaluation = BalanceNotificationThresholdEvaluator.evaluate(
                     rule: rule,
                     value: value,
@@ -900,6 +933,7 @@ final class BalanceNotificationCoordinator {
                 if canDeliver {
                     rule = evaluation.rule
                     settings.upsert(rule)
+                    if evaluation.alert != nil || evaluation.recovered { outdatedReports.remove(sampleKey) }
                     if let alert = evaluation.alert {
                         pending.append(PendingAlert(alert: alert, recovery: false))
                     } else if evaluation.recovered && rule.recoveryEnabled {
@@ -920,6 +954,7 @@ final class BalanceNotificationCoordinator {
                     // re-arm the crossing cycle while the Provider is off, or a
                     // reset during that window is lost forever.
                     settings.upsert(evaluation.rule)
+                    outdatedReports.remove(sampleKey)
                 }
             }
         }
@@ -980,11 +1015,15 @@ final class BalanceNotificationCoordinator {
                     agent.title, resourceTitle(alerts[0]), formatValue(alerts[0])
                 ])
                 : tr("notifications.batch_alert_title", arguments: [agent.title, String(alerts.count)])
-            var lines: [String] = alerts.count == 1 ? [] : [itemList(alerts)]
+            // One low item already has its value in the title. Several each name their own line.
+            var lines = alerts.count == 1
+                ? [tr("notifications.quota_alert_body", arguments: [formatThreshold(alerts[0]), account])]
+                : [itemList(alerts)]
             if !recoveries.isEmpty {
                 lines.append(tr("notifications.recovered_items", arguments: [itemList(recoveries)]))
             }
-            body = (lines + [tr("notifications.account_line", arguments: [account])]).joined(separator: "\n")
+            if alerts.count > 1 { lines.append(tr("notifications.account_line", arguments: [account])) }
+            body = lines.joined(separator: "\n")
         }
         log("reminder sent; agent=\(agent.rawValue); low=\(alerts.count); restored=\(recoveries.count)")
         var userInfo: [AnyHashable: Any] = [
@@ -1022,8 +1061,12 @@ final class BalanceNotificationCoordinator {
 
     func flushWalletAlerts() {
         onQueue {
-            var remaining = heldWalletAlerts
-            heldWalletAlerts = []
+            // The settings check decides about lines that are still being edited, and flushes again.
+            func waits(_ alert: BalanceNotificationAlert) -> Bool {
+                store.settings.rule(for: alert.key).map(isBeingEdited) ?? false
+            }
+            var remaining = heldWalletAlerts.filter { !waits($0) }
+            heldWalletAlerts = heldWalletAlerts.filter(waits)
             while let first = remaining.first {
                 let wallet = walletMembers(of: snapshotKey(first))
                 let group = remaining.filter { wallet.contains(snapshotKey($0)) }
@@ -1039,7 +1082,40 @@ final class BalanceNotificationCoordinator {
         return Set(walletSamples.filter { sample.sharesWallet(with: $0.value) }.keys).union([key])
     }
 
-    private func deliverWalletAlerts(_ held: [BalanceNotificationAlert]) {
+    /// The balance or the lines can change while an alert is held. It still counts only while the
+    /// rule stands behind it: editing a line or recovering starts the rule over.
+    private func isCurrent(_ alert: BalanceNotificationAlert) -> Bool {
+        guard let rule = store.settings.rule(for: alert.key), rule.enabled, rule.stage != .normal,
+              let threshold = alert.threshold else { return false }
+        return threshold == rule.firstThreshold || (rule.secondEnabled && threshold == rule.secondThreshold)
+    }
+
+    /// Notes which of the wallet's other reminders this recovery ends. Their own rules stay as they
+    /// are until those keys report again.
+    private func markOutdatedReports(onWalletOf key: SnapshotKey, recoveredTo value: Double) {
+        for member in walletMembers(of: key) where member != key {
+            let resource = BalanceNotificationResourceKey(agent: member.agent, providerID: member.providerID, resourceID: "balance")
+            guard let rule = store.settings.rule(for: resource), rule.stage != .normal,
+                  value >= BalanceNotificationThresholdEvaluator.recoveryThreshold(for: rule) else { continue }
+            outdatedReports.insert(member)
+        }
+    }
+
+    /// Whose identifier the wallet's reminder uses. The one it used before wins, unless that
+    /// provider has turned out to draw on another wallet.
+    private func alertOwner(of wallet: Set<SnapshotKey>) -> SnapshotKey? {
+        let known = wallet.sorted(by: Self.stableOrder).compactMap { key -> SnapshotKey? in
+            let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
+            return store.settings.rule(for: resource)?.walletAlertOwner.map { SnapshotKey(agent: $0.agent, providerID: $0.providerID) }
+        }
+        return known.first { wallet.contains($0) || walletSamples[$0] == nil || staleSampleKeys.contains($0) }
+    }
+
+    private func deliverWalletAlerts(_ all: [BalanceNotificationAlert]) {
+        let held = all.filter(isCurrent)
+        if held.count < all.count {
+            log("balance reminder dropped; reason=no_longer_current; count=\(all.count - held.count)")
+        }
         // Settings can change while an alert is held. Undo the crossing so the
         // reminder comes back with the next sample once it is allowed again.
         let allowed = held.filter { canDeliverNow && isReminderEnabled(snapshotKey($0)) }
@@ -1058,8 +1134,8 @@ final class BalanceNotificationCoordinator {
         let members = walletMembers(of: snapshotKey(first)).filter(isReminderEnabled)
         let heldKeys = Set(allowed.map(snapshotKey))
         let others = members.subtracting(heldKeys)
-        // Another key on this wallet already reported this line or a lower one.
-        let reportedLines = others.compactMap { reportedLine(of: $0) }
+        // Another key on this wallet already reported this line or a lower one during this low.
+        let reportedLines = others.subtracting(outdatedReports).compactMap { reportedLine(of: $0) }
         let fresh = allowed.filter { alert in
             !reportedLines.contains { $0 <= (alert.threshold ?? 0) }
         }
@@ -1073,11 +1149,17 @@ final class BalanceNotificationCoordinator {
         store.update { settings in
             for key in others {
                 let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
-                let rule = settings.rule(for: resource, kind: .balance, unit: latest.unit)
+                var rule = settings.rule(for: resource, kind: .balance, unit: latest.unit)
+                if isBeingEdited(rule) { continue }
+                if outdatedReports.contains(key) {
+                    rule.stage = .normal
+                    rule.lastValue = nil
+                }
                 let evaluation = BalanceNotificationThresholdEvaluator.evaluate(
                     rule: rule, value: latest.value, resourceTitle: latest.resourceTitle)
                 guard let alert = evaluation.alert else { continue }
                 settings.upsert(evaluation.rule)
+                outdatedReports.remove(key)
                 line = min(line, alert.threshold ?? line)
             }
         }
@@ -1098,8 +1180,16 @@ final class BalanceNotificationCoordinator {
         }
         log("balance reminder sent; agents=\(agents.map(\.rawValue).joined(separator: ",")); wallet_keys=\(members.count); "
             + "crossed=\(fresh.count); website=\(userInfo["balancebar.website"] != nil)")
-        // The same wallet keeps one identifier whichever key noticed it first.
-        let owner = members.min(by: Self.stableOrder) ?? shown
+        // The same wallet keeps one identifier, also when keys join or leave it.
+        let owner = alertOwner(of: walletMembers(of: snapshotKey(first))) ?? members.min(by: Self.stableOrder) ?? shown
+        store.update { settings in
+            for key in members {
+                let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
+                var rule = settings.rule(for: resource, kind: .balance, unit: latest.unit)
+                rule.walletAlertOwner = .init(agent: owner.agent, providerID: owner.providerID, resourceID: "balance")
+                settings.upsert(rule)
+            }
+        }
         client.deliver(
             title: tr("notifications.balance_alert_title", arguments: [
                 name, BalanceNotificationAmount.text(latest.value, unit: latest.unit, fixedDecimals: true)
@@ -1167,7 +1257,7 @@ final class BalanceNotificationCoordinator {
 
     // MARK: Reminder text
 
-    /// "5-hour 18%, 7-day 9%"
+    /// "5-hour 18% (line 20%), 7-day 9% (line 10%)", or without lines for restored items.
     private func itemList(_ alerts: [BalanceNotificationAlert]) -> String {
         alerts.map { alert in
             let name: String
@@ -1176,7 +1266,9 @@ final class BalanceNotificationCoordinator {
             case "weekly": name = tr("notifications.seven_day_short")
             default: name = resourceTitle(alert)
             }
-            return tr("notifications.recovery_line", arguments: [name, formatValue(alert)])
+            return alert.threshold == nil
+                ? tr("notifications.recovery_line", arguments: [name, formatValue(alert)])
+                : tr("notifications.low_item", arguments: [name, formatValue(alert), formatThreshold(alert)])
         }.joined(separator: tr("notifications.item_separator"))
     }
 

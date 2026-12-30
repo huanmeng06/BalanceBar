@@ -272,6 +272,22 @@ final class DashboardAccessibilityTests: XCTestCase {
         slider.finishTrackingForTesting(.red)
     }
 
+    func testChosenStopIsSavedEvenWhereTheKnobAlreadySat() throws {
+        let row = ResourceRuleRow(title: "5h", kind: .quotaPercent, unit: nil)
+        var changes: [[Double]] = []
+        row.onChange = { changes.append([$0, $1]) }
+        let first = try XCTUnwrap(row.quotaSliders?.firstSlider)
+        for (saved, chosen) in [((1.0, 0.0), 0.0), ((18, 3), 20)] {
+            changes = []
+            row.apply(first: saved.0, second: saved.1, canRestore: true)
+            for _ in 0..<2 {
+                first.doubleValue = chosen
+                XCTAssertTrue(first.sendAction(first.action, to: first.target))
+            }
+            XCTAssertEqual(changes, [[chosen, saved.1]], "saved once, and the other line stays")
+        }
+    }
+
     func testReminderTrackKeepsSavedLinesAndMovesOnlyTheDraggedOne() throws {
         let row = ResourceRuleRow(title: "5h", kind: .quotaPercent, unit: nil)
         var changes: [[Double]] = []

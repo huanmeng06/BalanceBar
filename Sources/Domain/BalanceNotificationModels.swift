@@ -81,6 +81,9 @@ struct BalanceNotificationResourceRule: Codable, Equatable {
     /// Once an Agent/resource threshold is edited, the coordinator marks it
     /// as a local override so later global changes leave it untouched.
     var usesGlobalDefaults: Bool
+    /// The provider whose identifier the wallet's last balance reminder used. Keys can join or
+    /// leave a wallet, and the next reminder still has to replace that one.
+    var walletAlertOwner: BalanceNotificationResourceKey?
 
     private enum CodingKeys: String, CodingKey {
         case key
@@ -95,6 +98,7 @@ struct BalanceNotificationResourceRule: Codable, Equatable {
         case lastValue
         case progressScope
         case usesGlobalDefaults
+        case walletAlertOwner
     }
 
     init(
@@ -147,6 +151,7 @@ struct BalanceNotificationResourceRule: Codable, Equatable {
         lastValue = try container.decodeIfPresent(Double.self, forKey: .lastValue)
         progressScope = try container.decodeIfPresent(String.self, forKey: .progressScope)
         usesGlobalDefaults = try container.decodeIfPresent(Bool.self, forKey: .usesGlobalDefaults) ?? false
+        walletAlertOwner = try container.decodeIfPresent(BalanceNotificationResourceKey.self, forKey: .walletAlertOwner)
     }
 
     static func normalizedFirstThreshold(

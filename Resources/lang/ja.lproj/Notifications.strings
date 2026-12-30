@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "%1$@ の残高は残り%2$@";
 "notifications.batch_alert_title" = "%1$@の%2$@件の利用枠が少なくなっています";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@（通知ライン %3$@）";
 "notifications.action_pause_1h" = "1時間停止";
 "notifications.action_open_settings" = "通知設定…";
 "notifications.test_title" = "テスト通知です";

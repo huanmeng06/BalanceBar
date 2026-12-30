@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "Solde de %1$@ : plus que %2$@";
 "notifications.batch_alert_title" = "%1$@ : %2$@ quotas sont faibles";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@ (seuil %3$@)";
 "notifications.action_pause_1h" = "Suspendre pendant 1 h";
 "notifications.action_open_settings" = "Réglages des alertes…";
 "notifications.test_title" = "Ceci est une alerte de test";

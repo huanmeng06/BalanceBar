@@ -199,11 +199,11 @@
     case notificationFocusHintDetail = "notifications.focus_hint_detail"
     case notificationFocusHintClose = "notifications.focus_hint_close"
     case notificationOpenFocusSettings = "notifications.open_focus_settings"
-    case systemTermAlertStyle = "notifications.term_alert_style"
-    case systemTermPersistent = "notifications.term_persistent"
+    case notificationTermAlertStyle = "notifications.term_alert_style"
+    case notificationTermPersistent = "notifications.term_persistent"
     /// What macOS called Persistent before macOS 26.
-    case systemTermAlerts = "notifications.term_alerts"
-    case systemTermAllowedApps = "notifications.term_allowed_apps"
+    case notificationTermAlerts = "notifications.term_alerts"
+    case notificationTermAllowedApps = "notifications.term_allowed_apps"
     case notificationShowAccountEmail = "notifications.show_account_email"
     case notificationShowAccountEmailDetail = "notifications.show_account_email_detail"
     case notificationBalanceClick = "notifications.balance_click"
@@ -1055,7 +1055,7 @@
              .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationSendTestDetail,
              .notificationPersistent, .notificationPersistentOn, .notificationPersistentBanner, .notificationPersistentNone,
              .notificationFocusHint, .notificationFocusHintDetail, .notificationFocusHintClose, .notificationOpenFocusSettings,
-             .systemTermAlertStyle, .systemTermPersistent, .systemTermAlerts, .systemTermAllowedApps,
+             .notificationTermAlertStyle, .notificationTermPersistent, .notificationTermAlerts, .notificationTermAllowedApps,
              .notificationShowAccountEmail, .notificationShowAccountEmailDetail, .notificationBalanceClick,
              .notificationBalanceClickDetail, .notificationBalanceClickAgent, .notificationBalanceClickWebsite,
              .notificationGlobalDescription,

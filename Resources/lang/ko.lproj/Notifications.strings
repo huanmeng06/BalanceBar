@@ -81,6 +81,7 @@
 "notifications.balance_alert_title" = "%1$@ 잔액 %2$@ 남음";
 "notifications.batch_alert_title" = "%1$@의 할당량 %2$개가 부족합니다";
 "notifications.recovery_line" = "%1$@ %2$@";
+"notifications.low_item" = "%1$@ %2$@(기준 %3$@)";
 "notifications.action_pause_1h" = "1시간 일시 중지";
 "notifications.action_open_settings" = "알림 설정…";
 "notifications.test_title" = "테스트 알림입니다";

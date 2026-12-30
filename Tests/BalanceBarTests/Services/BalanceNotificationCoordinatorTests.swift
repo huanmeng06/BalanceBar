@@ -696,8 +696,9 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertEqual(
             authorized.deliveries[0].body,
             [
-                tr("notifications.five_hour_short") + " 18%" + tr("notifications.item_separator")
-                    + tr("notifications.seven_day_short") + " 17%",
+                tr("notifications.low_item", arguments: [tr("notifications.five_hour_short"), "18%", "20%"])
+                    + tr("notifications.item_separator")
+                    + tr("notifications.low_item", arguments: [tr("notifications.seven_day_short"), "17%", "20%"]),
                 tr("notifications.account_line", arguments: ["Provider A"])
             ].joined(separator: "\n")
         )
@@ -868,8 +869,8 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
             "Claude", tr(.notificationSevenDay), "18%"
         ]))
         XCTAssertEqual(batch.body, [
-            tr("notifications.recovered_items", arguments: [tr("notifications.five_hour_short") + " 63%"]),
-            tr("notifications.account_line", arguments: ["Work Claude"])
+            tr("notifications.quota_alert_body", arguments: ["20%", "Work Claude"]),
+            tr("notifications.recovered_items", arguments: [tr("notifications.five_hour_short") + " 63%"])
         ].joined(separator: "\n"))
     }
 
@@ -1156,6 +1157,7 @@ final class BalanceNotificationWalletTests: XCTestCase {
         coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client, walletAlertDelay: 600, settingsCheckDelay: 600)
         coordinator.setGlobalEnabled(true)
         coordinator.updateGlobalRule(resourceID: "balance", kind: .balance, firstThreshold: 1, secondThreshold: 0.5)
+        coordinator.runSettingsCheck()
     }
 
     private func send(_ value: Double, _ agent: BalanceNotificationAgent, _ id: String, name: String = "tokenshop",
@@ -1285,6 +1287,7 @@ final class BalanceNotificationWalletTests: XCTestCase {
     func testEachDifferentLineRemindsOnce() {
         setLines(5, 0, .gpt, "a")
         setLines(1, 0, .grok, "b")
+        coordinator.runSettingsCheck()
         for value in [6.0, 4, 0.9] {
             send(value, .gpt, "a")
             send(value, .grok, "b")
@@ -1296,6 +1299,7 @@ final class BalanceNotificationWalletTests: XCTestCase {
     func testDropPastDifferentLinesRemindsOnceWithTheLowest() {
         setLines(5, 0, .gpt, "a")
         setLines(1, 0, .grok, "b")
+        coordinator.runSettingsCheck()
         send(6, .gpt, "a")
         send(6, .grok, "b")
         send(0.8, .gpt, "a")
@@ -1322,6 +1326,124 @@ final class BalanceNotificationWalletTests: XCTestCase {
         send(0.8, .gpt, "a")
         coordinator.flushWalletAlerts()
         XCTAssertEqual(client.deliveries.count, 1)
+    }
+
+    func testHeldReminderEndsWhenItsLineIsTurnedOffOrTheBalanceRecovers() {
+        send(0.80, .gpt, "a")
+        setLines(0, 0, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        coordinator.runSettingsCheck()
+        XCTAssertTrue(client.deliveries.isEmpty, "both lines are off")
+
+        send(0.80, .grok, "b")
+        send(3, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertTrue(client.deliveries.isEmpty, "the balance is fine again")
+    }
+
+    func testHeldReminderSurvivesAnEditThatKeepsItsLine() {
+        send(0.80, .gpt, "a")
+        coordinator.setRuleUsesGlobalDefaults(false, key: .init(agent: .gpt, providerID: "a", resourceID: "balance"), kind: .balance, unit: "USD")
+        coordinator.flushWalletAlerts()
+        XCTAssertTrue(client.deliveries.isEmpty, "it waits for the settings check")
+        coordinator.runSettingsCheck()
+        XCTAssertEqual(client.deliveries.map(\.body), [body("$1.00", "ChatGPT")])
+    }
+
+    func testNextLowOfAWalletRemindsAlthoughAnotherKeyMissedTheRecovery() {
+        for failed in [true, false] {
+            let (a, b) = failed ? ("a1", "b1") : ("a2", "b2")
+            let site = failed ? "one.test" : "two.test"
+            for value in [3.0, 0.80] {
+                send(value, .gpt, a, site: site)
+                send(value, .grok, b, site: site)
+                coordinator.flushWalletAlerts()
+            }
+            let before = client.deliveries.count
+            if failed { coordinator.invalidateCurrentSamples(agent: .grok, providerIDs: [b], reason: "offline") }
+            send(4, .gpt, a, site: site)
+            send(0.70, .gpt, a, site: site)
+            coordinator.flushWalletAlerts()
+            XCTAssertEqual(client.deliveries.count, before + 1, "failed=\(failed)")
+            // The other key comes back on the same low.
+            send(0.70, .grok, b, site: site)
+            coordinator.flushWalletAlerts()
+            XCTAssertEqual(client.deliveries.count, before + 1, "failed=\(failed): one low, one reminder")
+        }
+    }
+
+    func testKeyThatLagsBehindDoesNotCountAsARecovery() {
+        send(3, .gpt, "a")
+        send(3, .grok, "b")
+        send(0.80, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        send(3, .grok, "b")
+        send(0.80, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.count, 1)
+    }
+
+    func testReturningKeyRemindsAboutANewLowItSeesFirst() {
+        send(0.80, .gpt, "a")
+        send(0.80, .grok, "b")
+        coordinator.flushWalletAlerts()
+        coordinator.invalidateCurrentSamples(agent: .grok, providerIDs: ["b"], reason: "offline")
+        send(4, .gpt, "a")
+        coordinator.invalidateCurrentSamples(agent: .gpt, providerIDs: ["a"], reason: "offline")
+        send(0.80, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.count, 1, "an unchanged reading can still be the old one")
+        send(0.60, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.count, 2)
+    }
+
+    func testWalletKeepsItsIdentifierWhileKeysJoinAndFail() {
+        send(0.80, .grok, "b")
+        coordinator.flushWalletAlerts()
+        send(0.80, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        send(0.40, .gpt, "a")
+        send(0.40, .grok, "b")
+        coordinator.flushWalletAlerts()
+        coordinator.invalidateCurrentSamples(agent: .grok, providerIDs: ["b"], reason: "offline")
+        for value in [9.0, 8, 7, 6, 0.90] { send(value, .gpt, "a") }
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.identifier), Array(repeating: "balancebar.alert.grok.b.balance", count: 3))
+    }
+
+    func testKeyThatMovesToAnotherWalletGetsItsOwnIdentifier() {
+        send(0.80, .grok, "b")
+        send(0.80, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.map(\.identifier), ["balancebar.alert.gpt.a.balance"])
+        for value in [9.0, 8, 7] { send(value, .grok, "b") }
+        for value in [5, 4, 3.5] { send(value, .gpt, "a") }
+        send(0.70, .gpt, "a")
+        coordinator.flushWalletAlerts()
+        send(0.60, .grok, "b")
+        coordinator.flushWalletAlerts()
+        XCTAssertEqual(client.deliveries.dropFirst().map(\.identifier),
+                       ["balancebar.alert.gpt.a.balance", "balancebar.alert.grok.b.balance"], "two wallets, two notifications")
+    }
+
+    func testRefreshWhileEditingWaitsForTheFinalLine() {
+        func quota(_ fiveHour: Double, _ weekly: Double) {
+            coordinator.process(snapshot: .official("Claude Official", fiveHour, "5h", nil, Date(), windows: [
+                .init(kind: .fiveHour, remaining: fiveHour, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
+                .init(kind: .sevenDay, remaining: weekly, label: "7d", daysText: "7d", reset: nil, durationSeconds: nil)
+            ]), agent: .claude, providerID: "claude")
+        }
+        quota(40, 80)
+        coordinator.updateGlobalRule(resourceID: "five-hour", kind: .quotaPercent, firstThreshold: 45, secondThreshold: 5)
+        quota(39, 18)
+        XCTAssertEqual(client.deliveries.map(\.identifier), ["balancebar.alert.claude.claude.weekly"], "only the edited rule waits")
+        coordinator.updateGlobalRule(resourceID: "five-hour", kind: .quotaPercent, firstThreshold: 50, secondThreshold: 5)
+        quota(38, 18)
+        coordinator.runSettingsCheck()
+        XCTAssertEqual(client.deliveries.count, 2)
+        XCTAssertEqual(client.deliveries.last?.title, tr("notifications.quota_alert_title", arguments: ["Claude", tr(.notificationFiveHour), "38%"]))
+        XCTAssertEqual(client.deliveries.last?.body, tr("notifications.quota_alert_body", arguments: ["50%", "Claude Official"]))
     }
 
     func testReminderUsesTheNameInUse() {

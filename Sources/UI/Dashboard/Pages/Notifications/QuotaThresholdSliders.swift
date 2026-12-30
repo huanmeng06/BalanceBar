@@ -23,7 +23,7 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
         spacing = 0
         slider.boundaryLabel = { "\(title), \(Self.name(of: $0))" }
         slider.valueText = Self.text
-        slider.onChange = { [weak self] in self?.commit($0) }
+        slider.onPick = { [weak self] in self?.commit($1, for: $0) }
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.showsValueBubble = false
         slider.onKnobCentersChange = { [weak self] in self?.captions.knobCenters = $0 }
@@ -66,11 +66,9 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
 
     /// Only the moved line changes. The other keeps its saved value even when
     /// the track can only show the nearest stop.
-    private func commit(_ configuration: QuotaProgressColorConfiguration) {
-        let shown = Self.configuration(first: values[.orange] ?? 0, second: values[.red] ?? 0)
-        for color in Self.boundaries {
-            if let value = configuration.boundary(after: color), value != shown.boundary(after: color) { values[color] = value }
-        }
+    private func commit(_ value: Int, for color: QuotaProgressColor) {
+        guard values[color] != value else { return }
+        values[color] = value
         updateCaptions()
         onChange?(Double(values[.orange] ?? 0), Double(values[.red] ?? 0))
     }

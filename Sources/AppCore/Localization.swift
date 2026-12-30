@@ -317,12 +317,12 @@ struct SystemSettingsWording {
 
     private func titleKey(_ term: Term, table: [String: [String: Any]]?) -> LocalizationKey {
         switch term {
-        case .alertStyle: return .systemTermAlertStyle
-        case .allowedApps: return .systemTermAllowedApps
+        case .alertStyle: return .notificationTermAlertStyle
+        case .allowedApps: return .notificationTermAllowedApps
         case .persistentStyle:
-            if let table { return table["en"]?[Self.systemKey(term)] == nil ? .systemTermAlerts : .systemTermPersistent }
-            if #available(macOS 26.0, *) { return .systemTermPersistent }
-            return .systemTermAlerts
+            if let table { return table["en"]?[Self.systemKey(term)] == nil ? .notificationTermAlerts : .notificationTermPersistent }
+            if #available(macOS 26.0, *) { return .notificationTermPersistent }
+            return .notificationTermAlerts
         }
     }
 
