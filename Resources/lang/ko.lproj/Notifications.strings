@@ -87,6 +87,9 @@
 "notifications.test_body" = "할당량이 알림 기준 아래로 내려가면 화면 오른쪽 상단에 이런 알림이 표시됩니다.";
 "notifications.send_test" = "테스트 알림 보내기";
 "notifications.send_test_detail" = "예시 알림을 보내 표시 방식을 확인하고 시스템에서 BalanceBar 알림을 허용했는지 확인합니다.";
+"notifications.test_missing" = "알림을 받지 못했나요?";
+"notifications.test_missing_detail" = "방해금지 모드 같은 집중 모드가 알림을 숨겼을 수 있습니다. 해당 모드 설정에서 BalanceBar를 ‘허용된 앱’에 추가하세요.";
+"notifications.open_focus_settings" = "집중 모드 설정 열기";
 "notifications.send" = "보내기";
 "notifications.quota_alert_body" = "알림 기준 %1$@ 미만, 계정: %2$@";
 "notifications.balance_alert_body" = "알림 기준 %1$@ 미만, 영향: %2$@";

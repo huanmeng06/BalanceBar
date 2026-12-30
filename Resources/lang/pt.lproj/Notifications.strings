@@ -87,6 +87,9 @@
 "notifications.test_body" = "Quando uma cota ficar abaixo do limite de aviso, ela aparecerá assim no canto superior direito.";
 "notifications.send_test" = "Enviar notificação de teste";
 "notifications.send_test_detail" = "Envie um exemplo para ver como aparece e confirmar que o sistema permite que o BalanceBar mostre avisos.";
+"notifications.test_missing" = "Não recebeu a notificação?";
+"notifications.test_missing_detail" = "Um Foco, como Não Perturbe, pode tê-la ocultado. Nos ajustes dele, adicione o BalanceBar aos Apps Permitidos.";
+"notifications.open_focus_settings" = "Abrir ajustes de Foco";
 "notifications.send" = "Enviar";
 "notifications.quota_alert_body" = "Abaixo do limite de aviso de %1$@. Conta: %2$@";
 "notifications.balance_alert_body" = "Abaixo do limite de aviso de %1$@. Afeta %2$@";

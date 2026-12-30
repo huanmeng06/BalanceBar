@@ -185,6 +185,31 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(disabledRules.compactMap(\.quotaSliders).allSatisfy { !$0.firstSlider.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
     }
 
+    func testSendingATestReminderOffersFocusSettings() throws {
+        var opened = 0
+        let (coordinator, pages) = try notificationPages(openFocusSettings: { opened += 1; return true })
+        let page = pages.make()
+        let row = try XCTUnwrap(descendants(of: page).compactMap { $0 as? SettingsRowView }
+            .first { $0.titleLabel.stringValue == tr(.notificationTestMissing) })
+        let section = try XCTUnwrap(SettingsSectionView.enclosing(row))
+        XCTAssertTrue(row.isHidden, "nothing is missing before a test")
+        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, true])
+
+        let test = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationSendTest.rawValue))
+        let send = try XCTUnwrap(descendants(of: test).compactMap { $0 as? NSButton }.first)
+        XCTAssertTrue(send.sendAction(send.action, to: send.target))
+        waitForNotificationUpdates(coordinator)
+        XCTAssertFalse(row.isHidden)
+        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, false])
+        let open = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
+        XCTAssertTrue(open.sendAction(open.action, to: open.target))
+        XCTAssertEqual(opened, 1)
+
+        pages.showRoot()
+        XCTAssertTrue(descendants(of: page).compactMap { $0 as? SettingsRowView }
+            .filter { $0.titleLabel.stringValue == tr(.notificationTestMissing) }.allSatisfy(\.isHidden))
+    }
+
     func testPauseSubtitleStaysDimmedWhileRemindersAreOff() throws {
         let (coordinator, pages) = try notificationPages()
         let page = pages.make()
@@ -696,7 +721,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
     private func notificationPages(
         permission: BalanceNotificationPermissionState = .authorized,
         providers: [ProviderChoice] = [],
-        openCCSwitch: @escaping () -> Void = {}
+        openCCSwitch: @escaping () -> Void = {},
+        openFocusSettings: @escaping () -> Bool = { true }
     ) throws -> (BalanceNotificationCoordinator, DashboardNotificationPages) {
         let suite = "DashboardPreferencePagesTests.Notification.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -706,7 +732,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let pages = DashboardNotificationPages(configuration: .init(
             coordinator: coordinator,
             providerChoices: { $0 == .claude ? providers : [] },
-            openCCSwitch: openCCSwitch
+            openCCSwitch: openCCSwitch,
+            openFocusSettings: openFocusSettings
         ))
         return (coordinator, pages)
     }

@@ -87,6 +87,9 @@
 "notifications.test_body" = "Wenn ein Kontingent unter die Warnschwelle fällt, erscheint die Meldung so oben rechts.";
 "notifications.send_test" = "Testbenachrichtigung senden";
 "notifications.send_test_detail" = "Eine Beispielbenachrichtigung senden, um das Aussehen zu prüfen und zu bestätigen, dass BalanceBar Hinweise anzeigen darf.";
+"notifications.test_missing" = "Keine Benachrichtigung erhalten?";
+"notifications.test_missing_detail" = "Vielleicht blendet ein Fokus wie „Nicht stören“ sie aus. Füge BalanceBar dort zu „Erlaubte Apps“ hinzu.";
+"notifications.open_focus_settings" = "Fokus-Einstellungen öffnen";
 "notifications.send" = "Senden";
 "notifications.quota_alert_body" = "Unter der Warnschwelle von %1$@. Konto: %2$@";
 "notifications.balance_alert_body" = "Unter der Warnschwelle von %1$@. Betrifft %2$@";

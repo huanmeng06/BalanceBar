@@ -87,6 +87,9 @@
 "notifications.test_body" = "Cuando una cuota baje del umbral de aviso, aparecerá así en la esquina superior derecha.";
 "notifications.send_test" = "Enviar aviso de prueba";
 "notifications.send_test_detail" = "Envía un aviso de ejemplo para ver cómo se muestra y confirmar que el sistema permite a BalanceBar mostrar avisos.";
+"notifications.test_missing" = "¿No has recibido el aviso?";
+"notifications.test_missing_detail" = "Puede que lo oculte un modo de concentración, como No molestar. En sus ajustes, añade BalanceBar a Apps permitidas.";
+"notifications.open_focus_settings" = "Abrir Modos de concentración";
 "notifications.send" = "Enviar";
 "notifications.quota_alert_body" = "Por debajo del umbral de aviso de %1$@. Cuenta: %2$@";
 "notifications.balance_alert_body" = "Por debajo del umbral de aviso de %1$@. Afecta a %2$@";

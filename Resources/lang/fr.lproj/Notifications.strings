@@ -87,6 +87,9 @@
 "notifications.test_body" = "Lorsqu’un quota passe sous son seuil d’alerte, il s’affiche ainsi en haut à droite.";
 "notifications.send_test" = "Envoyer une alerte de test";
 "notifications.send_test_detail" = "Envoyer un exemple pour voir son apparence et vérifier que le système autorise BalanceBar à afficher des alertes.";
+"notifications.test_missing" = "Vous n’avez pas reçu l’alerte ?";
+"notifications.test_missing_detail" = "Un mode de concentration comme Ne pas déranger la masque peut-être. Dans ses réglages, ajoutez BalanceBar aux apps autorisées.";
+"notifications.open_focus_settings" = "Ouvrir les réglages Concentration";
 "notifications.send" = "Envoyer";
 "notifications.quota_alert_body" = "Sous le seuil d’alerte de %1$@. Compte : %2$@";
 "notifications.balance_alert_body" = "Sous le seuil d’alerte de %1$@. Concerne %2$@";

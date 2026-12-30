@@ -87,6 +87,9 @@
 "notifications.test_body" = "Когда квота опустится ниже порога уведомления, сообщение появится в правом верхнем углу экрана.";
 "notifications.send_test" = "Отправить тестовое уведомление";
 "notifications.send_test_detail" = "Отправьте пример, чтобы увидеть его вид и проверить, разрешены ли уведомления BalanceBar в системе.";
+"notifications.test_missing" = "Не получили уведомление?";
+"notifications.test_missing_detail" = "Возможно, его скрыл режим фокусирования, например «Не беспокоить». Добавьте BalanceBar в разрешенные приложения в настройках этого режима.";
+"notifications.open_focus_settings" = "Открыть настройки фокусирования";
 "notifications.send" = "Отправить";
 "notifications.quota_alert_body" = "Ниже порога уведомления %1$@. Аккаунт: %2$@";
 "notifications.balance_alert_body" = "Ниже порога уведомления %1$@. Затрагивает: %2$@";

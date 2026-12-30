@@ -5,6 +5,11 @@ struct DashboardNotificationPageConfiguration {
     let providerChoices: (BalanceNotificationAgent) -> [ProviderChoice]
     var displayTimeZone: () -> TimeZone = { .autoupdatingCurrent }
     var openCCSwitch: () -> Void = {}
+    /// Returns whether System Settings opened.
+    var openFocusSettings: () -> Bool = { NSWorkspace.shared.open(Self.focusSettingsURL) }
+
+    /// There is no public link to one Focus or to its allowed apps, only to the list of them.
+    static let focusSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Focus-Settings.extension")!
 }
 
 final class DashboardNotificationPages: NSObject {
@@ -30,6 +35,8 @@ final class DashboardNotificationPages: NSObject {
     private weak var pauseRow: SettingsRowView?
     private weak var pauseMenu: NSPopUpButton?
     private weak var testNotificationButton: NSButton?
+    /// macOS does not tell apps that a Focus hid a notification, so this shows after every test.
+    private weak var testMissingRow: SettingsRowView?
     private var testNotificationPermissionEnabled = false
     private var pauseTimer: Timer?
     private var applyGlobalRulesAlert: NSAlert?
@@ -148,6 +155,7 @@ final class DashboardNotificationPages: NSObject {
         pauseRow = nil
         pauseMenu = nil
         testNotificationButton = nil
+        testMissingRow = nil
         applyScopeEnabled = nil
         providerBulkButton = nil
         providerDisclosureButton = nil
@@ -215,6 +223,13 @@ final class DashboardNotificationPages: NSObject {
             detail: tr(.notificationSendTestDetail),
             accessoryView: sendTest
         )
+        let openFocus = NSButton(title: tr(.notificationOpenFocusSettings), target: self, action: #selector(openFocusSettings))
+        openFocus.bezelStyle = .rounded
+        let testMissing = SettingsRowView(
+            title: tr(.notificationTestMissing), detail: tr(.notificationTestMissingDetail), accessoryView: openFocus
+        )
+        testMissing.isHidden = true
+        testMissingRow = testMissing
 
         let showEmail = makeSwitch(title: tr(.notificationShowAccountEmail), identifier: "notification-account-email",
                                    isOn: settings.showsAccountEmail, action: #selector(accountEmailToggle))
@@ -238,7 +253,7 @@ final class DashboardNotificationPages: NSObject {
 
         sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "",
                                             contentViews: [globalRow, pause]))
-        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, testNotification]))
+        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, testNotification, testMissing]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
@@ -266,7 +281,7 @@ final class DashboardNotificationPages: NSObject {
         let agents = SettingsSectionView(searchID: .notificationAgentSettings, title: tr(.notificationAgentSettings), contentViews: rows)
         sections.append(agents)
         applyScopeEnabled = { [weak self] enabled in
-            [pause, emailRow, clickRow, testNotification].forEach { $0.setDependencyEnabled(enabled) }
+            [pause, emailRow, clickRow, testNotification, testMissing].forEach { $0.setDependencyEnabled(enabled) }
             self?.updatePausePresentation()
             sendTest.isEnabled = enabled && self?.testNotificationPermissionEnabled == true
             rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
@@ -720,6 +735,11 @@ final class DashboardNotificationPages: NSObject {
     @objc private func sendTestNotification() {
         let coordinator = self.coordinator
         coordinator.performAsync { coordinator.sendTestNotification() }
+        testMissingRow?.isHidden = false
+    }
+
+    @objc private func openFocusSettings() {
+        if !configuration.openFocusSettings() { coordinator.openSystemSettings() }
     }
 
     @objc private func restoreAll() {

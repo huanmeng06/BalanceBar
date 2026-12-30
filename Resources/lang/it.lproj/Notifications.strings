@@ -87,6 +87,9 @@
 "notifications.test_body" = "Quando una quota scende sotto la soglia di avviso, apparirà così nell’angolo in alto a destra.";
 "notifications.send_test" = "Invia notifica di prova";
 "notifications.send_test_detail" = "Invia una notifica di esempio per vedere l’aspetto e verificare che il sistema consenta a BalanceBar di mostrare gli avvisi.";
+"notifications.test_missing" = "Non hai ricevuto la notifica?";
+"notifications.test_missing_detail" = "Potrebbe nasconderla una Full immersion come Non disturbare. Nelle sue impostazioni aggiungi BalanceBar alle app consentite.";
+"notifications.open_focus_settings" = "Apri impostazioni Full immersion";
 "notifications.send" = "Invia";
 "notifications.quota_alert_body" = "Sotto la soglia di avviso di %1$@. Account: %2$@";
 "notifications.balance_alert_body" = "Sotto la soglia di avviso di %1$@. Riguarda %2$@";

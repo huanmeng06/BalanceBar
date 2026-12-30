@@ -87,6 +87,9 @@
 "notifications.test_body" = "額度低於提醒線時，會像這樣出現在螢幕右上角。";
 "notifications.send_test" = "傳送測試提醒";
 "notifications.send_test_detail" = "傳送一則範例通知，查看效果並確認系統允許 BalanceBar 顯示提醒";
+"notifications.test_missing" = "沒有收到提醒？";
+"notifications.test_missing_detail" = "可能開啟了「請勿打擾」等專注模式。在設定中打開正在使用的模式，將 BalanceBar 加到「允許的 App」";
+"notifications.open_focus_settings" = "打開專注模式設定";
 "notifications.send" = "傳送";
 "notifications.quota_alert_body" = "低於提醒線 %1$@，帳戶：%2$@";
 "notifications.balance_alert_body" = "低於提醒線 %1$@，影響 %2$@";

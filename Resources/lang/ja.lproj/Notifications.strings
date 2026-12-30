@@ -87,6 +87,9 @@
 "notifications.test_body" = "利用枠が通知ラインを下回ると、このように画面右上に表示されます。";
 "notifications.send_test" = "テスト通知を送信";
 "notifications.send_test_detail" = "通知の表示を確認し、BalanceBarの通知がシステムで許可されているかを確認するため、サンプルを送信します。";
+"notifications.test_missing" = "通知が届きませんか？";
+"notifications.test_missing_detail" = "おやすみモードなどの集中モードで非表示になっている可能性があります。そのモードの設定で、BalanceBarを「通知されるアプリ」に追加してください。";
+"notifications.open_focus_settings" = "集中モード設定を開く";
 "notifications.send" = "送信";
 "notifications.quota_alert_body" = "通知ライン %1$@ を下回りました。アカウント：%2$@";
 "notifications.balance_alert_body" = "通知ライン %1$@ を下回りました。影響：%2$@";

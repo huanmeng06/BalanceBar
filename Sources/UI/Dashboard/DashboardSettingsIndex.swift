@@ -178,7 +178,9 @@ struct DashboardSettingsIndex {
             row(.notificationShowAccountEmail, .notificationShowAccountEmailDetail)
             row(.notificationBalanceClick, .notificationBalanceClickDetail,
                 keywords: [.notificationBalanceClickAgent, .notificationBalanceClickWebsite])
-            row(.notificationSendTest, .notificationSendTestDetail)
+            // The Focus hint only shows after a test, so its words lead to the test itself.
+            row(.notificationSendTest, .notificationSendTestDetail,
+                keywords: [.notificationTestMissing, .notificationTestMissingDetail, .notificationOpenFocusSettings])
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)
             heading(.notificationReminderRules)
