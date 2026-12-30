@@ -1,5 +1,4 @@
 import AppKit
-import QuartzCore
 
 final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     /// How far "Remind" and "Remind again" amounts sit inside the title above them.
@@ -161,18 +160,5 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
 
     static func balance(_ value: Double, unit: String?, fixedDecimals: Bool = false) -> String {
         BalanceNotificationAmount.text(value, unit: unit, fixedDecimals: fixedDecimals)
-    }
-
-    func highlight() {
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
-        layer?.cornerRadius = 8
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let layer = self?.layer else { return }
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.25)
-            layer.backgroundColor = NSColor.clear.cgColor
-            CATransaction.commit()
-        }
     }
 }

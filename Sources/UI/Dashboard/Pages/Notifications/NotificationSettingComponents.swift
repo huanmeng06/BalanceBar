@@ -739,6 +739,22 @@ final class NotificationProviderDisclosureRow: NSView {
         return self
     }
 
+    /// Where to mark one of several resources. A provider's only resource is the whole row, so that is nil.
+    func revealArea(of resource: ResourceRuleRow) -> NSRect? {
+        guard resource.heading.superview != nil else { return nil }
+        // Rows of this class are not flipped: maxY is the top.
+        var area = convert(resource.bounds, from: resource)
+        area.size.height -= Self.revealTopGap
+        let rows = (contentView as? NSStackView)?.arrangedSubviews.filter { !$0.isHidden }
+        if rows?.last === resource {
+            area.size.height = area.maxY - bounds.minY
+            area.origin.y = bounds.minY
+        }
+        return area
+    }
+    /// Keeps the mark off the text above it.
+    private static let revealTopGap: CGFloat = 5
+
     @objc private func toggleExpanded() {
         guard isEnabled else { return }
         Self.setExpanded(!isExpanded, rows: [self], keepingContentVisible: true)

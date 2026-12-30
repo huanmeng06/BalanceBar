@@ -140,15 +140,23 @@ final class DashboardNotificationPages: NSObject {
         setExpanded(true, agent: agent, providerID: providerID)
         provider.isExpanded = true
         updateDisclosureButton()
-        let target = resource.map { $0 as NSView } ?? provider
+        let showTarget = { [weak provider, weak resource] in
+            guard let provider else { return }
+            // Show the name as well, unless both do not fit.
+            provider.scrollToVisible(provider.bounds)
+            if let resource { resource.scrollToVisible(resource.bounds) }
+        }
         container.layoutSubtreeIfNeeded()
-        target.scrollToVisible(target.bounds)
-        resource?.highlight()
+        showTarget()
         // The page host can lay out its scroll document after presenting a route.
-        DispatchQueue.main.async { [weak target] in
-            guard let target, let scroll = target.enclosingScrollView else { return }
-            scroll.layoutSubtreeIfNeeded()
-            target.scrollToVisible(target.bounds)
+        DispatchQueue.main.async { [weak provider, weak resource] in
+            guard let provider else { return }
+            provider.enclosingScrollView?.layoutSubtreeIfNeeded()
+            showTarget()
+            guard let resource else { return }
+            DashboardSettingsComponents.flashRevealHighlight(
+                on: provider, part: provider.revealArea(of: resource),
+                startingAt: CACurrentMediaTime() + DashboardSettingsComponents.revealHighlightDelay)
         }
         return true
     }

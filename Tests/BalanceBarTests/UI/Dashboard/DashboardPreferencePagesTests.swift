@@ -655,9 +655,50 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let route = DashboardNotificationPages.resourceRoute(for: key)
         XCTAssertEqual(route, "notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25/five-hour")
         XCTAssertTrue(pages.showNavigationRoute(route))
-        let row = try XCTUnwrap(pages.resourceRowForTesting(key))
-        XCTAssertEqual(row.layer?.backgroundColor?.alpha ?? -1, 0.18, accuracy: 0.01)
         XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
+    }
+
+    func testReminderSettingsRouteMarksItsTargetAcrossTheWholeCard() throws {
+        let (coordinator, pages) = try notificationPages(providers: [
+            ProviderChoice(id: "one", name: "ModCon", isCurrent: true), ProviderChoice(id: "two", name: "Claude", isCurrent: false)
+        ])
+        coordinator.process(snapshot: .balance("ModCon", 0.39, "USD", nil, Date()), agent: .claude, providerID: "one")
+        coordinator.process(snapshot: .official("Claude", 42, "5h", nil, Date(), windows: [
+            .init(kind: .fiveHour, remaining: 42, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
+            .init(kind: .sevenDay, remaining: 80, label: "7d", daysText: "7d", reset: nil, durationSeconds: nil)
+        ]), agent: .claude, providerID: "two")
+        let page = DashboardScrollablePageViewController(wrapping: pages.make())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 700), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = page
+        window.setContentSize(NSSize(width: 620, height: 700))
+        defer { window.close() }
+        page.settleInitialLayout()
+        for (providerID, resourceID) in [("one", "balance"), ("two", "five-hour"), ("two", "weekly")] {
+            let key = BalanceNotificationResourceKey(agent: .claude, providerID: providerID, resourceID: resourceID)
+            XCTAssertTrue(pages.showNavigationRoute(DashboardNotificationPages.resourceRoute(for: key)))
+            let shown = expectation(description: "highlight")
+            DispatchQueue.main.async { shown.fulfill() }
+            wait(for: [shown], timeout: 2)
+            let resource = try XCTUnwrap(pages.resourceRowForTesting(key))
+            let provider = try XCTUnwrap(sequence(first: resource as NSView, next: \.superview).first { $0 is NotificationProviderDisclosureRow })
+            let marks = provider.layer?.sublayers?.filter { $0.name == DashboardSettingsComponents.revealHighlightAnimationKey } ?? []
+            let mark = try XCTUnwrap(marks.first).frame
+            XCTAssertEqual(marks.count, 1)
+            let card = try XCTUnwrap(provider.superview)
+            XCTAssertEqual(provider.frame.width, card.bounds.width, accuracy: 0.5)
+            XCTAssertEqual(mark.minX, SettingsSectionView.borderWidth, accuracy: 0.5, resourceID)
+            XCTAssertEqual(mark.maxX, provider.bounds.width - SettingsSectionView.borderWidth, accuracy: 0.5, resourceID)
+            let part = resource.convert(resource.bounds, to: provider)
+            // The last resource reaches the card's lower edge, and only card corners are round.
+            let isLast = resourceID != "five-hour"
+            XCTAssertEqual(mark.minY, isLast ? provider.bounds.minY : part.minY, accuracy: 1, resourceID)
+            XCTAssertEqual(mark.maxY, providerID == "one" ? provider.bounds.maxY : part.maxY - 5, accuracy: 1, resourceID)
+            let corners: [String: CACornerMask] = [
+                "balance": [.layerMinXMaxYCorner, .layerMaxXMaxYCorner], "weekly": [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            ]
+            XCTAssertEqual(marks[0].cornerRadius > 0 ? marks[0].maskedCorners : [], corners[resourceID] ?? [], resourceID)
+        }
     }
 
     func testNotificationAgentPageSettlesWithEveryProviderStateExpanded() throws {
