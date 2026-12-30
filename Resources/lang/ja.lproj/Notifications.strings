@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "通知は画面に表示されません。表示するには、システム設定で「%1$@」を「%2$@」に設定してください。";
 "notifications.send_test" = "テスト通知を送信";
 "notifications.send_test_detail" = "サンプルを送信して、BalanceBarの通知が表示されるか確認します。";
-"notifications.test_missing" = "通知が届きませんか？";
-"notifications.test_missing_detail" = "おやすみモードなどの集中モードでは、通知が表示されないことがあります。集中モード設定で、BalanceBarを「%1$@」に追加してください。";
+"notifications.focus_hint" = "集中モードでは通知が表示されないことがあります";
+"notifications.focus_hint_detail" = "おやすみモードなどの集中モード中も通知を受け取るには、BalanceBarを「%1$@」に追加してください。";
+"notifications.focus_hint_close" = "閉じる";
 "notifications.term_alert_style" = "通知スタイル";
 "notifications.term_persistent" = "持続的";
 "notifications.term_alerts" = "通知パネル";

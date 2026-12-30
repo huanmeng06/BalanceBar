@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "Mitteilungen werden nicht auf dem Bildschirm angezeigt. Stelle „%1$@“ in den Systemeinstellungen auf „%2$@“, um sie anzuzeigen.";
 "notifications.send_test" = "Testbenachrichtigung senden";
 "notifications.send_test_detail" = "Sende ein Beispiel, um zu prüfen, ob BalanceBar Mitteilungen anzeigen kann.";
-"notifications.test_missing" = "Keine Benachrichtigung erhalten?";
-"notifications.test_missing_detail" = "Ein Fokus wie „Nicht stören“ kann Mitteilungen ausblenden. Füge BalanceBar in den Fokus-Einstellungen zu „%1$@“ hinzu.";
+"notifications.focus_hint" = "Ein Fokus kann Mitteilungen ausblenden";
+"notifications.focus_hint_detail" = "Um Mitteilungen auch in einem Fokus wie „Nicht stören“ zu erhalten, füge BalanceBar zu „%1$@“ hinzu.";
+"notifications.focus_hint_close" = "Schließen";
 "notifications.term_alert_style" = "Hinweisstil";
 "notifications.term_persistent" = "Dauerhaft";
 "notifications.term_alerts" = "Hinweise";

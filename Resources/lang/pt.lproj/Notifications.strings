@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "As notificações não aparecem na tela. Para mostrá-las, defina “%1$@” como “%2$@” nos Ajustes do Sistema.";
 "notifications.send_test" = "Enviar notificação de teste";
 "notifications.send_test_detail" = "Envie um exemplo para verificar se o BalanceBar pode mostrar notificações.";
-"notifications.test_missing" = "Não recebeu a notificação?";
-"notifications.test_missing_detail" = "Um Foco, como Não Perturbe, pode ocultar notificações. Nos ajustes de Foco, adicione o BalanceBar a “%1$@”.";
+"notifications.focus_hint" = "Um Foco pode ocultar notificações";
+"notifications.focus_hint_detail" = "Para receber notificações durante um Foco, como Não Perturbe, adicione o BalanceBar a “%1$@”.";
+"notifications.focus_hint_close" = "Fechar";
 "notifications.term_alert_style" = "Estilo do alerta";
 "notifications.term_persistent" = "Persistente";
 "notifications.term_alerts" = "Alertas";

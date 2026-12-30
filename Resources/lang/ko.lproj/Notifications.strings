@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "알림이 화면에 표시되지 않습니다. 표시하려면 시스템 설정에서 ‘%1$@’을(를) ‘%2$@’(으)로 설정하세요.";
 "notifications.send_test" = "테스트 알림 보내기";
 "notifications.send_test_detail" = "예시를 보내 BalanceBar가 알림을 표시할 수 있는지 확인합니다.";
-"notifications.test_missing" = "알림을 받지 못했나요?";
-"notifications.test_missing_detail" = "방해금지 모드 같은 집중 모드에서는 알림이 표시되지 않을 수 있습니다. 집중 모드 설정에서 BalanceBar를 ‘%1$@’에 추가하세요.";
+"notifications.focus_hint" = "집중 모드에서는 알림이 표시되지 않을 수 있음";
+"notifications.focus_hint_detail" = "방해금지 모드 같은 집중 모드에서도 알림을 받으려면 BalanceBar를 ‘%1$@’에 추가하세요.";
+"notifications.focus_hint_close" = "닫기";
 "notifications.term_alert_style" = "알림 스타일";
 "notifications.term_persistent" = "지속적 표시";
 "notifications.term_alerts" = "알림";

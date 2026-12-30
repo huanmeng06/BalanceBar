@@ -216,29 +216,56 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(hidden?.isHidden ?? true, "the permission banner already covers this")
     }
 
-    func testSendingATestReminderOffersFocusSettings() throws {
+    func testFocusHintShowsOnTopUntilItIsClosedOrFollowed() throws {
+        func banner(_ page: NSView) throws -> NotificationFocusBanner {
+            try XCTUnwrap(descendants(of: page).compactMap { $0 as? NotificationFocusBanner }.first)
+        }
         var opened = 0
-        let (coordinator, pages) = try notificationPages(openFocusSettings: { opened += 1; return true })
-        let page = pages.make()
-        let row = try XCTUnwrap(descendants(of: page).compactMap { $0 as? SettingsRowView }
-            .first { $0.titleLabel.stringValue == tr(.notificationTestMissing) })
-        let section = try XCTUnwrap(SettingsSectionView.enclosing(row))
-        XCTAssertTrue(row.isHidden, "nothing is missing before a test")
-        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, false, true])
+        for follows in [false, true] {
+            let (coordinator, pages) = try notificationPages(openFocusSettings: { opened += 1; return true })
+            let page = pages.make()
+            let hint = try banner(page)
+            XCTAssertFalse(hint.isHidden)
+            let master = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSSwitch }.first)
+            for on in [false, true] {
+                master.state = on ? .on : .off
+                XCTAssertTrue(master.sendAction(master.action, to: master.target))
+                waitForNotificationUpdates(coordinator)
+                XCTAssertEqual(hint.isHidden, !on, "nothing to hide while reminders are off")
+            }
+            // Sending a test must not change the page.
+            let test = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationSendTest.rawValue))
+            let send = try XCTUnwrap(descendants(of: test).compactMap { $0 as? NSButton }.first)
+            let visible = descendants(of: page).filter { !$0.isHiddenOrHasHiddenAncestor }.count
+            XCTAssertTrue(send.sendAction(send.action, to: send.target))
+            waitForNotificationUpdates(coordinator)
+            XCTAssertEqual(descendants(of: page).filter { !$0.isHiddenOrHasHiddenAncestor }.count, visible)
 
-        let test = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationSendTest.rawValue))
-        let send = try XCTUnwrap(descendants(of: test).compactMap { $0 as? NSButton }.first)
-        XCTAssertTrue(send.sendAction(send.action, to: send.target))
-        waitForNotificationUpdates(coordinator)
-        XCTAssertFalse(row.isHidden)
-        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, false, false])
-        let open = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
-        XCTAssertTrue(open.sendAction(open.action, to: open.target))
+            let button = try XCTUnwrap(follows ? hint.actionButton : hint.closeButton)
+            XCTAssertTrue(button.sendAction(button.action, to: button.target))
+            waitForNotificationUpdates(coordinator)
+            XCTAssertEqual(hint.isHidden, !follows, "its instructions stay readable while System Settings is open")
+            pages.refresh()
+            waitForNotificationUpdates(coordinator)
+            XCTAssertTrue(hint.isHidden)
+            XCTAssertTrue(coordinator.settings.focusHintDismissed)
+            pages.showRoot()
+            XCTAssertTrue(try banner(page).isHidden, "it is shown only once")
+        }
         XCTAssertEqual(opened, 1)
 
-        pages.showRoot()
-        XCTAssertTrue(descendants(of: page).compactMap { $0 as? SettingsRowView }
-            .filter { $0.titleLabel.stringValue == tr(.notificationTestMissing) }.allSatisfy(\.isHidden))
+        // Two banners never stack.
+        let (_, denied) = try notificationPages(permission: .denied)
+        let page = denied.make()
+        XCTAssertTrue(try banner(page).isHidden)
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationPermissionBanner }.map(\.isHidden), [false])
+
+        // It stays put when System Settings cannot open.
+        let (failing, pages) = try notificationPages(openFocusSettings: { false })
+        let hint = try banner(pages.make())
+        XCTAssertTrue(hint.actionButton.sendAction(hint.actionButton.action, to: hint.actionButton.target))
+        waitForNotificationUpdates(failing)
+        XCTAssertFalse(failing.settings.focusHintDismissed)
     }
 
     func testPauseSubtitleStaysDimmedWhileRemindersAreOff() throws {

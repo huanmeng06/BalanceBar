@@ -924,6 +924,7 @@ final class DashboardCompositionController {
             autoUpdatesAvailable: searchIndexContext?.autoUpdatesAvailable ?? UpdateSignatureVerifier().hasTrustedKeys,
             notificationsAvailable: config != nil,
             notificationPermissionDenied: config?.coordinator.permissionState == .denied,
+            notificationFocusHintShown: config?.coordinator.showsFocusHint == true,
             timeZone: preferences.displayTimeZoneSelection
         )
         guard searchIndexContext != context else { return }

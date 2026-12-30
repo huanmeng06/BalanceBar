@@ -975,23 +975,43 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 }
 
-/// The same card and row as every other setting, marked by an orange symbol
-/// tile. Only the tile carries the warning color.
-final class NotificationPermissionBanner: NSView {
-    private let actionButton = NSButton(title: tr("notifications.component.openSettings"), target: nil, action: nil)
+/// The same card and row as every other setting, marked by a symbol tile.
+/// Only the tile carries a color.
+class NotificationBanner: NSView {
+    let actionButton: NSButton
+    /// Only on banners the user may put away.
+    private(set) var closeButton: NSButton?
     var onAction: (() -> Void)?
+    var onClose: (() -> Void)?
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    fileprivate init(frame: NSRect, searchID: LocalizationKey, title: String, detail: String, action: String,
+                     symbolName: String, color: NSColor, closeLabel: String? = nil) {
+        actionButton = NSButton(title: action, target: nil, action: nil)
+        super.init(frame: frame)
         actionButton.bezelStyle = .rounded
         actionButton.target = self
         actionButton.action = #selector(performAction)
+        var accessory: NSView = actionButton
+        if let closeLabel {
+            let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil) ?? NSImage(),
+                                 target: self, action: #selector(performClose))
+            close.isBordered = false
+            close.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
+            close.contentTintColor = .secondaryLabelColor
+            close.toolTip = closeLabel
+            close.setAccessibilityLabel(closeLabel)
+            NSLayoutConstraint.activate([
+                close.widthAnchor.constraint(equalToConstant: 20),
+                close.heightAnchor.constraint(equalToConstant: 20)
+            ])
+            closeButton = close
+            let stack = NSStackView(views: [actionButton, close])
+            stack.spacing = 10
+            accessory = stack
+        }
         let row = SettingsRowView(
-            searchID: .notificationPermission,
-            title: tr("notifications.component.permissionTitle"),
-            detail: tr("notifications.component.permissionBody"),
-            accessoryView: actionButton,
-            leadingAccessory: NotificationSymbolTile(symbolName: "bell.slash.fill", color: .systemOrange)
+            searchID: searchID, title: title, detail: detail, accessoryView: accessory,
+            leadingAccessory: NotificationSymbolTile(symbolName: symbolName, color: color)
         )
         let card = SettingsSectionView(title: "", contentViews: [row])
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -1006,6 +1026,28 @@ final class NotificationPermissionBanner: NSView {
 
     required init?(coder: NSCoder) { nil }
     @objc private func performAction() { onAction?() }
+    @objc private func performClose() { onClose?() }
+}
+
+final class NotificationPermissionBanner: NotificationBanner {
+    init(frame: NSRect = .zero) {
+        super.init(frame: frame, searchID: .notificationPermission,
+                   title: tr("notifications.component.permissionTitle"), detail: tr("notifications.component.permissionBody"),
+                   action: tr("notifications.component.openSettings"), symbolName: "bell.slash.fill", color: .systemOrange)
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+final class NotificationFocusBanner: NotificationBanner {
+    init() {
+        super.init(frame: .zero, searchID: .notificationFocusHint, title: tr(.notificationFocusHint),
+                   detail: tr(.notificationFocusHintDetail, arguments: [SystemSettingsWording.current.name(.allowedApps)]),
+                   action: tr(.notificationOpenFocusSettings), symbolName: "moon.fill", color: .systemIndigo,
+                   closeLabel: tr(.notificationFocusHintClose))
+    }
+
+    required init?(coder: NSCoder) { nil }
 }
 
 /// White symbol on a colored rounded square, as in System Settings.

@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "通知不會在螢幕上顯示。若要顯示，請在系統設定中將「%1$@」設為「%2$@」";
 "notifications.send_test" = "傳送測試提醒";
 "notifications.send_test_detail" = "傳送一則範例通知，檢查 BalanceBar 能否正常顯示提醒";
-"notifications.test_missing" = "沒有收到提醒？";
-"notifications.test_missing_detail" = "勿擾等專注模式可能會隱藏通知。請在專注模式設定中，將 BalanceBar 加入「%1$@」";
+"notifications.focus_hint" = "專注模式可能會隱藏通知";
+"notifications.focus_hint_detail" = "若要在勿擾等專注模式期間接收通知，請將 BalanceBar 加入「%1$@」";
+"notifications.focus_hint_close" = "關閉";
 "notifications.term_alert_style" = "提示樣式";
 "notifications.term_persistent" = "持續";
 "notifications.term_alerts" = "提示";

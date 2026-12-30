@@ -683,6 +683,16 @@ final class BalanceNotificationCoordinator {
         onQueue { self.store.update { $0.balanceClickTarget = target } }
     }
 
+    /// macOS gives an app without a developer signature no reliable way to read whether a Focus is on
+    /// or whether it is allowed there, so this does not depend on either.
+    var showsFocusHint: Bool {
+        onQueue { permissionStateStorage == .authorized && store.settings.globalEnabled && !store.settings.focusHintDismissed }
+    }
+
+    func dismissFocusHint() {
+        onQueue { self.store.update { $0.focusHintDismissed = true } }
+    }
+
     func sendTestNotification() {
         onQueue {
             guard self.permissionStateStorage == .authorized else { return }

@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "Уведомления не появляются на экране. Чтобы их видеть, выберите для параметра «%1$@» вариант «%2$@» в Системных настройках.";
 "notifications.send_test" = "Отправить тестовое уведомление";
 "notifications.send_test_detail" = "Отправьте пример, чтобы проверить, может ли BalanceBar показывать уведомления.";
-"notifications.test_missing" = "Не получили уведомление?";
-"notifications.test_missing_detail" = "Режим фокусирования, например «Не беспокоить», может скрывать уведомления. В настройках фокусирования добавьте BalanceBar в список «%1$@».";
+"notifications.focus_hint" = "Фокусирование может скрывать уведомления";
+"notifications.focus_hint_detail" = "Чтобы получать уведомления в режиме фокусирования, например «Не беспокоить», добавьте BalanceBar в список «%1$@».";
+"notifications.focus_hint_close" = "Закрыть";
 "notifications.term_alert_style" = "Стиль предупреждений";
 "notifications.term_persistent" = "Постоянно";
 "notifications.term_alerts" = "Предупреждения";

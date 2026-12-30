@@ -1287,7 +1287,7 @@ extension DashboardPageSearchTests {
                 language: language, statusLinks: [], calibrationInterval: interval,
                 oauthValidityChoices: AppPreferences.claudeOAuthValidityOptions.filter { $0 >= interval },
                 lunaEnabled: true, lunaMode: .whenQuotaExhausted, autoUpdatesAvailable: true,
-                notificationsAvailable: true, notificationPermissionDenied: true, timeZone: .system
+                notificationsAvailable: true, notificationPermissionDenied: true, notificationFocusHintShown: true, timeZone: .system
             )
             let index = DashboardSettingsIndex.make(context: context, version: .init(shortVersion: "1.0", isDevBuild: false))
             for page in DashboardSection.allCases {

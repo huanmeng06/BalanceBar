@@ -465,6 +465,8 @@ struct BalanceNotificationSettings: Codable, Equatable {
     /// Off by default: banners appear unasked, also while sharing the screen.
     var showsAccountEmail = false
     var balanceClickTarget = BalanceNotificationClickTarget.agent
+    /// The Focus hint is shown until the user has dealt with it once.
+    var focusHintDismissed = false
 
     private enum CodingKeys: String, CodingKey {
         case globalEnabled
@@ -486,6 +488,7 @@ struct BalanceNotificationSettings: Codable, Equatable {
         case pauseMode
         case showsAccountEmail
         case balanceClickTarget
+        case focusHintDismissed
     }
 
     init() {}
@@ -511,6 +514,7 @@ struct BalanceNotificationSettings: Codable, Equatable {
         parkedProgress = try container.decodeIfPresent([String: BalanceNotificationProgress].self, forKey: .parkedProgress) ?? [:]
         pauseUntil = try container.decodeIfPresent(Date.self, forKey: .pauseUntil)
         showsAccountEmail = try container.decodeIfPresent(Bool.self, forKey: .showsAccountEmail) ?? false
+        focusHintDismissed = try container.decodeIfPresent(Bool.self, forKey: .focusHintDismissed) ?? false
         balanceClickTarget = (try? container.decodeIfPresent(BalanceNotificationClickTarget.self, forKey: .balanceClickTarget)) ?? .agent
         if let rawMode = try? container.decode(String.self, forKey: .pauseMode) {
             pauseMode = BalanceNotificationPauseMode(rawValue: rawMode)

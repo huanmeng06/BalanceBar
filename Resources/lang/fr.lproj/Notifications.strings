@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "Les notifications ne s’affichent pas à l’écran. Pour les afficher, réglez « %1$@ » sur « %2$@ » dans Réglages Système.";
 "notifications.send_test" = "Envoyer une alerte de test";
 "notifications.send_test_detail" = "Envoyez un exemple pour vérifier que BalanceBar peut afficher des notifications.";
-"notifications.test_missing" = "Vous n’avez pas reçu l’alerte ?";
-"notifications.test_missing_detail" = "Un mode de concentration comme Ne pas déranger peut masquer les notifications. Dans les réglages Concentration, ajoutez BalanceBar à « %1$@ ».";
+"notifications.focus_hint" = "Un mode de concentration peut masquer les notifications";
+"notifications.focus_hint_detail" = "Pour recevoir des notifications pendant un mode de concentration comme Ne pas déranger, ajoutez BalanceBar à « %1$@ ».";
+"notifications.focus_hint_close" = "Fermer";
 "notifications.term_alert_style" = "Style d’alerte";
 "notifications.term_persistent" = "Persistante";
 "notifications.term_alerts" = "Alertes";

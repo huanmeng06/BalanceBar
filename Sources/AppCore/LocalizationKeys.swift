@@ -195,8 +195,9 @@
     case notificationPersistentOn = "notifications.persistent_on"
     case notificationPersistentBanner = "notifications.persistent_banner"
     case notificationPersistentNone = "notifications.persistent_none"
-    case notificationTestMissing = "notifications.test_missing"
-    case notificationTestMissingDetail = "notifications.test_missing_detail"
+    case notificationFocusHint = "notifications.focus_hint"
+    case notificationFocusHintDetail = "notifications.focus_hint_detail"
+    case notificationFocusHintClose = "notifications.focus_hint_close"
     case notificationOpenFocusSettings = "notifications.open_focus_settings"
     case systemTermAlertStyle = "notifications.term_alert_style"
     case systemTermPersistent = "notifications.term_persistent"
@@ -1052,7 +1053,7 @@
              .notificationAlertAgain, .notificationFiveHour, .notificationSevenDay,
              .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationSendTestDetail,
              .notificationPersistent, .notificationPersistentOn, .notificationPersistentBanner, .notificationPersistentNone,
-             .notificationTestMissing, .notificationTestMissingDetail, .notificationOpenFocusSettings,
+             .notificationFocusHint, .notificationFocusHintDetail, .notificationFocusHintClose, .notificationOpenFocusSettings,
              .systemTermAlertStyle, .systemTermPersistent, .systemTermAlerts, .systemTermAllowedApps,
              .notificationShowAccountEmail, .notificationShowAccountEmailDetail, .notificationBalanceClick,
              .notificationBalanceClickDetail, .notificationBalanceClickAgent, .notificationBalanceClickWebsite,

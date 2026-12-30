@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "Los avisos no aparecen en pantalla. Para mostrarlos, ajusta «%1$@» en «%2$@» en Ajustes del Sistema.";
 "notifications.send_test" = "Enviar aviso de prueba";
 "notifications.send_test_detail" = "Envía un ejemplo para comprobar que BalanceBar puede mostrar avisos.";
-"notifications.test_missing" = "¿No has recibido el aviso?";
-"notifications.test_missing_detail" = "Un modo de concentración, como No molestar, puede ocultar los avisos. En sus ajustes, añade BalanceBar a «%1$@».";
+"notifications.focus_hint" = "Un modo de concentración puede ocultar los avisos";
+"notifications.focus_hint_detail" = "Para recibir avisos durante un modo de concentración, como No molestar, añade BalanceBar a «%1$@».";
+"notifications.focus_hint_close" = "Cerrar";
 "notifications.term_alert_style" = "Estilo de los avisos";
 "notifications.term_persistent" = "Permanente";
 "notifications.term_alerts" = "Avisos";

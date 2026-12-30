@@ -91,8 +91,9 @@
 "notifications.persistent_none" = "Notifications don’t appear on screen. To show them, set “%1$@” to “%2$@” in System Settings.";
 "notifications.send_test" = "Send test notification";
 "notifications.send_test_detail" = "Send an example to check that BalanceBar can show notifications.";
-"notifications.test_missing" = "Didn’t get the reminder?";
-"notifications.test_missing_detail" = "A Focus such as Do Not Disturb may hide notifications. In Focus settings, add BalanceBar to “%1$@”.";
+"notifications.focus_hint" = "A Focus may hide notifications";
+"notifications.focus_hint_detail" = "To get notifications during a Focus such as Do Not Disturb, add BalanceBar to “%1$@”.";
+"notifications.focus_hint_close" = "Close";
 "notifications.term_alert_style" = "Alert Style";
 "notifications.term_persistent" = "Persistent";
 "notifications.term_alerts" = "Alerts";

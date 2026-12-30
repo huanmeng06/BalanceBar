@@ -35,8 +35,7 @@ final class DashboardNotificationPages: NSObject {
     private weak var pauseRow: SettingsRowView?
     private weak var pauseMenu: NSPopUpButton?
     private weak var testNotificationButton: NSButton?
-    /// macOS does not tell apps that a Focus hid a notification, so this shows after every test.
-    private weak var testMissingRow: SettingsRowView?
+    private weak var focusBanner: NotificationFocusBanner?
     private weak var persistentRow: SettingsRowView?
     private var testNotificationPermissionEnabled = false
     private var pauseTimer: Timer?
@@ -79,9 +78,11 @@ final class DashboardNotificationPages: NSObject {
             let denied = coordinator.permissionState == .denied
             let canSendTest = coordinator.permissionState == .authorized
             let alertStyle = coordinator.alertStyle
+            let showsFocusHint = coordinator.showsFocusHint
             DispatchQueue.main.async { [weak self, weak permissionBanner] in
                 guard let self, let permissionBanner else { return }
                 permissionBanner.isHidden = !denied
+                self.focusBanner?.isHidden = !showsFocusHint
                 self.showAlertStyle(alertStyle)
                 self.testNotificationPermissionEnabled = canSendTest
                 self.testNotificationButton?.isEnabled = canSendTest && coordinator.settings.globalEnabled
@@ -158,7 +159,7 @@ final class DashboardNotificationPages: NSObject {
         pauseRow = nil
         pauseMenu = nil
         testNotificationButton = nil
-        testMissingRow = nil
+        focusBanner = nil
         persistentRow = nil
         applyScopeEnabled = nil
         providerBulkButton = nil
@@ -190,7 +191,16 @@ final class DashboardNotificationPages: NSObject {
         banner.onAction = { [weak self] in self?.coordinator.openSystemSettings() }
         banner.isHidden = coordinator.permissionState != .denied
         permissionBanner = banner
-        var sections: [NSView] = [banner]
+        let focus = NotificationFocusBanner()
+        // Stays while the user follows it in System Settings and is gone when they come back.
+        focus.onAction = { [weak self] in self?.openFocusSettings() }
+        focus.onClose = { [weak self, weak focus] in
+            focus?.isHidden = true
+            self?.dismissFocusHint()
+        }
+        focus.isHidden = !coordinator.showsFocusHint
+        focusBanner = focus
+        var sections: [NSView] = [banner, focus]
         let enabled = settings.globalEnabled
         let global = makeSwitch(title: tr(.notificationQuotaReminders), identifier: "notification-global",
                                 isOn: enabled, action: #selector(globalToggle))
@@ -235,14 +245,6 @@ final class DashboardNotificationPages: NSObject {
         )
         persistentRow = persistent
         showAlertStyle(coordinator.alertStyle)
-        let openFocus = NSButton(title: tr(.notificationOpenFocusSettings), target: self, action: #selector(openFocusSettings))
-        openFocus.bezelStyle = .rounded
-        let testMissing = SettingsRowView(
-            title: tr(.notificationTestMissing),
-            detail: tr(.notificationTestMissingDetail, arguments: [SystemSettingsWording.current.name(.allowedApps)]), accessoryView: openFocus
-        )
-        testMissing.isHidden = true
-        testMissingRow = testMissing
 
         let showEmail = makeSwitch(title: tr(.notificationShowAccountEmail), identifier: "notification-account-email",
                                    isOn: settings.showsAccountEmail, action: #selector(accountEmailToggle))
@@ -266,7 +268,7 @@ final class DashboardNotificationPages: NSObject {
 
         sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "",
                                             contentViews: [globalRow, pause]))
-        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, persistent, testNotification, testMissing]))
+        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, persistent, testNotification]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
@@ -294,7 +296,7 @@ final class DashboardNotificationPages: NSObject {
         let agents = SettingsSectionView(searchID: .notificationAgentSettings, title: tr(.notificationAgentSettings), contentViews: rows)
         sections.append(agents)
         applyScopeEnabled = { [weak self] enabled in
-            [pause, emailRow, clickRow, persistent, testNotification, testMissing].forEach { $0.setDependencyEnabled(enabled) }
+            [pause, emailRow, clickRow, persistent, testNotification].forEach { $0.setDependencyEnabled(enabled) }
             self?.updatePausePresentation()
             sendTest.isEnabled = enabled && self?.testNotificationPermissionEnabled == true
             rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
@@ -718,7 +720,11 @@ final class DashboardNotificationPages: NSObject {
         applyScopeEnabled?(enabled)
         DashboardKeyViewLoop.invalidate(sender.window)
         let coordinator = self.coordinator
-        coordinator.performAsync { coordinator.setGlobalEnabled(enabled) }
+        coordinator.performAsync { [weak self] in
+            coordinator.setGlobalEnabled(enabled)
+            let showsFocusHint = coordinator.showsFocusHint
+            DispatchQueue.main.async { self?.focusBanner?.isHidden = !showsFocusHint }
+        }
     }
 
     @objc private func agentToggle(_ sender: NSSwitch) {
@@ -748,7 +754,6 @@ final class DashboardNotificationPages: NSObject {
     @objc private func sendTestNotification() {
         let coordinator = self.coordinator
         coordinator.performAsync { coordinator.sendTestNotification() }
-        testMissingRow?.isHidden = false
     }
 
     /// An app can read this choice but not make it, so the row reports it and leads to System Settings
@@ -767,8 +772,14 @@ final class DashboardNotificationPages: NSObject {
 
     @objc private func openSystemSettings() { coordinator.openSystemSettings() }
 
-    @objc private func openFocusSettings() {
-        if !configuration.openFocusSettings() { coordinator.openSystemSettings() }
+    private func openFocusSettings() {
+        if configuration.openFocusSettings() { dismissFocusHint() } else { coordinator.openSystemSettings() }
+    }
+
+    private func dismissFocusHint() {
+        let coordinator = self.coordinator
+        coordinator.performAsync { coordinator.dismissFocusHint() }
+        DashboardKeyViewLoop.invalidate(container.window)
     }
 
     @objc private func restoreAll() {

@@ -53,6 +53,7 @@ struct DashboardSettingsIndex {
         let autoUpdatesAvailable: Bool
         let notificationsAvailable: Bool
         let notificationPermissionDenied: Bool
+        let notificationFocusHintShown: Bool
         let timeZone: AppTimeZoneSelection
     }
 
@@ -181,10 +182,10 @@ struct DashboardSettingsIndex {
             row(.notificationPersistent, .notificationPersistentOn,
                 keywords: [.notificationOpenSystemSettings, .systemTermAlertStyle, .systemTermPersistent],
                 available: !context.notificationPermissionDenied)
-            // The Focus hint only shows after a test, so its words lead to the test itself.
-            row(.notificationSendTest, .notificationSendTestDetail,
-                keywords: [.notificationTestMissing, .notificationOpenFocusSettings, .systemTermAllowedApps],
-                extraKeywords: [tr(.notificationTestMissingDetail, arguments: [localized(.systemTermAllowedApps)], language: context.language)])
+            row(.notificationSendTest, .notificationSendTestDetail)
+            row(.notificationFocusHint, keywords: [.notificationOpenFocusSettings, .systemTermAllowedApps],
+                extraKeywords: [tr(.notificationFocusHintDetail, arguments: [localized(.systemTermAllowedApps)], language: context.language)],
+                available: context.notificationFocusHintShown)
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)
             heading(.notificationReminderRules)
