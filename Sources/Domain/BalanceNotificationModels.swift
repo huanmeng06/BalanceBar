@@ -632,16 +632,38 @@ struct BalanceNotificationSettings: Codable, Equatable {
         for key: BalanceNotificationResourceKey,
         kind: BalanceNotificationResourceKind
     ) -> (first: Double, second: Double) {
+        switch Self.defaultRuleID(for: key, kind: kind) {
+        case "weekly": return (globalSevenDayFirstThreshold, globalSevenDaySecondThreshold)
+        case "balance": return (globalBalanceFirstThreshold, globalBalanceSecondThreshold)
+        default: return (globalFiveHourFirstThreshold, globalFiveHourSecondThreshold)
+        }
+    }
+
+    /// Which Default Rule a resource inherits. Other quota windows, such as a 30-day one, have none
+    /// of their own and follow the 5-hour rule. Reading, updating and editing all have to agree on it.
+    static func defaultRuleID(for key: BalanceNotificationResourceKey, kind: BalanceNotificationResourceKind) -> String {
         switch key.resourceID {
-        case "five-hour":
-            return (globalFiveHourFirstThreshold, globalFiveHourSecondThreshold)
-        case "weekly":
-            return (globalSevenDayFirstThreshold, globalSevenDaySecondThreshold)
-        default:
-            if kind == .balance {
-                return (globalBalanceFirstThreshold, globalBalanceSecondThreshold)
-            }
-            return (globalFiveHourFirstThreshold, globalFiveHourSecondThreshold)
+        case "five-hour", "weekly": return key.resourceID
+        default: return kind == .balance ? "balance" : "five-hour"
+        }
+    }
+
+    /// Gives every inheriting rule the current default lines. A changed line starts a new cycle.
+    mutating func applyDefaultThresholdsToInheritingRules(where includes: (BalanceNotificationResourceRule) -> Bool = { _ in true }) {
+        for index in resourceRules.indices where resourceRules[index].usesGlobalDefaults && includes(resourceRules[index]) {
+            var rule = resourceRules[index]
+            let defaults = globalThresholds(for: rule.key, kind: rule.kind)
+            let first = BalanceNotificationResourceRule.normalizedFirstThreshold(defaults.first, kind: rule.kind)
+            let second = BalanceNotificationResourceRule.normalizedSecondThreshold(defaults.second, firstThreshold: first, kind: rule.kind)
+            guard rule.firstThreshold != first || rule.secondEnabled != (second > 0)
+                    || (rule.secondEnabled && rule.secondThreshold != second) else { continue }
+            rule.firstThreshold = first
+            rule.secondThreshold = second
+            rule.secondEnabled = second > 0
+            rule.stage = .normal
+            rule.lastValue = nil
+            clearParkedProgress(for: rule.key)
+            resourceRules[index] = rule
         }
     }
 

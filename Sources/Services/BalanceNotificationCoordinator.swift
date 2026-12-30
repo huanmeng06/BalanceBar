@@ -187,17 +187,29 @@ final class BalanceNotificationCoordinator {
     /// can draw on one wallet; the site and an equal balance are the only
     /// signs of that.
     private struct WalletSample {
+        struct Reading {
+            let value: Double
+            /// Position among all wallet readings, to tell which key reported last.
+            let order: Int
+        }
+
         static let depth = 3
         let sites: Set<String>
         let unit: String?
-        let recent: [Double]
+        let recent: [Reading]
 
         /// Keys refresh at different moments while the wallet is being spent,
         /// so one matching recent reading is enough.
         func sharesWallet(with other: WalletSample) -> Bool {
             !sites.isDisjoint(with: other.sites)
                 && BalanceNotificationAmount.symbol(for: unit) == BalanceNotificationAmount.symbol(for: other.unit)
-                && recent.contains { value in other.recent.contains { Self.isSame($0, value) } }
+                && recent.contains { reading in other.recent.contains { Self.isSame(reading.value, $0.value) } }
+        }
+
+        /// No reading of `other` is as recent as the ones compared here, so a mismatch proves nothing.
+        func isTooRecentToCompare(with other: WalletSample) -> Bool {
+            guard let oldest = recent.last, let latest = other.recent.first else { return true }
+            return latest.order < oldest.order
         }
 
         static func isSame(_ left: Double, _ right: Double) -> Bool { abs(left - right) < 0.005 }
@@ -234,15 +246,17 @@ final class BalanceNotificationCoordinator {
     private var currentAccountScopes: [BalanceNotificationAgent: String?] = [:]
     private var resourceDescriptors: [SnapshotKey: [BalanceNotificationResourceDescriptor]] = [:]
     private var walletSamples: [SnapshotKey: WalletSample] = [:]
+    private var walletReadingCount = 0
     /// Balance alerts held briefly so one refresh round yields one reminder per wallet.
     private var heldWalletAlerts: [BalanceNotificationAlert] = []
+    private var walletFlush: DispatchWorkItem?
     private let walletAlertDelay: TimeInterval
     private let settingsCheckDelay: TimeInterval
     private var settingsCheck: DispatchWorkItem?
     /// Rules whose lines were edited since the last settings check. They wait for it, so a
     /// refresh that arrives while the user is still dragging does not remind about a passing value.
     private enum EditedRules: Hashable {
-        case inheriting(resourceID: String)
+        case inheriting(defaultRuleID: String)
         case agent(BalanceNotificationAgent)
         case rule(BalanceNotificationResourceKey)
     }
@@ -278,6 +292,10 @@ final class BalanceNotificationCoordinator {
            let stored = try? JSONDecoder().decode([SnapshotKey: [ResourceMetadata]].self, from: data) {
             resourceMetadata = stored
         }
+        // Earlier versions did not pass a new 5-hour default on to the other windows that follow it.
+        var inherited = store.settings
+        inherited.applyDefaultThresholdsToInheritingRules()
+        if inherited != store.settings { store.replace(inherited) }
         queue.setSpecific(key: queueKey, value: ())
         client.onResponse = { [weak self] userInfo, actionIdentifier in
             guard let self,
@@ -500,20 +518,11 @@ final class BalanceNotificationCoordinator {
                     first: first,
                     second: second
                 )
-                for index in settings.resourceRules.indices where
-                    settings.resourceRules[index].usesGlobalDefaults &&
-                    settings.resourceRules[index].key.resourceID == resourceID {
-                    var rule = settings.resourceRules[index]
-                    rule.firstThreshold = first
-                    rule.secondThreshold = second
-                    rule.secondEnabled = second > 0
-                    rule.stage = .normal
-                    rule.lastValue = nil
-                    settings.clearParkedProgress(for: rule.key)
-                    settings.resourceRules[index] = rule
+                settings.applyDefaultThresholdsToInheritingRules {
+                    BalanceNotificationSettings.defaultRuleID(for: $0.key, kind: $0.kind) == resourceID
                 }
             }
-            self.scheduleSettingsCheck(edited: .inheriting(resourceID: resourceID))
+            self.scheduleSettingsCheck(edited: .inheriting(defaultRuleID: resourceID))
         }
     }
 
@@ -686,7 +695,8 @@ final class BalanceNotificationCoordinator {
 
     private func isBeingEdited(_ rule: BalanceNotificationResourceRule) -> Bool {
         editedRules.contains(.rule(rule.key)) || editedRules.contains(.agent(rule.key.agent))
-            || (rule.usesGlobalDefaults && editedRules.contains(.inheriting(resourceID: rule.key.resourceID)))
+            || (rule.usesGlobalDefaults && editedRules.contains(
+                .inheriting(defaultRuleID: BalanceNotificationSettings.defaultRuleID(for: rule.key, kind: rule.kind))))
     }
 
     private func log(_ message: String, throttleKey: String? = nil, minimumInterval: TimeInterval = 0) {
@@ -838,13 +848,11 @@ final class BalanceNotificationCoordinator {
         let sites = snapshot.notificationContext.walletSites
         if snapshot.kind == .balance, !sites.isEmpty, let value = snapshot.amount {
             let old = walletSamples[key].flatMap { $0.sites == sites ? $0.recent : nil } ?? []
-            let recent = [value] + old.filter { !WalletSample.isSame($0, value) }
+            walletReadingCount += 1
+            let recent = [WalletSample.Reading(value: value, order: walletReadingCount)]
+                + old.filter { !WalletSample.isSame($0.value, value) }
             walletSamples[key] = WalletSample(sites: sites, unit: snapshot.unit, recent: Array(recent.prefix(WalletSample.depth)))
-            // Only a rise in this key's own readings is a recovery. A key that merely lags behind
-            // still shows the higher balance from before the reminder.
-            if let previous = old.first, value > previous, !WalletSample.isSame(value, previous) {
-                markOutdatedReports(onWalletOf: key, recoveredTo: value)
-            }
+            if !isLagging(key, in: walletMembers(of: key)) { endLow(ofWalletOf: key, recoveredTo: value) }
         } else {
             walletSamples.removeValue(forKey: key)
         }
@@ -1055,12 +1063,16 @@ final class BalanceNotificationCoordinator {
         }
         heldWalletAlerts.append(alert)
         guard walletAlertDelay > 0 else { return flushWalletAlerts() }
-        guard heldWalletAlerts.count == 1 else { return }
-        queue.asyncAfter(deadline: .now() + walletAlertDelay) { [weak self] in self?.flushWalletAlerts() }
+        guard walletFlush == nil else { return }
+        let flush = DispatchWorkItem { [weak self] in self?.flushWalletAlerts() }
+        walletFlush = flush
+        queue.asyncAfter(deadline: .now() + walletAlertDelay, execute: flush)
     }
 
     func flushWalletAlerts() {
         onQueue {
+            walletFlush?.cancel()
+            walletFlush = nil
             // The settings check decides about lines that are still being edited, and flushes again.
             func waits(_ alert: BalanceNotificationAlert) -> Bool {
                 store.settings.rule(for: alert.key).map(isBeingEdited) ?? false
@@ -1082,37 +1094,103 @@ final class BalanceNotificationCoordinator {
         return Set(walletSamples.filter { sample.sharesWallet(with: $0.value) }.keys).union([key])
     }
 
-    /// The balance or the lines can change while an alert is held. It still counts only while the
-    /// rule stands behind it: editing a line or recovering starts the rule over.
+    /// The lines can change while an alert is held. It counts only while the rule stands behind it:
+    /// editing a line starts the rule over.
     private func isCurrent(_ alert: BalanceNotificationAlert) -> Bool {
         guard let rule = store.settings.rule(for: alert.key), rule.enabled, rule.stage != .normal,
               let threshold = alert.threshold else { return false }
         return threshold == rule.firstThreshold || (rule.secondEnabled && threshold == rule.secondThreshold)
     }
 
-    /// Notes which of the wallet's other reminders this recovery ends. Their own rules stay as they
-    /// are until those keys report again.
-    private func markOutdatedReports(onWalletOf key: SnapshotKey, recoveredTo value: Double) {
-        for member in walletMembers(of: key) where member != key {
-            let resource = BalanceNotificationResourceKey(agent: member.agent, providerID: member.providerID, resourceID: "balance")
-            guard let rule = store.settings.rule(for: resource), rule.stage != .normal,
-                  value >= BalanceNotificationThresholdEvaluator.recoveryThreshold(for: rule) else { continue }
-            outdatedReports.insert(member)
+    /// The alert with the wallet's latest balance and the lowest line that balance is below, or nil
+    /// when it is not below one anymore.
+    private func refreshed(_ alert: BalanceNotificationAlert, to value: Double?) -> BalanceNotificationAlert? {
+        guard let value, let rule = store.settings.rule(for: alert.key) else { return alert }
+        var lines = rule.secondEnabled ? [rule.secondThreshold] : []
+        if alert.stage == .first { lines.append(rule.firstThreshold) }
+        guard let line = lines.filter({ $0 > 0 && value <= $0 }).min() else { return nil }
+        return BalanceNotificationAlert(key: alert.key, stage: alert.stage, value: value, unit: alert.unit,
+                                        resourceTitle: alert.resourceTitle, providerName: alert.providerName, threshold: line)
+    }
+
+    /// Whether the key still shows a balance its wallet has moved on from: another key read the same
+    /// value before its current one, and this key did not come up to it from below.
+    private func isLagging(_ key: SnapshotKey, in wallet: Set<SnapshotKey>) -> Bool {
+        guard let recent = walletSamples[key]?.recent, let value = recent.first?.value,
+              recent.dropFirst().first.map({ $0.value > value }) ?? true else { return false }
+        return wallet.contains { other in
+            other != key && walletSamples[other]?.recent.dropFirst().contains { WalletSample.isSame($0.value, value) } == true
+        }
+    }
+
+    /// The last reading of any key on the wallet that is not a lagging one.
+    private func latestBalance(of wallet: Set<SnapshotKey>) -> Double? {
+        let readings = wallet.filter { !isLagging($0, in: wallet) }.compactMap { walletSamples[$0]?.recent.first }
+        return readings.max { $0.order < $1.order }?.value
+    }
+
+    private func balanceKey(_ key: SnapshotKey) -> BalanceNotificationResourceKey {
+        .init(agent: key.agent, providerID: key.providerID, resourceID: "balance")
+    }
+
+    /// One key saw the wallet recover, which ends the current low for every key on it: alerts still
+    /// held belong to the past, and reminders already sent no longer silence the next low. The other
+    /// keys' rules stay as they are until those keys report again.
+    private func endLow(ofWalletOf key: SnapshotKey, recoveredTo value: Double) {
+        let ended = walletMembers(of: key).filter { member in
+            guard let rule = store.settings.rule(for: balanceKey(member)), rule.stage != .normal else { return false }
+            return value >= BalanceNotificationThresholdEvaluator.recoveryThreshold(for: rule)
+        }
+        outdatedReports.formUnion(ended.subtracting([key]))
+        let held = heldWalletAlerts.count
+        heldWalletAlerts.removeAll { ended.contains(snapshotKey($0)) }
+        if heldWalletAlerts.count < held {
+            log("balance reminder dropped; reason=recovered; count=\(held - heldWalletAlerts.count)")
         }
     }
 
     /// Whose identifier the wallet's reminder uses. The one it used before wins, unless that
-    /// provider has turned out to draw on another wallet.
-    private func alertOwner(of wallet: Set<SnapshotKey>) -> SnapshotKey? {
-        let known = wallet.sorted(by: Self.stableOrder).compactMap { key -> SnapshotKey? in
-            let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
-            return store.settings.rule(for: resource)?.walletAlertOwner.map { SnapshotKey(agent: $0.agent, providerID: $0.providerID) }
+    /// provider has reported since and turned out to draw on another wallet.
+    private func alertOwner(of wallet: Set<SnapshotKey>, seenBy key: SnapshotKey) -> SnapshotKey? {
+        let known = wallet.sorted(by: Self.stableOrder).compactMap { member in
+            store.settings.rule(for: balanceKey(member))?.walletAlertOwner.map { SnapshotKey(agent: $0.agent, providerID: $0.providerID) }
         }
-        return known.first { wallet.contains($0) || walletSamples[$0] == nil || staleSampleKeys.contains($0) }
+        return known.first { owner in
+            guard !wallet.contains(owner), !staleSampleKeys.contains(owner),
+                  let sample = walletSamples[key], let other = walletSamples[owner] else { return true }
+            return sample.isTooRecentToCompare(with: other)
+        }
+    }
+
+    private func rememberAlertOwner(_ owner: SnapshotKey, for members: Set<SnapshotKey>, unit: String?) {
+        store.update { settings in
+            for key in members {
+                var rule = settings.rule(for: balanceKey(key), kind: .balance, unit: unit)
+                rule.walletAlertOwner = balanceKey(owner)
+                settings.upsert(rule)
+            }
+        }
     }
 
     private func deliverWalletAlerts(_ all: [BalanceNotificationAlert]) {
-        let held = all.filter(isCurrent)
+        let current = all.filter(isCurrent)
+        // These keys read one wallet a moment apart. The last reading counts for all of them.
+        let balance = current.first.flatMap { latestBalance(of: walletMembers(of: snapshotKey($0))) }
+        let held = current.compactMap { refreshed($0, to: balance) }
+        if let balance {
+            store.update { settings in
+                for alert in current {
+                    guard var rule = settings.rule(for: alert.key) else { continue }
+                    rule.lastValue = balance
+                    // A small rise above the line is no recovery yet, but there is nothing to remind
+                    // about now. Falling below the line again counts as a new crossing.
+                    if !held.contains(where: { $0.key == alert.key && $0.stage == alert.stage }) {
+                        rule.stage = alert.stage == .second && rule.firstThreshold > 0 ? .first : .normal
+                    }
+                    settings.upsert(rule)
+                }
+            }
+        }
         if held.count < all.count {
             log("balance reminder dropped; reason=no_longer_current; count=\(all.count - held.count)")
         }
@@ -1141,6 +1219,12 @@ final class BalanceNotificationCoordinator {
         }
         guard let latest = fresh.min(by: { $0.value < $1.value }) else {
             log("balance reminder skipped; reason=wallet_already_reported; agent=\(first.key.agent.rawValue); wallet_keys=\(members.count)")
+            // The new key belongs to the notification that is already there.
+            let wallet = walletMembers(of: snapshotKey(first))
+            let reporter = others.filter { reportedLine(of: $0) != nil }.min(by: Self.stableOrder)
+            if let owner = alertOwner(of: wallet, seenBy: snapshotKey(first)) ?? reporter {
+                rememberAlertOwner(owner, for: members, unit: first.unit)
+            }
             return
         }
         // Keys that have not refreshed yet would cross their own lines on this
@@ -1148,8 +1232,7 @@ final class BalanceNotificationCoordinator {
         var line = fresh.compactMap(\.threshold).min() ?? 0
         store.update { settings in
             for key in others {
-                let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
-                var rule = settings.rule(for: resource, kind: .balance, unit: latest.unit)
+                var rule = settings.rule(for: balanceKey(key), kind: .balance, unit: latest.unit)
                 if isBeingEdited(rule) { continue }
                 if outdatedReports.contains(key) {
                     rule.stage = .normal
@@ -1181,15 +1264,9 @@ final class BalanceNotificationCoordinator {
         log("balance reminder sent; agents=\(agents.map(\.rawValue).joined(separator: ",")); wallet_keys=\(members.count); "
             + "crossed=\(fresh.count); website=\(userInfo["balancebar.website"] != nil)")
         // The same wallet keeps one identifier, also when keys join or leave it.
-        let owner = alertOwner(of: walletMembers(of: snapshotKey(first))) ?? members.min(by: Self.stableOrder) ?? shown
-        store.update { settings in
-            for key in members {
-                let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
-                var rule = settings.rule(for: resource, kind: .balance, unit: latest.unit)
-                rule.walletAlertOwner = .init(agent: owner.agent, providerID: owner.providerID, resourceID: "balance")
-                settings.upsert(rule)
-            }
-        }
+        let owner = alertOwner(of: walletMembers(of: snapshotKey(first)), seenBy: snapshotKey(first))
+            ?? members.min(by: Self.stableOrder) ?? shown
+        rememberAlertOwner(owner, for: members, unit: latest.unit)
         client.deliver(
             title: tr("notifications.balance_alert_title", arguments: [
                 name, BalanceNotificationAmount.text(latest.value, unit: latest.unit, fixedDecimals: true)
@@ -1216,8 +1293,7 @@ final class BalanceNotificationCoordinator {
     }
 
     private func reportedLine(of key: SnapshotKey) -> Double? {
-        let resource = BalanceNotificationResourceKey(agent: key.agent, providerID: key.providerID, resourceID: "balance")
-        guard let rule = store.settings.rule(for: resource) else { return nil }
+        guard let rule = store.settings.rule(for: balanceKey(key)) else { return nil }
         switch rule.stage {
         case .normal: return nil
         case .first:
