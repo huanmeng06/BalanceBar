@@ -25,7 +25,7 @@ private final class ThresholdInteractionSlider: NSSlider {
     let boundaryColor: QuotaProgressColor
     var onTrackingChanged: ((Double) -> Void)?
     var onTrackingEnded: (() -> Void)?
-    var onKeyboardStep: ((Int) -> Void)?
+    var onKeyboardStep: ((_ delta: Int, _ isRepeat: Bool) -> Void)?
 
     init(boundaryColor: QuotaProgressColor) {
         self.boundaryColor = boundaryColor
@@ -119,8 +119,8 @@ private final class ThresholdInteractionSlider: NSSlider {
             return
         }
         switch characters {
-        case "\u{F702}", "\u{F700}": onKeyboardStep?(-5)
-        case "\u{F703}", "\u{F701}": onKeyboardStep?(5)
+        case "\u{F702}", "\u{F700}": onKeyboardStep?(-5, event.isARepeat)
+        case "\u{F703}", "\u{F701}": onKeyboardStep?(5, event.isARepeat)
         default: super.keyDown(with: event)
         }
     }
@@ -410,9 +410,9 @@ final class QuotaColorThresholdSlider: NSControl {
         slider.trackFillColor = .clear
         return slider
     }()
-    /// Red's knob is at the end of the track. Until it is released there it can still come back,
-    /// so the stored configuration keeps red at its smallest value.
-    private var redIsAtEnd = false
+    /// A knob that leaves no room for the color on one side of it. Until it is released there it can
+    /// still come back, so the stored configuration keeps that color at its smallest range.
+    private var squeeze: (knob: QuotaProgressColor, stop: Int, color: QuotaProgressColor)?
 
     var axis: MenuBarQuotaValueMode = .remaining {
         didSet {
@@ -433,9 +433,10 @@ final class QuotaColorThresholdSlider: NSControl {
     var boundaryLabel: ((QuotaProgressColor) -> String)? { didSet { synchronizeBoundarySliders() } }
     /// The VoiceOver text of a value.
     var valueText: (Int) -> String = { "\($0)%" } { didSet { synchronizeBoundarySliders() } }
-    /// Lets red's knob reach the end of the track while enough other colors remain.
-    /// Called once it stays there: on release, or at once for the keyboard and VoiceOver.
-    var onRemoveRed: (() -> Void)?
+    /// Lets a knob reach its neighbor or the end of the track, as long as more than two colors are left.
+    /// Called with the color that has no room there and the configuration without it, once the knob
+    /// stays: on release, or at once for the keyboard and VoiceOver.
+    var onRemoveColor: ((QuotaProgressColor, QuotaProgressColorConfiguration) -> Void)?
     /// Reports the value at every knob, in the direction of `axis`.
     var onShownValuesChange: (([QuotaProgressColor: Int]) -> Void)? { didSet { synchronizeBoundarySliders() } }
     /// Reports every knob center in this view's coordinates, also while AppKit animates a knob.
@@ -572,7 +573,7 @@ final class QuotaColorThresholdSlider: NSControl {
 
     func teardown() {
         trackingColor = nil
-        redIsAtEnd = false
+        squeeze = nil
         synchronizeBoundarySliders()
         invalidateVisuals()
     }
@@ -711,7 +712,7 @@ final class QuotaColorThresholdSlider: NSControl {
     }
     private var activeBoundaries: [(QuotaProgressColor, Int)] {
         configurationStorage.enabledColorsInOrder.dropLast().compactMap { color in
-            configurationStorage.boundary(after: color).map { (color, color == .red && redIsAtEnd ? 0 : $0) }
+            configurationStorage.boundary(after: color).map { (color, squeeze?.knob == color ? squeeze?.stop ?? $0 : $0) }
         }
     }
 
@@ -735,7 +736,7 @@ final class QuotaColorThresholdSlider: NSControl {
             self?.applyTrackedBoundaryChange(color: color, value: value)
         }
         slider.onTrackingEnded = { [weak self] in self?.finishTracking(color: color) }
-        slider.onKeyboardStep = { [weak self] delta in self?.stepBoundary(color: color, by: delta) }
+        slider.onKeyboardStep = { [weak self] in self?.stepBoundary(color: color, by: $0, isRepeat: $1) }
         addSubview(slider)
         return slider
     }
@@ -771,14 +772,14 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     /// The last two colors always stay.
-    private var canRemoveRed: Bool {
-        onRemoveRed != nil && configurationStorage.enabledColors.contains(.red) && configurationStorage.enabledColors.count > 2
-    }
+    private var canRemoveColor: Bool { onRemoveColor != nil && configurationStorage.enabledColors.count > 2 }
 
     private func allowedAxisRange(for color: QuotaProgressColor) -> ClosedRange<Double> {
         guard let range = configurationStorage.allowedRange(after: color) else { return 0...100 }
-        let first = axisValue(color == .red && canRemoveRed ? 0 : range.lowerBound)
-        let second = axisValue(range.upperBound)
+        // One step further, the color on that side has no room left.
+        let extra = canRemoveColor ? QuotaProgressColorConfiguration.step : 0
+        let first = axisValue(range.lowerBound - extra)
+        let second = axisValue(range.upperBound + extra)
         return Double(min(first, second))...Double(max(first, second))
     }
 
@@ -795,7 +796,7 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func refreshConfigurationPresentation(reconcile: Bool) {
-        redIsAtEnd = false
+        squeeze = nil
         if reconcile {
             trackingColor = nil
             if let focusedColor, !configurationStorage.enabledColors.contains(focusedColor) { self.focusedColor = nil }
@@ -840,7 +841,7 @@ final class QuotaColorThresholdSlider: NSControl {
         guard let actual = updated.boundary(after: color) else { return }
         let didChangeConfiguration = updated != configurationStorage
         configurationStorage = updated
-        if color == .red { redIsAtEnd = canRemoveRed && snappedValue == 0 }
+        squeeze = squeezedColor(by: color, at: snappedValue).map { (color, snappedValue, $0) }
         synchronizeBoundarySliders()
         invalidateVisuals()
         onPick?(color, actual)
@@ -848,17 +849,29 @@ final class QuotaColorThresholdSlider: NSControl {
             onChange?(updated)
             sendAction(action, to: target)
         }
-        if trackingColor != color { removeRedAtEnd() }
+        if trackingColor != color { removeSqueezedColor() }
     }
 
-    private func removeRedAtEnd() {
-        guard redIsAtEnd, trackingColor == nil else { return }
-        redIsAtEnd = false
-        onRemoveRed?()
+    private func squeezedColor(by knob: QuotaProgressColor, at stop: Int) -> QuotaProgressColor? {
+        let colors = configurationStorage.enabledColorsInOrder
+        guard canRemoveColor, let range = configurationStorage.allowedRange(after: knob),
+              let index = colors.firstIndex(of: knob) else { return nil }
+        return stop < range.lowerBound ? knob : stop > range.upperBound ? colors[index + 1] : nil
     }
 
-    private func stepBoundary(color: QuotaProgressColor, by delta: Int) {
+    private func removeSqueezedColor() {
+        guard let squeeze, trackingColor == nil else { return }
+        self.squeeze = nil
+        var remaining = configurationStorage.settingEnabled(squeeze.color, to: false)
+        // A knob that outlives the color after it stays where it was released.
+        if squeeze.knob != squeeze.color { remaining = remaining.settingBoundary(after: squeeze.knob, to: squeeze.stop) }
+        onRemoveColor?(squeeze.color, remaining)
+    }
+
+    private func stepBoundary(color: QuotaProgressColor, by delta: Int, isRepeat: Bool) {
         guard let value = configurationStorage.boundary(after: color) else { return }
+        // Holding the key down stops at the last range. Only a new press removes a color.
+        if isRepeat, squeezedColor(by: color, at: axisValue(axisValue(value) + delta)) != nil { return }
         activeBoundaryColor = color
         applyTrackedBoundaryChange(color: color, value: Double(axisValue(value) + delta))
     }
@@ -872,7 +885,7 @@ final class QuotaColorThresholdSlider: NSControl {
         synchronizeBoundarySliders()
         invalidateVisuals()
         // This can run inside the native slider's own mouse tracking, which must end before the slider goes away.
-        if redIsAtEnd { DispatchQueue.main.async { [weak self] in self?.removeRedAtEnd() } }
+        if squeeze != nil { DispatchQueue.main.async { [weak self] in self?.removeSqueezedColor() } }
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

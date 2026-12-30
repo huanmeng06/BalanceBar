@@ -211,7 +211,10 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             var shown: [QuotaProgressColor: Int] = [:], removals = 0, stored: [Int] = []
             slider.onShownValuesChange = { shown = $0 }
             slider.onChange = { stored.append($0.redUpperBound) }
-            slider.onRemoveRed = { removals += 1 }
+            slider.onRemoveColor = { color, _ in
+                XCTAssertEqual(color, .red)
+                removals += 1
+            }
 
             slider.beginTrackingForTesting(.red)
             slider.applyRawThumbValueForTesting(Double(end), after: .red)
@@ -249,10 +252,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
     func testClickOnTheEndOfTheTrackRemovesRedAfterTheNativeRelease() throws {
         let (window, slider) = makeVisibleSlider()
         defer { window.close() }
-        slider.onRemoveRed = { [weak slider] in
-            guard let slider else { return }
-            slider.configuration = slider.configuration.settingEnabled(.red, to: false)
-        }
+        slider.onRemoveColor = { [weak slider] in slider?.configuration = $1 }
         let point = try trackPoint(at: 0.5, in: slider)
         try sendMouse(.leftMouseDown, at: point, in: window)
         spinEvents(for: 0.1)
@@ -264,19 +264,54 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         slider.teardown()
     }
 
-    func testOnlyRedCanReachTheEndAndTheLastTwoColorsStay() {
-        let slider = QuotaColorThresholdSlider(configuration: .default)
-        var removals = 0
-        slider.onRemoveRed = { removals += 1 }
-        slider.applyRawThumbValueForTesting(0, after: .orange)
-        XCTAssertEqual(slider.configuration.orangeUpperBound, 15)
-        slider.configuration = .default.settingEnabled(.red, to: false)
-        slider.applyRawThumbValueForTesting(0, after: .orange)
-        XCTAssertEqual(slider.configuration.orangeUpperBound, 5)
-        slider.configuration = .default.settingEnabled(.orange, to: false).settingEnabled(.yellow, to: false)
+    func testEveryColorWithoutRoomIsRemovedAndTheLastTwoColorsStay() throws {
+        // Knob, where it is released, the color that has no room there, and the knobs left behind.
+        let cases: [(QuotaProgressColor, Int, QuotaProgressColor, [QuotaProgressColor: Int])] = [
+            (.red, 0, .red, [.orange: 25, .yellow: 50]),
+            (.red, 25, .orange, [.red: 25, .yellow: 50]),
+            (.orange, 10, .orange, [.red: 10, .yellow: 50]),
+            (.orange, 50, .yellow, [.red: 10, .orange: 50]),
+            (.yellow, 25, .yellow, [.red: 10, .orange: 25]),
+            (.yellow, 100, .green, [.red: 10, .orange: 25])
+        ]
+        for axis in MenuBarQuotaValueMode.allCases {
+            for (knob, stop, removed, left) in cases {
+                let message = "\(axis) \(knob) to \(stop)"
+                let slider = QuotaColorThresholdSlider(configuration: .default)
+                slider.axis = axis
+                func shownStop(_ value: Int) -> Int { axis == .used ? 100 - value : value }
+                var shown: [QuotaProgressColor: Int] = [:], removals: [QuotaProgressColor] = []
+                slider.onShownValuesChange = { shown = $0 }
+                slider.onRemoveColor = { [weak slider] in
+                    removals.append($0)
+                    slider?.configuration = $1
+                }
+                slider.beginTrackingForTesting(knob)
+                // Past the neighbor: the knob stops on top of it.
+                let far = stop <= (QuotaProgressColorConfiguration.default.boundary(after: knob) ?? 0) ? 0 : 100
+                slider.applyRawThumbValueForTesting(Double(shownStop(far)), after: knob)
+                XCTAssertEqual(shown[knob], shownStop(stop), message)
+                XCTAssertEqual(slider.configuration.enabledColors.count, 4, message)
+                XCTAssertTrue(removals.isEmpty, message)
+                slider.finishTrackingForTesting(knob)
+                spinEvents(for: 0.02)
+                XCTAssertEqual(removals, [removed], message)
+                XCTAssertEqual(shown, left.mapValues(shownStop), message)
+
+                let restored = slider.configuration.settingEnabled(removed, to: true)
+                let bounds = [0, restored.redUpperBound, restored.orangeUpperBound, restored.yellowUpperBound, 100]
+                let index = try XCTUnwrap(QuotaProgressColor.allCases.firstIndex(of: removed))
+                XCTAssertEqual(bounds[index + 1] - bounds[index], 5, "\(message): it comes back with the smallest range")
+            }
+        }
+
+        let slider = QuotaColorThresholdSlider(
+            configuration: .default.settingEnabled(.orange, to: false).settingEnabled(.yellow, to: false))
+        slider.onRemoveColor = { _, _ in XCTFail("two colors always stay") }
         slider.applyRawThumbValueForTesting(0, after: .red)
         XCTAssertEqual(slider.nativeThumbSliders.first?.doubleValue, 5)
-        XCTAssertEqual(removals, 0)
+        slider.applyRawThumbValueForTesting(100, after: .red)
+        XCTAssertEqual(slider.nativeThumbSliders.first?.doubleValue, 95)
     }
 
     func testContinuousColorTrackRemainsUnderEveryNativeKnob() throws {

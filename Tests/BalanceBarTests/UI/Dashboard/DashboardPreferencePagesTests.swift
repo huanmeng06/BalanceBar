@@ -5167,7 +5167,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         }
     }
 
-    func testMovingRedToTheEndUnchecksItLikeItsCheckbox() throws {
+    func testSqueezingAColorOutUnchecksItLikeItsCheckbox() throws {
         let suite = "DashboardPreferencePagesTests.QuotaColorRemoval.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -5213,13 +5213,28 @@ final class DashboardPreferencePagesTests: XCTestCase {
             let knob = try XCTUnwrap(slider.nativeThumbSliders.first)
             XCTAssertTrue(window.makeFirstResponder(knob))
             let arrow = mode == .used ? "\u{F703}" : "\u{F702}"
-            knob.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-                context: nil, characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: mode == .used ? 124 : 123)))
+            func press(_ knob: NSSlider, _ arrow: String, isRepeat: Bool = false) throws {
+                knob.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: isRepeat, keyCode: arrow == "\u{F703}" ? 124 : 123)))
+            }
+            try press(knob, arrow, isRepeat: true)
+            XCTAssertEqual(try checkbox(.red).state, .on, "\(mode): a held key stops before it removes a color")
+            try press(knob, arrow)
             try assertRemoved("\(mode) keyboard")
             XCTAssertTrue(window.firstResponder === (try checkbox(.red)))
 
+            // Orange's knob takes yellow's place, so it keeps the focus.
             try toggle(.red)
+            slider.configuration = slider.configuration.settingBoundary(after: .orange, to: 45)
+            let orange = slider.nativeThumbSliders[1]
+            XCTAssertTrue(window.makeFirstResponder(orange))
+            try press(orange, mode == .used ? "\u{F702}" : "\u{F703}")
+            XCTAssertEqual(try checkbox(.yellow).state, .off, "\(mode)")
+            XCTAssertEqual(saved().orangeUpperBound, 50, "\(mode)")
+            XCTAssertTrue(window.firstResponder === orange, "\(mode)")
+            try toggle(.yellow)
+
             try toggle(.orange)
             try toggle(.yellow)
             slider.beginTrackingForTesting(.red)

@@ -586,7 +586,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
             self.updateQuotaColorButtons()
             self.onQuotaProgressColorConfigurationChanged?(self.editingMode, normalized)
         }
-        slider.onRemoveRed = { [weak self] in self?.removeRed() }
+        slider.onRemoveColor = { [weak self] in self?.removeColor($0, leaving: $1) }
         quotaColorSlider = slider
         let resetButton = NSButton(
             title: DashboardSettingsFormattedCopy.restoreDefaultsTitle(),
@@ -1077,13 +1077,13 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         applyQuotaColorConfiguration(quotaColorConfiguration.settingEnabled(color, to: sender.state == .on))
     }
 
-    private func removeRed() {
+    private func removeColor(_ color: QuotaProgressColor, leaving configuration: QuotaProgressColorConfiguration) {
         let window = quotaColorSlider?.window
-        let redHasFocus = zip(quotaColorSlider?.nativeSliderBoundaryColors ?? [], quotaColorSlider?.nativeThumbSliders ?? [])
-            .contains { $0 == .red && $1 === window?.firstResponder }
-        applyQuotaColorConfiguration(quotaColorConfiguration.settingEnabled(.red, to: false))
-        // The focused knob is gone. Its checkbox is where the keyboard can bring it back.
-        if redHasFocus { window?.makeFirstResponder(quotaColorButtons[.red]) }
+        let knobs = quotaColorSlider?.nativeThumbSliders ?? []
+        let focusedKnob = knobs.first { $0 === window?.firstResponder }
+        applyQuotaColorConfiguration(configuration)
+        // When the focused knob is gone, the checkbox is where the keyboard can bring the color back.
+        if let focusedKnob, focusedKnob.superview == nil { window?.makeFirstResponder(quotaColorButtons[color]) }
     }
 
     @objc private func resetQuotaProgressColors(_ sender: NSButton) {
