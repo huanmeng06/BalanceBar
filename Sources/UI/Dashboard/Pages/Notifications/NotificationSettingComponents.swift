@@ -554,7 +554,10 @@ final class NotificationProviderDisclosureRow: NSView {
     private var accessoryObservation: NSKeyValueObservation?
     private let warning = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil) ?? NSImage())
     private var pressedHeader = false
+    private static let maximumNoteWidth: CGFloat = 140
     private var tagWidth: CGFloat = 0
+    /// Includes the note, so VoiceOver can tell apart providers with the same name.
+    private let spokenName: String
     private var accessoryWidth: CGFloat {
         accessorySlot.isHidden ? 0 : accessorySlot.fittingSize.width + Self.accessorySpacing
     }
@@ -617,7 +620,9 @@ final class NotificationProviderDisclosureRow: NSView {
     var subtitleUsesWarningColor = false { didSet { updateSubtitleColor() } }
     var subtitleIsHiddenForTesting: Bool { subtitleLabel.isHidden }
 
-    init(providerName: String, subtitle: String = "", tag: String? = nil) {
+    /// The note comes first: it belongs to the name, while the tag is a state.
+    init(providerName: String, note: String? = nil, subtitle: String = "", tag: String? = nil) {
+        spokenName = [providerName, note].compactMap { $0 }.joined(separator: ", ")
         super.init(frame: .zero)
         providerLabel.stringValue = providerName
         providerLabel.font = .systemFont(ofSize: 14, weight: .semibold)
@@ -628,7 +633,7 @@ final class NotificationProviderDisclosureRow: NSView {
         toggle.controlSize = .mini
         toggle.target = self
         toggle.action = #selector(switchChanged)
-        toggle.setAccessibilityLabel(tr("notifications.component.providerReminder", arguments: [providerName]))
+        toggle.setAccessibilityLabel(tr("notifications.component.providerReminder", arguments: [spokenName]))
         disclosure.bezelStyle = .inline
         disclosure.isBordered = false
         disclosure.imagePosition = .imageOnly
@@ -645,15 +650,19 @@ final class NotificationProviderDisclosureRow: NSView {
         disclosure.target = self
         disclosure.action = #selector(toggleExpanded)
         disclosure.setAccessibilityElement(true)
-        let tagLabel = SourceAudienceTagView(text: tag ?? "", height: 14, horizontalPadding: 5)
-        for orientation: NSLayoutConstraint.Orientation in [.horizontal, .vertical] {
-            tagLabel.setContentHuggingPriority(.required, for: orientation)
-            tagLabel.setContentCompressionResistancePriority(.required, for: orientation)
+        let tags = [note, tag].compactMap { $0 }.map {
+            let label = SourceAudienceTagView(text: $0.replacingOccurrences(of: "\n", with: " "), height: 14,
+                                              horizontalPadding: 5, maximumWidth: Self.maximumNoteWidth)
+            for orientation: NSLayoutConstraint.Orientation in [.horizontal, .vertical] {
+                label.setContentHuggingPriority(.required, for: orientation)
+                label.setContentCompressionResistancePriority(.required, for: orientation)
+            }
+            label.toolTip = label.isTruncated ? $0 : nil
+            tagWidth += label.fittingSize.width + Self.headerSpacing
+            return label
         }
-        tagLabel.isHidden = tag == nil
-        if tag != nil { tagWidth = tagLabel.fittingSize.width + Self.headerSpacing }
         accessorySlot.isHidden = true
-        let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), accessorySlot, toggle])
+        let titleLine = NSStackView(views: [disclosure, providerLabel] + tags + [NSView(), accessorySlot, toggle])
         titleLine.orientation = .horizontal
         titleLine.distribution = .fill
         titleLine.alignment = .centerY
@@ -828,7 +837,7 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 
     private func updateDisclosureAccessibility() {
-        disclosure.setAccessibilityLabel(tr(isExpanded ? "notifications.component.collapseProvider" : "notifications.component.expandProvider", arguments: [providerLabel.stringValue]))
+        disclosure.setAccessibilityLabel(tr(isExpanded ? "notifications.component.collapseProvider" : "notifications.component.expandProvider", arguments: [spokenName]))
         disclosure.setAccessibilityExpanded(isExpanded)
         disclosure.state = isExpanded ? .on : .off
     }

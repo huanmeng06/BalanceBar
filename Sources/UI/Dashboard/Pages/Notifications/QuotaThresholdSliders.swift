@@ -96,7 +96,38 @@ final class QuotaThresholdSliders: NSStackView, NotificationProviderRowContent {
 
 /// The name and value of each reminder line, centered above its knob and tied
 /// to it by a leader line. Neighbors move apart when their knobs are close.
+///
+/// A new value can move a caption far from where it was, remove its neighbor
+/// and reword it, all at once. So captions glide and fade to where they belong.
 final class QuotaReminderLineCaptions: NSView {
+    private final class Caption {
+        let label = notificationLabel("")
+        /// The previous wording while it fades out.
+        let outgoing = notificationLabel("")
+        /// Cuts the text off where the neighbor passes over it.
+        let clip = NSView()
+        var isShown = false
+        var isOff = false
+        var text = ""
+        var width: CGFloat = 0
+        var x: CGFloat = 0
+        var targetX: CGFloat = 0
+        var velocity: CGFloat = 0
+        /// 0 is invisible, 1 is fully shown.
+        var presence: CGFloat = 0
+        /// How far the outgoing wording has given way to the current one.
+        var rewording: CGFloat = 1
+
+        var isSettled: Bool { x == targetX && presence == (isShown ? 1 : 0) && rewording == 1 }
+
+        func settle() {
+            x = targetX
+            velocity = 0
+            presence = isShown ? 1 : 0
+            rewording = 1
+        }
+    }
+
     /// How far the leader lines reach into the slider's empty top margin.
     static let sliderOverlap: CGFloat = 9
     private static let leaderHeight: CGFloat = 14
@@ -105,21 +136,35 @@ final class QuotaReminderLineCaptions: NSView {
     /// A label cell draws its text this far inside its frame.
     private static let textInset: CGFloat = 2
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    /// Stiffness of the critically damped spring that moves a caption. It starts
+    /// softly, arrives in about a fifth of a second and never overshoots.
+    private static let glideRate = 34.0
+    private static let fadeTime: TimeInterval = 0.12
 
-    private let labels: [QuotaProgressColor: NSTextField]
-    private var offColors: Set<QuotaProgressColor> = []
+    private let red = Caption()
+    private let orange = Caption()
+    /// The second line is never above the first, so red is always on the left.
+    private var captions: [Caption] { [red, orange] }
+    private var arrangedWidth: CGFloat = 0
+    private var displayLink: CADisplayLink?
+    private var lastFrame: CFTimeInterval?
+    var animatesForTesting: Bool?
     var knobCenters: [QuotaProgressColor: CGFloat] = [:] { didSet { arrange() } }
     var isEnabled = true { didSet { updateColors() } }
 
     init() {
-        labels = [.red: notificationLabel(""), .orange: notificationLabel("")]
         super.init(frame: .zero)
-        for label in labels.values {
-            label.font = Self.font
-            label.lineBreakMode = .byTruncatingTail
-            // The thumbs already speak their name and value.
-            label.setAccessibilityElement(false)
-            addSubview(label)
+        for caption in captions {
+            caption.clip.clipsToBounds = true
+            caption.clip.isHidden = true
+            addSubview(caption.clip)
+            for label in [caption.outgoing, caption.label] {
+                label.font = Self.font
+                label.lineBreakMode = .byTruncatingTail
+                // The thumbs already speak their name and value.
+                label.setAccessibilityElement(false)
+                caption.clip.addSubview(label)
+            }
         }
         setAccessibilityElement(false)
     }
@@ -134,23 +179,49 @@ final class QuotaReminderLineCaptions: NSView {
 
     /// An empty text hides the caption and its leader line.
     func show(_ text: String, for color: QuotaProgressColor, isOff: Bool) {
-        guard let label = labels[color] else { return }
-        label.stringValue = text
-        label.isHidden = text.isEmpty
-        if isOff { offColors.insert(color) } else { offColors.remove(color) }
+        let caption = caption(for: color)
+        guard caption.text != text || caption.isOff != isOff else { return }
+        caption.text = text
+        caption.isShown = !text.isEmpty
+        // A caption on its way out keeps its last wording.
+        if caption.isShown {
+            // Only the percentage changes during most of a drag. That needs no fade.
+            if caption.presence > 0, caption.isOff != isOff {
+                caption.outgoing.stringValue = caption.label.stringValue
+                caption.outgoing.textColor = caption.label.textColor
+                caption.rewording = 0
+            }
+            caption.isOff = isOff
+            caption.label.stringValue = text
+            caption.width = ceil(caption.label.cell?.cellSize.width ?? 0) - 2 * Self.textInset
+        }
         updateColors()
         arrange()
     }
 
-    func text(for color: QuotaProgressColor) -> String { labels[color]?.stringValue ?? "" }
+    private func caption(for color: QuotaProgressColor) -> Caption { color == .red ? red : orange }
+    func text(for color: QuotaProgressColor) -> String { caption(for: color).text }
     /// Where the text itself is, without the label's inner margins.
     func captionFrame(for color: QuotaProgressColor) -> NSRect? {
-        labels[color].flatMap { $0.isHidden ? nil : $0.frame.insetBy(dx: Self.textInset, dy: 0) }
+        let caption = caption(for: color)
+        return caption.isShown ? textFrame(caption) : nil
+    }
+    /// The part of a caption that is on screen, also while it goes away.
+    func visibleFrame(for color: QuotaProgressColor) -> NSRect {
+        let clip = caption(for: color).clip
+        return clip.isHidden ? .zero : clip.frame
+    }
+    func captionOpacity(for color: QuotaProgressColor) -> CGFloat { caption(for: color).presence }
+
+    private func textFrame(_ caption: Caption) -> NSRect {
+        let scale = window?.backingScaleFactor ?? 2
+        return NSRect(x: (caption.x * scale).rounded() / scale, y: bounds.maxY - textHeight,
+                      width: min(caption.width, bounds.width), height: textHeight)
     }
 
     private func updateColors() {
-        for (color, label) in labels {
-            label.textColor = !isEnabled ? .disabledControlTextColor : offColors.contains(color) ? .secondaryLabelColor : .labelColor
+        for caption in captions {
+            caption.label.textColor = !isEnabled ? .disabledControlTextColor : caption.isOff ? .secondaryLabelColor : .labelColor
         }
         needsDisplay = true
     }
@@ -160,17 +231,104 @@ final class QuotaReminderLineCaptions: NSView {
         arrange()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { finishAnimation() }
+    }
+
+    private var animates: Bool {
+        animatesForTesting ?? (window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
     private func arrange() {
-        guard bounds.width > 0 else { return }
-        // The second line is never above the first, so red is always on the left.
-        let shown = [QuotaProgressColor.red, .orange].compactMap { color -> (NSTextField, CGFloat, CGFloat)? in
-            guard let label = labels[color], !label.isHidden, let center = knobCenters[color] else { return nil }
-            return (label, center, ceil(label.cell?.cellSize.width ?? 0) - 2 * Self.textInset)
+        // Until the slider has laid out its knobs, there is no place to start a glide from.
+        guard bounds.width > 0, !knobCenters.isEmpty else { return }
+        let shown = [(red, QuotaProgressColor.red), (orange, .orange)].compactMap { caption, color in
+            knobCenters[color].flatMap { caption.isShown ? (caption, $0) : nil }
         }
-        let origins = Self.origins(centers: shown.map(\.1), widths: shown.map(\.2), in: bounds.width)
-        for ((label, _, width), x) in zip(shown, origins) {
-            label.frame = NSRect(x: x, y: bounds.maxY - textHeight, width: min(width, bounds.width), height: textHeight)
-                .insetBy(dx: -Self.textInset, dy: 0)
+        let origins = Self.origins(centers: shown.map(\.1), widths: shown.map(\.0.width), in: bounds.width)
+        for ((caption, _), x) in zip(shown, origins) {
+            caption.targetX = x
+            // Nobody saw where it was before.
+            if caption.presence == 0 { caption.x = x }
+        }
+        // A resized window moves the knobs without any glide.
+        let resized = arrangedWidth != bounds.width
+        arrangedWidth = bounds.width
+        if resized || !animates {
+            finishAnimation()
+        } else if !captions.allSatisfy(\.isSettled) {
+            startAnimation()
+        }
+        place()
+    }
+
+    private func startAnimation() {
+        guard displayLink == nil else { return }
+        let link = displayLink(target: self, selector: #selector(displayLinkFired(_:)))
+        // A native slider drag spins its own run loop mode.
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    /// The link retains this view, so it only lives while something moves.
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastFrame = nil
+    }
+
+    private func finishAnimation() {
+        stopDisplayLink()
+        captions.forEach { $0.settle() }
+        place()
+    }
+
+    @objc private func displayLinkFired(_ link: CADisplayLink) {
+        let elapsed = lastFrame.map { link.targetTimestamp - $0 } ?? link.duration
+        lastFrame = link.targetTimestamp
+        // A late frame must not turn the glide back into a jump.
+        advance(by: min(max(elapsed, 0), 1.0 / 30))
+    }
+
+    func advance(by time: TimeInterval) {
+        let step = CGFloat(time), rate = CGFloat(Self.glideRate), fade = CGFloat(time / Self.fadeTime)
+        let decay = CGFloat(exp(-Self.glideRate * time))
+        for caption in captions {
+            let distance = caption.x - caption.targetX, push = caption.velocity + rate * distance
+            caption.x = caption.targetX + (distance + push * step) * decay
+            caption.velocity = (caption.velocity - rate * push * step) * decay
+            if abs(caption.targetX - caption.x) < 0.25, abs(caption.velocity) < 10 {
+                caption.x = caption.targetX
+                caption.velocity = 0
+            }
+            caption.presence = caption.isShown ? min(1, caption.presence + fade) : max(0, caption.presence - fade)
+            caption.rewording = min(1, caption.rewording + fade)
+        }
+        if captions.allSatisfy(\.isSettled) { stopDisplayLink() }
+        place()
+    }
+
+    private func place() {
+        for caption in captions {
+            let frame = textFrame(caption).insetBy(dx: -Self.textInset, dy: 0)
+            var outgoingWidth: CGFloat = 0
+            caption.outgoing.isHidden = caption.rewording == 1
+            if !caption.outgoing.isHidden { outgoingWidth = ceil(caption.outgoing.cell?.cellSize.width ?? 0) }
+            var visible = frame
+            visible.size.width = max(frame.width, outgoingWidth)
+            if caption === red, orange.presence > 0 {
+                visible.size.width = max(0, min(visible.width, textFrame(orange).minX - Self.spacing / 2 - frame.minX))
+            }
+            caption.clip.frame = visible
+            caption.clip.isHidden = caption.presence == 0 || visible.width == 0
+            caption.clip.alphaValue = caption.presence
+            caption.label.frame = NSRect(origin: .zero, size: frame.size)
+            caption.outgoing.frame = NSRect(x: 0, y: 0, width: outgoingWidth, height: frame.height)
+            // The two wordings barely overlap, which would be unreadable.
+            caption.label.alphaValue = min(1, max(0, (caption.rewording - 0.4) / 0.6))
+            caption.outgoing.alphaValue = max(0, 1 - caption.rewording / 0.6)
         }
         needsDisplay = true
     }
@@ -194,15 +352,17 @@ final class QuotaReminderLineCaptions: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath()
-        path.lineWidth = 1
-        path.lineJoinStyle = .round
         let top = bounds.maxY - textHeight - 1
-        for color in labels.keys {
-            guard let center = knobCenters[color], let text = captionFrame(for: color) else { continue }
-            let knob = floor(center) + 0.5
+        let color: NSColor = isEnabled ? .tertiaryLabelColor : .quaternaryLabelColor
+        for (caption, boundary) in [(red, QuotaProgressColor.red), (orange, .orange)] {
+            let opacity = caption.presence
+            guard let center = knobCenters[boundary], opacity > 0 else { continue }
+            let text = textFrame(caption), knob = floor(center) + 0.5
             // A caption that had to move aside gets a bent line, so it never points at its neighbor.
             let end = floor(min(max(center, text.minX + 4), max(text.minX + 4, text.maxX - 4))) + 0.5
+            let path = NSBezierPath()
+            path.lineWidth = 1
+            path.lineJoinStyle = .round
             path.move(to: NSPoint(x: knob, y: bounds.minY))
             if abs(end - knob) >= 1 {
                 let bend = floor(top - Self.bendOffset) + 0.5
@@ -210,8 +370,11 @@ final class QuotaReminderLineCaptions: NSView {
                 path.line(to: NSPoint(x: end, y: bend))
             }
             path.line(to: NSPoint(x: end, y: top))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current?.cgContext.setAlpha(opacity)
+            color.setStroke()
+            path.stroke()
+            NSGraphicsContext.restoreGraphicsState()
         }
-        (isEnabled ? NSColor.tertiaryLabelColor : .quaternaryLabelColor).setStroke()
-        path.stroke()
     }
 }

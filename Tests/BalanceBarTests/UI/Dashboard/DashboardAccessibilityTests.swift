@@ -65,6 +65,33 @@ final class DashboardAccessibilityTests: XCTestCase {
         XCTAssertEqual((subtitle.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 12)
     }
 
+    func testNotificationProviderNoteTellsApartProvidersWithTheSameName() throws {
+        for (note, tag) in [("GPT", nil), ("Grok", "In use"), (String(repeating: "A very long note ", count: 12), "In use")] as [(String, String?)] {
+            let row = NotificationProviderDisclosureRow(providerName: "tokenshop", note: note, tag: tag)
+            let host = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 120))
+            row.translatesAutoresizingMaskIntoConstraints = false
+            host.addSubview(row)
+            NSLayoutConstraint.activate([
+                row.topAnchor.constraint(equalTo: host.topAnchor),
+                row.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                row.trailingAnchor.constraint(equalTo: host.trailingAnchor)
+            ])
+            for _ in 0..<3 { host.layoutSubtreeIfNeeded() }
+            let tags = descendants(of: row, as: SourceAudienceTagView.self)
+            XCTAssertEqual(tags.map(\.text), [note, tag].compactMap { $0 })
+            let toggle = try XCTUnwrap(descendant(in: row, as: NSSwitch.self))
+            let title = try XCTUnwrap(descendants(of: row, as: NSTextField.self).first { $0.stringValue == "tokenshop" })
+            let edges = [title.convert(title.bounds, to: row).maxX] + tags.flatMap { tag -> [CGFloat] in
+                let frame = tag.convert(tag.bounds, to: row)
+                return [frame.minX, frame.maxX]
+            } + [toggle.convert(toggle.bounds, to: row).minX]
+            XCTAssertEqual(edges, edges.sorted())
+            XCTAssertLessThan(title.frame.height, 24, "a long note must not squeeze the name")
+            XCTAssertEqual(tags[0].toolTip != nil, note.count > 20)
+            XCTAssertTrue(toggle.accessibilityLabel()?.contains(note) == true)
+        }
+    }
+
     func testNotificationResourceTypographyAndRestoreKeepTheSameHeight() throws {
         for kind in [BalanceNotificationResourceKind.quotaPercent, .balance] {
             let row = ResourceRuleRow(title: "Quota", kind: kind, unit: nil)
@@ -338,6 +365,54 @@ final class DashboardAccessibilityTests: XCTestCase {
             XCTAssertLessThan(distance(sliders.firstSlider, .orange), 1)
             XCTAssertLessThan(distance(sliders.secondSlider, .red), 1)
         }
+    }
+
+    func testReminderCaptionsGlideAndFadeInsteadOfJumping() throws {
+        let captions = QuotaReminderLineCaptions()
+        captions.frame = NSRect(x: 0, y: 0, width: 460, height: 30)
+        func show(first: String, isOff: Bool, second: String) {
+            captions.show(first, for: .orange, isOff: isOff)
+            captions.show(second, for: .red, isOff: true)
+        }
+        captions.knobCenters = [.red: 10, .orange: 32]
+        show(first: "Remind 5%", isOff: false, second: "No second reminder")
+        captions.animatesForTesting = true
+        /// Runs one change at 60 frames a second and returns where the first caption was in each frame.
+        func run(_ message: String) throws -> [CGFloat] {
+            var xs: [CGFloat] = [try XCTUnwrap(captions.captionFrame(for: .orange)).minX]
+            for _ in 0..<40 {
+                captions.advance(by: 1.0 / 60)
+                xs.append(try XCTUnwrap(captions.captionFrame(for: .orange)).minX)
+                XCTAssertLessThan(captions.visibleFrame(for: .red).maxX, max(1, xs[xs.count - 1]), "\(message): captions overlap")
+            }
+            return xs
+        }
+        let start = try XCTUnwrap(captions.captionFrame(for: .orange)).minX
+        XCTAssertGreaterThan(start, 100)
+
+        show(first: "Off", isOff: true, second: "")
+        captions.knobCenters = [.red: 10, .orange: 10]
+        XCTAssertEqual(captions.captionOpacity(for: .red), 1, accuracy: 0.01, "the second caption fades out")
+        let closing = try run("to 0")
+        XCTAssertEqual(closing[0], start, accuracy: 0.5, "nothing moves before the first frame")
+        XCTAssertGreaterThan(closing[1], start * 0.8, "the glide starts softly")
+        XCTAssertLessThan(closing[12], 3, "and is over after a fifth of a second")
+        XCTAssertEqual(closing, closing.sorted(by: >))
+        XCTAssertEqual(closing.last ?? -1, 0, accuracy: 0.5)
+        XCTAssertEqual(captions.captionOpacity(for: .red), 0)
+
+        show(first: "Remind 5%", isOff: false, second: "No second reminder")
+        captions.knobCenters = [.red: 10, .orange: 32]
+        let opening = try run("from 0")
+        XCTAssertEqual(opening[0], 0, accuracy: 0.5)
+        XCTAssertEqual(opening, opening.sorted())
+        XCTAssertEqual(opening.last ?? -1, start, accuracy: 0.5)
+        XCTAssertEqual(captions.captionOpacity(for: .red), 1)
+
+        captions.animatesForTesting = false
+        show(first: "Off", isOff: true, second: "")
+        XCTAssertEqual(captions.captionFrame(for: .orange)?.minX ?? -1, 32 - (captions.captionFrame(for: .orange)?.width ?? 0) / 2,
+                       accuracy: 0.5, "reduced motion moves at once")
     }
 
     func testClickOnTwoReminderKnobsAtZeroMovesTheFirstLine() throws {

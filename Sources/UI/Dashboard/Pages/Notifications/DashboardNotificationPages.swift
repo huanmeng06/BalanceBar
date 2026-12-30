@@ -422,7 +422,7 @@ final class DashboardNotificationPages: NSObject {
         agent: BalanceNotificationAgent, provider: ProviderChoice, settings: BalanceNotificationSettings
     ) -> NotificationProviderDisclosureRow {
         let id = provider.id
-        let row = NotificationProviderDisclosureRow(providerName: provider.name,
+        let row = NotificationProviderDisclosureRow(providerName: provider.name, note: provider.note,
                                                     tag: provider.isCurrent ? tr("notifications.component.currentUse") : nil)
         providerRows[id] = row
         let key = "\(agent.rawValue)/\(id)"
