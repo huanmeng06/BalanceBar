@@ -314,6 +314,46 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertEqual(slider.nativeThumbSliders.first?.doubleValue, 95)
     }
 
+    func testRemovedColorAndItsKnobFadeOutWhereTheyWere() throws {
+        let slider = QuotaColorThresholdSlider(configuration: .default)
+        slider.frame = NSRect(x: 0, y: 0, width: 420, height: 34)
+        slider.layoutSubtreeIfNeeded()
+        slider.animatesForTesting = true
+        var centers: [QuotaProgressColor: CGFloat] = [:]
+        slider.onKnobCentersChange = { centers = $0 }
+        let red = try XCTUnwrap(slider.nativeThumbSliders.first)
+        let redSegment = try XCTUnwrap(slider.debugRenderedColorTrackSegments.first)
+
+        slider.configuration = .default.settingEnabled(.red, to: false)
+        slider.layoutSubtreeIfNeeded()
+        XCTAssertEqual(slider.nativeSliderBoundaryColors, [.orange, .yellow], "the knob can no longer be used")
+        XCTAssertTrue(red.superview === slider)
+        XCTAssertEqual(slider.debugDepartingColorTrackSegments, [redSegment])
+        XCTAssertNotNil(centers[.red], "the leader line stays on its knob")
+        var opacities: [CGFloat] = []
+        while red.superview != nil, opacities.count < 60 {
+            slider.advanceDeparture(by: 1.0 / 60)
+            opacities.append(red.alphaValue)
+        }
+        XCTAssertEqual(opacities, opacities.sorted(by: >))
+        XCTAssertTrue(12...17 ~= opacities.count, "about a quarter of a second, not \(opacities.count) frames")
+        XCTAssertTrue(slider.debugDepartingColorTrackSegments.isEmpty)
+        slider.layoutSubtreeIfNeeded()
+
+        // Bringing a color back during the fade gives it a new knob.
+        slider.configuration = .default
+        slider.configuration = .default.settingEnabled(.yellow, to: false)
+        slider.advanceDeparture(by: 0.1)
+        slider.configuration = .default
+        XCTAssertTrue(slider.debugDepartingSliders.isEmpty)
+        XCTAssertEqual(slider.nativeThumbSliders.map(\.alphaValue), [1, 1, 1])
+
+        slider.animatesForTesting = false
+        let yellow = slider.nativeThumbSliders[2]
+        slider.configuration = .default.settingEnabled(.yellow, to: false)
+        XCTAssertNil(yellow.superview, "reduced motion removes it at once")
+    }
+
     func testContinuousColorTrackRemainsUnderEveryNativeKnob() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 100),

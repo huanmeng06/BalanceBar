@@ -103,6 +103,7 @@ final class QuotaColorRangesControl: NSStackView {
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.onShownValuesChange = { [weak self] in self?.show($0) }
         slider.onKnobCentersChange = { [weak self] in self?.captions.knobCenters = $0 }
+        captions.leavesWithKnob = true
         // First in the stack, so the leader lines end behind the knobs.
         addArrangedSubview(captions)
         addArrangedSubview(slider)
@@ -1083,7 +1084,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         let focusedKnob = knobs.first { $0 === window?.firstResponder }
         applyQuotaColorConfiguration(configuration)
         // When the focused knob is gone, the checkbox is where the keyboard can bring the color back.
-        if let focusedKnob, focusedKnob.superview == nil { window?.makeFirstResponder(quotaColorButtons[color]) }
+        if let focusedKnob, quotaColorSlider?.nativeThumbSliders.contains(focusedKnob) == false { window?.makeFirstResponder(quotaColorButtons[color]) }
     }
 
     @objc private func resetQuotaProgressColors(_ sender: NSButton) {

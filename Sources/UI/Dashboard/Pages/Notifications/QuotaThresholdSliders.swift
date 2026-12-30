@@ -138,6 +138,9 @@ final class QuotaReminderLineCaptions: NSView {
     /// softly, arrives in about a fifth of a second and never overshoots.
     private static let glideRate = 34.0
     private static let fadeTime: TimeInterval = 0.12
+    /// A caption on its way out fades together with its knob and stays whole next to the others,
+    /// instead of quickly giving way to the one that takes its place.
+    var leavesWithKnob = false
 
     private let captionsByColor: [QuotaProgressColor: Caption]
     /// The colors from left to right. Reversing them moves every caption across
@@ -299,7 +302,7 @@ final class QuotaReminderLineCaptions: NSView {
     }
 
     func advance(by time: TimeInterval) {
-        let step = CGFloat(time), rate = CGFloat(Self.glideRate), fade = CGFloat(time / Self.fadeTime)
+        let step = CGFloat(time), rate = CGFloat(Self.glideRate), fade = CGFloat(time / Self.fadeTime), fadeOut = CGFloat(time / (leavesWithKnob ? QuotaColorThresholdSlider.fadeOutTime : Self.fadeTime))
         let decay = CGFloat(exp(-Self.glideRate * time))
         for caption in captions {
             let distance = caption.x - caption.targetX, push = caption.velocity + rate * distance
@@ -309,11 +312,26 @@ final class QuotaReminderLineCaptions: NSView {
                 caption.x = caption.targetX
                 caption.velocity = 0
             }
-            caption.presence = caption.isShown ? min(1, caption.presence + fade) : max(0, caption.presence - fade)
+            caption.presence = caption.isShown ? min(1, caption.presence + fade) : max(0, caption.presence - fadeOut)
             caption.rewording = min(1, caption.rewording + fade)
         }
+        if leavesWithKnob { pushLeavingCaptionsAside() }
         if captions.allSatisfy(\.isSettled) { stopDisplayLink() }
         place()
+    }
+
+    private func pushLeavingCaptionsAside() {
+        let captions = captions
+        for (index, caption) in captions.enumerated() where !caption.isShown {
+            if let next = captions[(index + 1)...].first(where: \.isShown) {
+                caption.x = min(caption.x, next.x - Self.spacing - caption.width)
+            }
+            if let previous = captions[..<index].last(where: \.isShown) {
+                caption.x = max(caption.x, previous.x + previous.width + Self.spacing)
+            }
+            caption.targetX = caption.x
+            caption.velocity = 0
+        }
     }
 
     private func place() {
@@ -325,14 +343,20 @@ final class QuotaReminderLineCaptions: NSView {
             if !caption.outgoing.isHidden { outgoingWidth = ceil(caption.outgoing.cell?.cellSize.width ?? 0) }
             var visible = frame
             visible.size.width = max(frame.width, outgoingWidth)
-            if let next = captions[(index + 1)...].first(where: { $0.presence > 0 }) {
+            // A caption on its way out makes room for the ones that stay.
+            if let next = captions[(index + 1)...].first(where: { $0.presence > 0 }), next.isShown || !caption.isShown {
                 visible.size.width = max(0, min(visible.width, textFrame(next).minX - Self.spacing / 2 - frame.minX))
+            }
+            if !caption.isShown, let previous = captions[..<index].last(where: \.isShown) {
+                let cut = min(visible.width, max(0, textFrame(previous).maxX + Self.spacing / 2 - visible.minX))
+                visible.origin.x += cut
+                visible.size.width -= cut
             }
             caption.clip.frame = visible
             caption.clip.isHidden = caption.presence == 0 || visible.width == 0
             caption.clip.alphaValue = caption.presence
-            caption.label.frame = NSRect(origin: .zero, size: frame.size)
-            caption.outgoing.frame = NSRect(x: 0, y: 0, width: outgoingWidth, height: frame.height)
+            caption.label.frame = NSRect(x: frame.minX - visible.minX, y: 0, width: frame.width, height: frame.height)
+            caption.outgoing.frame = NSRect(x: frame.minX - visible.minX, y: 0, width: outgoingWidth, height: frame.height)
             // The two wordings barely overlap, which would be unreadable.
             caption.label.alphaValue = min(1, max(0, (caption.rewording - 0.4) / 0.6))
             caption.outgoing.alphaValue = max(0, 1 - caption.rewording / 0.6)
@@ -367,7 +391,17 @@ final class QuotaReminderLineCaptions: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let top = bounds.maxY - textHeight - 1
         let color: NSColor = isEnabled ? .tertiaryLabelColor : .quaternaryLabelColor
-        for (caption, boundary) in zip(captions, order) {
+        // Two knobs can meet. Their lines then replace each other instead of adding up to a darker one,
+        // and the one that stays wins.
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        defer {
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+        context.setBlendMode(.copy)
+        for (caption, boundary) in zip(captions, order).sorted(by: { $0.0.presence < $1.0.presence }) {
             let opacity = caption.presence
             guard let center = knobCenters[boundary], opacity > 0 else { continue }
             let text = textFrame(caption), knob = floor(center) + 0.5
@@ -383,11 +417,9 @@ final class QuotaReminderLineCaptions: NSView {
                 path.line(to: NSPoint(x: end, y: bend))
             }
             path.line(to: NSPoint(x: end, y: top))
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current?.cgContext.setAlpha(opacity)
+            context.setAlpha(opacity)
             color.setStroke()
             path.stroke()
-            NSGraphicsContext.restoreGraphicsState()
         }
     }
 }

@@ -414,6 +414,22 @@ final class QuotaColorThresholdSlider: NSControl {
     /// still come back, so the stored configuration keeps that color at its smallest range.
     private var squeeze: (knob: QuotaProgressColor, stop: Int, color: QuotaProgressColor)?
 
+    /// Knobs whose boundary is gone. They finish their glide while they and the removed colors fade out.
+    private struct Departure {
+        /// All colors before the change.
+        let colors: [QuotaProgressColor]
+        let sliders: [QuotaProgressColor: ThresholdInteractionSlider]
+        var elapsed: TimeInterval = 0
+        var presence: CGFloat { max(0, 1 - CGFloat(elapsed / QuotaColorThresholdSlider.fadeOutTime)) }
+    }
+
+    static let fadeOutTime: TimeInterval = 0.25
+    private var departure: Departure?
+    private var departureLink: CADisplayLink?
+    private var lastDepartureFrame: CFTimeInterval?
+    private var reconciledColors: [QuotaProgressColor] = []
+    var animatesForTesting: Bool?
+
     var axis: MenuBarQuotaValueMode = .remaining {
         didSet {
             guard oldValue != axis else { return }
@@ -526,6 +542,8 @@ final class QuotaColorThresholdSlider: NSControl {
             }
         }
     }
+    var debugDepartingColorTrackSegments: [DebugColorTrackSegment] { departingColorTrackSegments(in: self) }
+    var debugDepartingSliders: [NSSlider] { departure.map { Array($0.sliders.values) } ?? [] }
     var debugThumbStates: [DebugThumbState] {
         layoutSubtreeIfNeeded()
         return activeBoundaries.compactMap { color, value in
@@ -574,6 +592,7 @@ final class QuotaColorThresholdSlider: NSControl {
     func teardown() {
         trackingColor = nil
         squeeze = nil
+        finishDeparture()
         synchronizeBoundarySliders()
         invalidateVisuals()
     }
@@ -636,6 +655,7 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func hideNativeBars() {
         boundarySliders.values.forEach { $0.hideNativeBar() }
+        departure?.sliders.values.forEach { $0.hideNativeBar() }
     }
 
     /// AppKit animates the knobs without telling this view, so redraw the colour
@@ -648,9 +668,8 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func reportKnobCenters() {
         guard let onKnobCentersChange else { return }
-        let centers = Dictionary(uniqueKeysWithValues: activeBoundaries.compactMap { color, _ in
-            stableKnobCenter(for: color).map { (color, $0) }
-        })
+        var centers = departure?.sliders.compactMapValues { knobRect(of: $0)?.midX } ?? [:]
+        for (color, _) in activeBoundaries { centers[color] = stableKnobCenter(for: color) }
         guard centers != reportedKnobCenters else { return }
         reportedKnobCenters = centers
         onKnobCentersChange(centers)
@@ -724,6 +743,7 @@ final class QuotaColorThresholdSlider: NSControl {
         super.layout()
         trackView.frame = bounds
         for slider in boundarySliders.values { slider.frame = sliderFrame }
+        departure?.sliders.values.forEach { $0.frame = sliderFrame }
         synchronizeBoundarySliders()
         scaleView.frame = scaleFrame
         reportKnobCenters()
@@ -744,10 +764,11 @@ final class QuotaColorThresholdSlider: NSControl {
     private func reconcileBoundarySliders() {
         let orderedColors = activeBoundaries.map(\.0)
         let wanted = Set(orderedColors)
-        for color in Array(boundarySliders.keys) where !wanted.contains(color) {
-            boundarySliders[color]?.removeFromSuperview()
-            boundarySliders.removeValue(forKey: color)
-        }
+        finishDeparture()
+        let leaving = boundarySliders.filter { !wanted.contains($0.key) }
+        leaving.keys.forEach { boundarySliders.removeValue(forKey: $0) }
+        startDeparture(of: leaving, from: reconciledColors)
+        reconciledColors = configurationStorage.enabledColorsInOrder
         for color in orderedColors where boundarySliders[color] == nil {
             boundarySliders[color] = makeBoundarySlider(for: color)
         }
@@ -758,6 +779,47 @@ final class QuotaColorThresholdSlider: NSControl {
         synchronizeBoundarySliders()
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func startDeparture(of sliders: [QuotaProgressColor: ThresholdInteractionSlider], from colors: [QuotaProgressColor]) {
+        guard !sliders.isEmpty else { return }
+        for slider in sliders.values {
+            slider.onTrackingChanged = nil
+            slider.onTrackingEnded = nil
+            slider.onKeyboardStep = nil
+            slider.setAccessibilityElement(false)
+        }
+        departure = Departure(colors: colors, sliders: sliders)
+        guard animatesForTesting ?? (window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) else { return finishDeparture() }
+        guard animatesForTesting == nil else { return }
+        let link = displayLink(target: self, selector: #selector(departureLinkFired(_:)))
+        link.add(to: .main, forMode: .common)
+        departureLink = link
+    }
+
+    @objc private func departureLinkFired(_ link: CADisplayLink) {
+        let elapsed = lastDepartureFrame.map { link.targetTimestamp - $0 } ?? link.duration
+        lastDepartureFrame = link.targetTimestamp
+        advanceDeparture(by: min(max(elapsed, 0), 1.0 / 30))
+    }
+
+    func advanceDeparture(by time: TimeInterval) {
+        departure?.elapsed += time
+        guard let departure, departure.presence > 0 else { return finishDeparture() }
+        departure.sliders.values.forEach { $0.alphaValue = departure.presence }
+        trackView.needsDisplay = true
+    }
+
+    /// The link retains this view, so it only lives while something fades.
+    private func finishDeparture() {
+        departureLink?.invalidate()
+        departureLink = nil
+        lastDepartureFrame = nil
+        guard let departure else { return }
+        self.departure = nil
+        departure.sliders.values.forEach { $0.removeFromSuperview() }
+        trackView.needsDisplay = true
     }
 
     private func synchronizeBoundarySliders() {
@@ -945,8 +1007,11 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func knobRect(for color: QuotaProgressColor) -> NSRect? {
-        guard let cell = cell(for: color) else { return nil }
-        guard let slider = slider(for: color) else { return nil }
+        slider(for: color).flatMap(knobRect(of:))
+    }
+
+    private func knobRect(of slider: NSSlider) -> NSRect? {
+        guard let cell = slider.cell as? NSSliderCell else { return nil }
         let knob = cell.knobRect(flipped: slider.isFlipped)
         return slider.convert(knob, to: self)
     }
@@ -966,11 +1031,6 @@ final class QuotaColorThresholdSlider: NSControl {
         geometryProbe.layoutSubtreeIfNeeded()
         guard let cell = geometryProbe.cell as? NSSliderCell else { return nil }
         return geometryProbe.frame.minX + cell.knobRect(flipped: geometryProbe.isFlipped).midX
-    }
-
-    private func stableKnobCenter(for color: QuotaProgressColor, in view: NSView) -> CGFloat? {
-        guard let center = stableKnobCenter(for: color) else { return nil }
-        return view.convert(NSPoint(x: center, y: bounds.midY), from: self).x
     }
 
     private func hitThumb(at point: NSPoint) -> QuotaProgressColor? {
@@ -1037,17 +1097,32 @@ final class QuotaColorThresholdSlider: NSControl {
             segment.color.nsColor.setFill()
             NSBezierPath(rect: segment.frame).fill()
         }
+        for segment in departingColorTrackSegments(in: drawingView) {
+            segment.color.nsColor.withAlphaComponent(departure?.presence ?? 0).setFill()
+            NSBezierPath(rect: segment.frame).fill()
+        }
         NSGraphicsContext.restoreGraphicsState()
     }
 
     private func renderedColorTrackSegments(in drawingView: NSView) -> [DebugColorTrackSegment] {
+        colorTrackSegments(of: configurationStorage.enabledColorsInOrder, in: drawingView)
+    }
+
+    /// The removed colors between the knobs that enclosed them.
+    private func departingColorTrackSegments(in drawingView: NSView) -> [DebugColorTrackSegment] {
+        guard let departure else { return [] }
+        return colorTrackSegments(of: departure.colors, in: drawingView)
+            .filter { !configurationStorage.enabledColors.contains($0.color) }
+    }
+
+    private func colorTrackSegments(of colors: [QuotaProgressColor], in drawingView: NSView) -> [DebugColorTrackSegment] {
         let track = drawingView.convert(nativeTrackRect, from: self)
         let colorTrack = QuotaThresholdTrackGeometry.customColorTrackRect(from: track)
-        let boundaryXs = activeBoundaries.map { color, _ in
-            stableKnobCenter(for: color, in: drawingView) ?? track.minX
+        let boundaryXs = colors.dropLast().map { color -> CGFloat in
+            guard let slider = slider(for: color) ?? departure?.sliders[color], let knob = knobRect(of: slider) else { return track.minX }
+            return drawingView.convert(NSPoint(x: knob.midX, y: bounds.midY), from: self).x
         }.sorted()
         let segmentXs = [colorTrack.minX] + boundaryXs + [colorTrack.maxX]
-        let colors = configurationStorage.enabledColorsInOrder
         let displayedColors = axis == .used ? Array(colors.reversed()) : colors
         return displayedColors.enumerated().map { index, color in
             DebugColorTrackSegment(
