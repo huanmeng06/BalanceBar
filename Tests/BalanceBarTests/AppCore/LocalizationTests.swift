@@ -42,11 +42,12 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(SystemSettingsWording(systemLanguages: ["en-US"]).name(.alwaysAllow, language: .simplifiedChinese), "始终允许（Always Allow）")
     }
 
-    /// Names on macOS 27, whichever system runs the tests. The tables hold keys only,
-    /// so each system's names are BalanceBar's own translations.
+    /// Names on macOS 27, whichever system runs the tests. Other languages have empty
+    /// tables, so their system names are BalanceBar's own translations.
     private func macOS27Names(_ terms: [SystemSettingsWording.Term], system: AppLanguage, language: AppLanguage) -> [String] {
         let keys = ["Login Items & Extensions": "Login Items & Extensions", "Background App Activity": "Background App Activity"]
-        let table: [String: [String: Any]] = ["en": keys, system.resourceLocalization: system == .english ? keys : [:]]
+        var table: [String: [String: Any]] = [system.resourceLocalization: [:]]
+        table["en"] = keys
         let wording = SystemSettingsWording(systemLanguages: [system.resourceLocalization], loadTable: { _ in table })
         return terms.map { wording.name($0, language: language) }
     }
