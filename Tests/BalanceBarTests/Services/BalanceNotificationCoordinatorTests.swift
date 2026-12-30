@@ -935,6 +935,24 @@ final class BalanceNotificationCoordinatorTests: XCTestCase {
         XCTAssertNil(client.deliveries[0].categoryIdentifier)
     }
 
+    func testAlertStyleFollowsSystemSettings() throws {
+        XCTAssertEqual(Bundle(for: BalanceNotificationCoordinator.self).object(forInfoDictionaryKey: "NSUserNotificationAlertStyle") as? String,
+                       "alert", "new installs ask macOS for notifications that stay on screen")
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        client.style = .banner
+        let coordinator = BalanceNotificationCoordinator(client: client)
+        XCTAssertEqual(coordinator.alertStyle, .banner)
+        var changes = 0
+        coordinator.onPermissionStateChanged = { _ in changes += 1 }
+        client.style = .persistent
+        coordinator.refreshPermission()
+        XCTAssertEqual(coordinator.alertStyle, .persistent)
+        XCTAssertGreaterThan(changes, 0, "an open settings page must refresh")
+        client.status = .denied
+        coordinator.refreshPermission()
+        XCTAssertNil(coordinator.alertStyle)
+    }
+
     func testTestReminderRequiresAuthorizedPermission() {
         let client = FakeBalanceNotificationClient(status: .denied, requestResult: false)
         let coordinator = BalanceNotificationCoordinator(client: client)
@@ -1405,6 +1423,11 @@ final class FakeBalanceNotificationClient: BalanceNotificationClient {
 
     func authorizationStatus(completion: @escaping (BalanceNotificationPermissionState) -> Void) {
         completion(status)
+    }
+
+    var style = BalanceNotificationAlertStyle.persistent
+    func alertStyle(completion: @escaping (BalanceNotificationAlertStyle?) -> Void) {
+        completion(status == .authorized ? style : nil)
     }
 
     func requestAuthorization(completion: @escaping (Bool) -> Void) {

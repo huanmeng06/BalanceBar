@@ -191,6 +191,10 @@
     case notificationAgentSettings = "notifications.agent_settings"
     case notificationSendTest = "notifications.send_test"
     case notificationSendTestDetail = "notifications.send_test_detail"
+    case notificationPersistent = "notifications.persistent"
+    case notificationPersistentOn = "notifications.persistent_on"
+    case notificationPersistentBanner = "notifications.persistent_banner"
+    case notificationPersistentNone = "notifications.persistent_none"
     case notificationTestMissing = "notifications.test_missing"
     case notificationTestMissingDetail = "notifications.test_missing_detail"
     case notificationOpenFocusSettings = "notifications.open_focus_settings"
@@ -1042,6 +1046,7 @@
              .notificationPermission, .notificationReminderRules, .notificationAlert,
              .notificationAlertAgain, .notificationFiveHour, .notificationSevenDay,
              .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationSendTestDetail,
+             .notificationPersistent, .notificationPersistentOn, .notificationPersistentBanner, .notificationPersistentNone,
              .notificationTestMissing, .notificationTestMissingDetail, .notificationOpenFocusSettings,
              .notificationShowAccountEmail, .notificationShowAccountEmailDetail, .notificationBalanceClick,
              .notificationBalanceClickDetail, .notificationBalanceClickAgent, .notificationBalanceClickWebsite,

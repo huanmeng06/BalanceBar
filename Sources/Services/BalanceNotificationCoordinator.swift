@@ -8,9 +8,19 @@ enum BalanceNotificationPermissionState: Equatable {
     case denied
 }
 
+/// How long macOS shows this app's notifications. Only the user can change it, in System Settings.
+/// Info.plist asks for `persistent` as the initial choice.
+enum BalanceNotificationAlertStyle: String {
+    case off
+    case banner
+    case persistent
+}
+
 protocol BalanceNotificationClient: AnyObject {
     var onResponse: (([AnyHashable: Any], String) -> Void)? { get set }
     func authorizationStatus(completion: @escaping (BalanceNotificationPermissionState) -> Void)
+    /// Nil while macOS has not been asked for permission or refuses it.
+    func alertStyle(completion: @escaping (BalanceNotificationAlertStyle?) -> Void)
     func requestAuthorization(completion: @escaping (Bool) -> Void)
     func deliver(
         title: String,
@@ -73,6 +83,21 @@ final class SystemBalanceNotificationClient: NSObject, BalanceNotificationClient
                 state = .denied
             }
             completion(state)
+        }
+    }
+
+    func alertStyle(completion: @escaping (BalanceNotificationAlertStyle?) -> Void) {
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+                completion(nil)
+                return
+            }
+            switch settings.alertStyle {
+            case .alert: completion(.persistent)
+            case .banner: completion(.banner)
+            case .none: completion(.off)
+            @unknown default: completion(nil)
+            }
         }
     }
 
@@ -198,6 +223,7 @@ final class BalanceNotificationCoordinator {
     private let queue = DispatchQueue(label: "local.balancebar.notifications")
     private let queueKey = DispatchSpecificKey<Void>()
     private var permissionStateStorage: BalanceNotificationPermissionState = .unknown
+    private var alertStyleStorage: BalanceNotificationAlertStyle?
     private var snapshots: [SnapshotKey: (snapshot: Snapshot, providerName: String)] = [:]
     /// Providers whose latest refresh failed and only re-showed old data. Their
     /// stored real sample is kept for the next real refresh, but must not be
@@ -272,6 +298,8 @@ final class BalanceNotificationCoordinator {
         refreshPermission()
     }
 
+    var alertStyle: BalanceNotificationAlertStyle? { onQueue { alertStyleStorage } }
+
     var permissionState: BalanceNotificationPermissionState {
         onQueue { permissionStateStorage }
     }
@@ -328,7 +356,21 @@ final class BalanceNotificationCoordinator {
         queue.async(execute: work)
     }
 
+    /// The user may have changed the style in System Settings while the app was in the background.
+    private func refreshAlertStyle() {
+        client.alertStyle { [weak self] style in
+            guard let self else { return }
+            self.onQueue {
+                guard self.alertStyleStorage != style else { return }
+                self.alertStyleStorage = style
+                self.log("notification style read; style=\(style?.rawValue ?? "unavailable")")
+                self.notifyPermissionStateChanged(self.permissionStateStorage)
+            }
+        }
+    }
+
     func refreshPermission() {
+        refreshAlertStyle()
         client.authorizationStatus { [weak self] state in
             guard let self else { return }
             self.onQueue {
@@ -367,6 +409,7 @@ final class BalanceNotificationCoordinator {
                                 let next: BalanceNotificationPermissionState = granted ? .authorized : .denied
                                 self.permissionStateStorage = next
                                 self.notifyPermissionStateChanged(next)
+                                self.refreshAlertStyle()
                                 self.scheduleSettingsCheck()
                             }
                         }

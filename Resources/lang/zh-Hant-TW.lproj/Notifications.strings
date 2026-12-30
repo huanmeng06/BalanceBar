@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "提醒設定…";
 "notifications.test_title" = "這是一則測試提醒";
 "notifications.test_body" = "額度低於提醒線時，會像這樣出現在螢幕右上角。";
+"notifications.persistent" = "通知一直顯示";
+"notifications.persistent_on" = "通知會停留在螢幕上，直到你關閉它";
+"notifications.persistent_banner" = "現在幾秒後就會收起。在系統設定中將提示樣式改為「持續」（舊版 macOS 為「提示」）";
+"notifications.persistent_none" = "現在不會在螢幕上跳出。在系統設定中將提示樣式改為「持續」（舊版 macOS 為「提示」）";
 "notifications.send_test" = "傳送測試提醒";
 "notifications.send_test_detail" = "傳送一則範例通知，查看效果並確認系統允許 BalanceBar 顯示提醒";
 "notifications.test_missing" = "沒有收到提醒？";

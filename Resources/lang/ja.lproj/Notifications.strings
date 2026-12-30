@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "通知設定…";
 "notifications.test_title" = "テスト通知です";
 "notifications.test_body" = "利用枠が通知ラインを下回ると、このように画面右上に表示されます。";
+"notifications.persistent" = "通知を表示したままにする";
+"notifications.persistent_on" = "閉じるまで画面に表示されます。";
+"notifications.persistent_banner" = "数秒で消えます。システム設定で通知スタイルを「持続的」（以前のmacOSでは「通知パネル」）に変更してください。";
+"notifications.persistent_none" = "現在、画面に表示されません。システム設定で通知スタイルを「持続的」（以前のmacOSでは「通知パネル」）に変更してください。";
 "notifications.send_test" = "テスト通知を送信";
 "notifications.send_test_detail" = "通知の表示を確認し、BalanceBarの通知がシステムで許可されているかを確認するため、サンプルを送信します。";
 "notifications.test_missing" = "通知が届きませんか？";

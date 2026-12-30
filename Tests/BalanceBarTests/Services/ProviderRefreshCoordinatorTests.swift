@@ -3497,6 +3497,8 @@ private final class RecordingBalanceNotificationClient: BalanceNotificationClien
         completion(status)
     }
 
+    func alertStyle(completion: @escaping (BalanceNotificationAlertStyle?) -> Void) { completion(.persistent) }
+
     func requestAuthorization(completion: @escaping (Bool) -> Void) {
         completion(true)
     }

@@ -35,6 +35,8 @@
   <string>14.0</string>
   <key>LSMultipleInstancesProhibited</key>
   <true/>
+  <key>NSUserNotificationAlertStyle</key>
+  <string>alert</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>NSAppleEventsUsageDescription</key>

@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "Erinnerungseinstellungen…";
 "notifications.test_title" = "Dies ist eine Testbenachrichtigung";
 "notifications.test_body" = "Wenn ein Kontingent unter die Warnschwelle fällt, erscheint die Meldung so oben rechts.";
+"notifications.persistent" = "Mitteilungen eingeblendet lassen";
+"notifications.persistent_on" = "Sie bleiben sichtbar, bis du sie schließt.";
+"notifications.persistent_banner" = "Sie verschwinden nach einigen Sekunden. Wähle in den Systemeinstellungen den Hinweisstil „Dauerhaft“ (früher „Hinweise“).";
+"notifications.persistent_none" = "Sie erscheinen derzeit nicht auf dem Bildschirm. Wähle in den Systemeinstellungen den Hinweisstil „Dauerhaft“ (früher „Hinweise“).";
 "notifications.send_test" = "Testbenachrichtigung senden";
 "notifications.send_test_detail" = "Eine Beispielbenachrichtigung senden, um das Aussehen zu prüfen und zu bestätigen, dass BalanceBar Hinweise anzeigen darf.";
 "notifications.test_missing" = "Keine Benachrichtigung erhalten?";

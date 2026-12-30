@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "알림 설정…";
 "notifications.test_title" = "테스트 알림입니다";
 "notifications.test_body" = "할당량이 알림 기준 아래로 내려가면 화면 오른쪽 상단에 이런 알림이 표시됩니다.";
+"notifications.persistent" = "알림을 화면에 계속 표시";
+"notifications.persistent_on" = "닫을 때까지 화면에 표시됩니다.";
+"notifications.persistent_banner" = "몇 초 후 사라집니다. 시스템 설정에서 알림 스타일을 ‘지속적 표시’(이전 macOS는 ‘알림’)로 바꾸세요.";
+"notifications.persistent_none" = "현재 화면에 표시되지 않습니다. 시스템 설정에서 알림 스타일을 ‘지속적 표시’(이전 macOS는 ‘알림’)로 바꾸세요.";
 "notifications.send_test" = "테스트 알림 보내기";
 "notifications.send_test_detail" = "예시 알림을 보내 표시 방식을 확인하고 시스템에서 BalanceBar 알림을 허용했는지 확인합니다.";
 "notifications.test_missing" = "알림을 받지 못했나요?";

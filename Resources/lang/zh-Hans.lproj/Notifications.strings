@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "提醒设置…";
 "notifications.test_title" = "这是一条测试提醒";
 "notifications.test_body" = "额度低于提醒线时，会像这样出现在屏幕右上角。";
+"notifications.persistent" = "通知一直显示";
+"notifications.persistent_on" = "通知会停在屏幕上，直到你关掉它";
+"notifications.persistent_banner" = "现在几秒后就会收起。在系统设置里把提醒样式改成“持续”（旧版 macOS 叫“提醒”）";
+"notifications.persistent_none" = "现在不会在屏幕上弹出。在系统设置里把提醒样式改成“持续”（旧版 macOS 叫“提醒”）";
 "notifications.send_test" = "发送测试提醒";
 "notifications.send_test_detail" = "发一条示例通知，看看效果，也确认系统允许 BalanceBar 弹出提醒";
 "notifications.test_missing" = "没有收到提醒？";

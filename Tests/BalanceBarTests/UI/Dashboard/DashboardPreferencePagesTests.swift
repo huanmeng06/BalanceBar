@@ -9,6 +9,8 @@ private final class NumericTextFieldTestTarget: NSObject {
 final class DashboardNotificationTestClient: BalanceNotificationClient {
     var onResponse: (([AnyHashable: Any], String) -> Void)?
     let status: BalanceNotificationPermissionState
+    var style = BalanceNotificationAlertStyle.persistent
+    private(set) var openedSettings = 0
 
     init(status: BalanceNotificationPermissionState = .authorized) {
         self.status = status
@@ -18,13 +20,17 @@ final class DashboardNotificationTestClient: BalanceNotificationClient {
         completion(status)
     }
 
+    func alertStyle(completion: @escaping (BalanceNotificationAlertStyle?) -> Void) {
+        completion(status == .authorized ? style : nil)
+    }
+
     func requestAuthorization(completion: @escaping (Bool) -> Void) {
         completion(status == .authorized)
     }
 
     func deliver(title _: String, body _: String, identifier _: String, threadIdentifier _: String,
                  categoryIdentifier _: String?, userInfo _: [AnyHashable: Any]) {}
-    func openSettings() {}
+    func openSettings() { openedSettings += 1 }
 }
 
 @MainActor
@@ -185,6 +191,30 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(disabledRules.compactMap(\.quotaSliders).allSatisfy { !$0.firstSlider.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
     }
 
+    func testPersistentRowReportsTheSystemStyleAndLeadsToSystemSettings() throws {
+        let client = DashboardNotificationTestClient()
+        client.style = .banner
+        let (coordinator, pages) = try notificationPages(client: client)
+        let page = pages.make()
+        let row = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationPersistent.rawValue) as? SettingsRowView)
+        XCTAssertFalse(row.isHidden)
+        XCTAssertEqual(row.detailLabel.stringValue, tr(.notificationPersistentBanner))
+        let button = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
+        XCTAssertTrue(button.sendAction(button.action, to: button.target))
+        XCTAssertEqual(client.openedSettings, 1)
+
+        for (style, key) in [(BalanceNotificationAlertStyle.persistent, LocalizationKey.notificationPersistentOn), (.off, .notificationPersistentNone)] {
+            client.style = style
+            coordinator.refreshPermission()
+            pages.refresh()
+            waitForNotificationUpdates(coordinator)
+            XCTAssertEqual(row.detailLabel.stringValue, tr(key))
+        }
+        let (_, denied) = try notificationPages(permission: .denied)
+        let hidden = denied.make().settingsSearchTarget(LocalizationKey.notificationPersistent.rawValue)
+        XCTAssertTrue(hidden?.isHidden ?? true, "the permission banner already covers this")
+    }
+
     func testSendingATestReminderOffersFocusSettings() throws {
         var opened = 0
         let (coordinator, pages) = try notificationPages(openFocusSettings: { opened += 1; return true })
@@ -193,14 +223,14 @@ final class DashboardPreferencePagesTests: XCTestCase {
             .first { $0.titleLabel.stringValue == tr(.notificationTestMissing) })
         let section = try XCTUnwrap(SettingsSectionView.enclosing(row))
         XCTAssertTrue(row.isHidden, "nothing is missing before a test")
-        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, true])
+        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, false, true])
 
         let test = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationSendTest.rawValue))
         let send = try XCTUnwrap(descendants(of: test).compactMap { $0 as? NSButton }.first)
         XCTAssertTrue(send.sendAction(send.action, to: send.target))
         waitForNotificationUpdates(coordinator)
         XCTAssertFalse(row.isHidden)
-        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, false])
+        XCTAssertEqual(section.separators.map(\.isHidden), [false, false, false, false])
         let open = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
         XCTAssertTrue(open.sendAction(open.action, to: open.target))
         XCTAssertEqual(opened, 1)
@@ -720,6 +750,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
 
     private func notificationPages(
         permission: BalanceNotificationPermissionState = .authorized,
+        client: DashboardNotificationTestClient? = nil,
         providers: [ProviderChoice] = [],
         openCCSwitch: @escaping () -> Void = {},
         openFocusSettings: @escaping () -> Bool = { true }
@@ -727,7 +758,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let suite = "DashboardPreferencePagesTests.Notification.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: DashboardNotificationTestClient(status: permission))
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client ?? DashboardNotificationTestClient(status: permission))
         coordinator.setGlobalEnabled(true)
         let pages = DashboardNotificationPages(configuration: .init(
             coordinator: coordinator,

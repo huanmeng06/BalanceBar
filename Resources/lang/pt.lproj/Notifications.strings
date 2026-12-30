@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "Ajustes de avisos…";
 "notifications.test_title" = "Esta é uma notificação de teste";
 "notifications.test_body" = "Quando uma cota ficar abaixo do limite de aviso, ela aparecerá assim no canto superior direito.";
+"notifications.persistent" = "Manter notificações na tela";
+"notifications.persistent_on" = "Elas ficam na tela até você fechá-las.";
+"notifications.persistent_banner" = "Elas somem após alguns segundos. Nos Ajustes do Sistema, escolha o estilo de alerta Persistente (Alertas em macOS anteriores).";
+"notifications.persistent_none" = "Elas não aparecem na tela agora. Nos Ajustes do Sistema, escolha o estilo de alerta Persistente (Alertas em macOS anteriores).";
 "notifications.send_test" = "Enviar notificação de teste";
 "notifications.send_test_detail" = "Envie um exemplo para ver como aparece e confirmar que o sistema permite que o BalanceBar mostre avisos.";
 "notifications.test_missing" = "Não recebeu a notificação?";

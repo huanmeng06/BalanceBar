@@ -37,6 +37,7 @@ final class DashboardNotificationPages: NSObject {
     private weak var testNotificationButton: NSButton?
     /// macOS does not tell apps that a Focus hid a notification, so this shows after every test.
     private weak var testMissingRow: SettingsRowView?
+    private weak var persistentRow: SettingsRowView?
     private var testNotificationPermissionEnabled = false
     private var pauseTimer: Timer?
     private var applyGlobalRulesAlert: NSAlert?
@@ -77,9 +78,11 @@ final class DashboardNotificationPages: NSObject {
         coordinator.performAsync { [weak self, weak permissionBanner] in
             let denied = coordinator.permissionState == .denied
             let canSendTest = coordinator.permissionState == .authorized
+            let alertStyle = coordinator.alertStyle
             DispatchQueue.main.async { [weak self, weak permissionBanner] in
                 guard let self, let permissionBanner else { return }
                 permissionBanner.isHidden = !denied
+                self.showAlertStyle(alertStyle)
                 self.testNotificationPermissionEnabled = canSendTest
                 self.testNotificationButton?.isEnabled = canSendTest && coordinator.settings.globalEnabled
                 DashboardKeyViewLoop.invalidate(permissionBanner.window)
@@ -156,6 +159,7 @@ final class DashboardNotificationPages: NSObject {
         pauseMenu = nil
         testNotificationButton = nil
         testMissingRow = nil
+        persistentRow = nil
         applyScopeEnabled = nil
         providerBulkButton = nil
         providerDisclosureButton = nil
@@ -223,6 +227,14 @@ final class DashboardNotificationPages: NSObject {
             detail: tr(.notificationSendTestDetail),
             accessoryView: sendTest
         )
+        let changeStyle = NSButton(title: tr(.notificationOpenSystemSettings), target: self, action: #selector(openSystemSettings))
+        changeStyle.bezelStyle = .rounded
+        let persistent = SettingsRowView(
+            searchID: .notificationPersistent, title: tr(.notificationPersistent),
+            detail: tr(.notificationPersistentOn), accessoryView: changeStyle
+        )
+        persistentRow = persistent
+        showAlertStyle(coordinator.alertStyle)
         let openFocus = NSButton(title: tr(.notificationOpenFocusSettings), target: self, action: #selector(openFocusSettings))
         openFocus.bezelStyle = .rounded
         let testMissing = SettingsRowView(
@@ -253,7 +265,7 @@ final class DashboardNotificationPages: NSObject {
 
         sections.append(SettingsSectionView(searchID: .notificationPageTitle, title: "",
                                             contentViews: [globalRow, pause]))
-        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, testNotification, testMissing]))
+        sections.append(SettingsSectionView(title: "", contentViews: [emailRow, clickRow, persistent, testNotification, testMissing]))
         let ruleRows = [
             makeGlobalRule(resourceID: "five-hour", title: .notificationFiveHour, kind: .quotaPercent, settings: settings),
             makeGlobalRule(resourceID: "weekly", title: .notificationSevenDay, kind: .quotaPercent, settings: settings),
@@ -281,7 +293,7 @@ final class DashboardNotificationPages: NSObject {
         let agents = SettingsSectionView(searchID: .notificationAgentSettings, title: tr(.notificationAgentSettings), contentViews: rows)
         sections.append(agents)
         applyScopeEnabled = { [weak self] enabled in
-            [pause, emailRow, clickRow, testNotification, testMissing].forEach { $0.setDependencyEnabled(enabled) }
+            [pause, emailRow, clickRow, persistent, testNotification, testMissing].forEach { $0.setDependencyEnabled(enabled) }
             self?.updatePausePresentation()
             sendTest.isEnabled = enabled && self?.testNotificationPermissionEnabled == true
             rules.headingLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
@@ -737,6 +749,22 @@ final class DashboardNotificationPages: NSObject {
         coordinator.performAsync { coordinator.sendTestNotification() }
         testMissingRow?.isHidden = false
     }
+
+    /// An app can read this choice but not make it, so the row reports it and leads to System Settings
+    /// instead of pretending to be a switch.
+    private func showAlertStyle(_ style: BalanceNotificationAlertStyle?) {
+        guard let persistentRow else { return }
+        persistentRow.isHidden = style == nil
+        let detail: LocalizationKey
+        switch style {
+        case .persistent, nil: detail = .notificationPersistentOn
+        case .banner: detail = .notificationPersistentBanner
+        case .off: detail = .notificationPersistentNone
+        }
+        persistentRow.updateDetail(tr(detail))
+    }
+
+    @objc private func openSystemSettings() { coordinator.openSystemSettings() }
 
     @objc private func openFocusSettings() {
         if !configuration.openFocusSettings() { coordinator.openSystemSettings() }

@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "Réglages des alertes…";
 "notifications.test_title" = "Ceci est une alerte de test";
 "notifications.test_body" = "Lorsqu’un quota passe sous son seuil d’alerte, il s’affiche ainsi en haut à droite.";
+"notifications.persistent" = "Garder les notifications à l’écran";
+"notifications.persistent_on" = "Elles restent affichées jusqu’à ce que vous les fermiez.";
+"notifications.persistent_banner" = "Elles disparaissent après quelques secondes. Dans Réglages Système, choisissez le style d’alerte Persistante (Alertes sur les anciens macOS).";
+"notifications.persistent_none" = "Elles ne s’affichent pas à l’écran. Dans Réglages Système, choisissez le style d’alerte Persistante (Alertes sur les anciens macOS).";
 "notifications.send_test" = "Envoyer une alerte de test";
 "notifications.send_test_detail" = "Envoyer un exemple pour voir son apparence et vérifier que le système autorise BalanceBar à afficher des alertes.";
 "notifications.test_missing" = "Vous n’avez pas reçu l’alerte ?";

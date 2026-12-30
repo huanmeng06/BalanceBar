@@ -85,6 +85,10 @@
 "notifications.action_open_settings" = "Reminder settings…";
 "notifications.test_title" = "This is a test notification";
 "notifications.test_body" = "When a quota falls below its reminder line, it will appear in the top-right corner like this.";
+"notifications.persistent" = "Keep notifications on screen";
+"notifications.persistent_on" = "They stay on screen until you close them.";
+"notifications.persistent_banner" = "They disappear after a few seconds. In System Settings, set the alert style to Persistent (Alerts on older macOS).";
+"notifications.persistent_none" = "They don’t appear on screen now. In System Settings, set the alert style to Persistent (Alerts on older macOS).";
 "notifications.send_test" = "Send test notification";
 "notifications.send_test_detail" = "Send an example notification to see how it looks and confirm that BalanceBar can show alerts.";
 "notifications.test_missing" = "Didn’t get the reminder?";
