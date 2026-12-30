@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Bei der Anmeldung öffnen";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "BalanceBar nach der Anmeldung am Mac automatisch starten";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Erlaube BalanceBar unter Systemeinstellungen > Allgemein > Anmeldeobjekte";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "„Bei der Anmeldung öffnen“ konnte nicht aktualisiert werden. Prüfe Systemeinstellungen > Allgemein > Anmeldeobjekte und versuche es erneut.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Erlaube BalanceBar unter Systemeinstellungen > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "„Bei der Anmeldung öffnen“ konnte nicht aktualisiert werden. Prüfe Systemeinstellungen > %1$@ > %2$@ und versuche es erneut.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Der Status des Anmeldeobjekts kann nicht gelesen werden";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Einstellungen öffnen";
 "dashboard.general.and.refresh.pages.startup" = "Start";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "BalanceBar starten, ohne das Hauptfenster zu öffnen";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Mit ChatGPT starten";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Wenn BalanceBar noch nicht läuft, wird es beim Start von ChatGPT automatisch gestartet";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Aktiviere BalanceBar unter Systemeinstellungen > Allgemein > Anmeldeobjekte > App-Hintergrundaktivität";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "„Mit ChatGPT starten“ konnte nicht aktualisiert werden. Überprüfe Systemeinstellungen > Allgemein > Anmeldeobjekte und versuche es erneut.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Aktiviere BalanceBar unter Systemeinstellungen > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "„Mit ChatGPT starten“ konnte nicht aktualisiert werden. Überprüfe Systemeinstellungen > %1$@ > %2$@ und versuche es erneut.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Der Status des ChatGPT-Startdienstes kann nicht gelesen werden";
+"system_settings.term_general" = "Allgemein";
+"system_settings.term_login_items_and_extensions" = "Anmeldeobjekte & Erweiterungen";
+"system_settings.term_login_items" = "Anmeldeobjekte";
+"system_settings.term_background_app_activity" = "App-Hintergrundaktivitäten";
+"system_settings.term_app_background_activity" = "App-Hintergrundaktivität";
+"system_settings.term_always_allow" = "Immer erlauben";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Aktueller Anbieter: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@: %2$@";
@@ -695,7 +701,7 @@
 "claude.account.signed_out" = "Anmeldung abgelaufen";
 "claude.account.credentials_unreadable" = "Anmeldung nicht lesbar";
 "claude.account.no_subscription_account" = "Kein Abo-Konto";
-"claude.refresh.credentials_unreadable" = "Die Claude-Code-Anmeldung kann nicht aus dem Schlüsselbund gelesen werden. Klicke auf „Jetzt aktualisieren“ und wähle im erscheinenden Schlüsselbund-Dialog „Immer erlauben“.";
+"claude.refresh.credentials_unreadable" = "Die Claude-Code-Anmeldung kann nicht aus dem Schlüsselbund gelesen werden. Klicke auf „Jetzt aktualisieren“ und wähle im erscheinenden Schlüsselbund-Dialog „%1$@“.";
 "claude.refresh.no_subscription_account" = "Kein Claude-Abo-Konto gefunden. Mit einem API-Schlüssel angemeldetes Claude Code hat kein Abo-Kontingent; andernfalls führe claude im Terminal aus, um dich anzumelden.";
 "claude.login_prompt.title" = "Claude-Anmeldung abgelaufen; ältere Daten";
 "claude.login_prompt.title_live" = "Claude abgemeldet; Abruf pausiert";

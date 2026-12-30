@@ -70,7 +70,13 @@ final class ProviderRefreshCoordinatorTests: XCTestCase {
         )
         XCTAssertEqual(
             ProviderRefreshCoordinator.claudeFailureReason(.credentialsUnreadable),
-            tr(.keyClaudeRefreshCredentialsUnreadable)
+            tr(.keyClaudeRefreshCredentialsUnreadable, arguments: [SystemSettingsWording.current.name(.alwaysAllow)])
+        )
+        // An explicit language reaches the button's name as well as the sentence.
+        XCTAssertEqual(
+            ProviderRefreshCoordinator.claudeFailureReason(.credentialsUnreadable, language: .japanese),
+            tr(.keyClaudeRefreshCredentialsUnreadable,
+               arguments: [SystemSettingsWording.current.name(.alwaysAllow, language: .japanese)], language: .japanese)
         )
         XCTAssertEqual(
             ProviderRefreshCoordinator.claudeFailureReason(.noAccount),
