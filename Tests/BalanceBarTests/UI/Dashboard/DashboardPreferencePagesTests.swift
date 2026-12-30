@@ -11593,6 +11593,7 @@ extension DashboardPreferencePagesTests {
         let cityMenuCount = combo.menu?.items.count ?? 0
         combo.apply(.fixedOffset(minutes: 0))
         XCTAssertNil(combo.selectedItem)
+        XCTAssertEqual(combo.title, TimeZoneCityCatalog.displayTitle(for: .fixedOffset(minutes: 0)))
         XCTAssertTrue(combo.isEnabled)
         XCTAssertEqual(combo.menu?.items.count, cityMenuCount)
         XCTAssertFalse(combo.menu?.items.contains { ($0.representedObject as? String)?.hasPrefix("UTC") == true } ?? true)

@@ -872,6 +872,70 @@ final class SettingsSectionViewTests: XCTestCase {
                              "a long footnote must occupy several lines")
     }
 
+    func testPopUpButtonShowsOnlyTheArrowUntilHoveredOrOpened() throws {
+        for controlSize in [NSControl.ControlSize.regular, .small] {
+            let popup = HoverBezelPopUpButton(frame: .zero, pullsDown: false)
+            popup.controlSize = controlSize
+            popup.addItems(withTitles: ["A", "B"])
+            popup.frame = NSRect(x: 40, y: 40, width: 200, height: popup.fittingSize.height)
+            let window = makeTestWindow(width: 320)
+            window.contentView?.addSubview(popup)
+            defer { window.orderOut(nil) }
+            let inside = NSPoint(x: popup.frame.midX, y: popup.frame.midY)
+            let outside = NSPoint(x: 5, y: 5)
+            let titleRect = try XCTUnwrap(popup.cell as? NSPopUpButtonCell).titleRect(forBounds: popup.bounds)
+
+            func assertBezel(_ visible: Bool, _ state: String) throws {
+                XCTAssertEqual(popup.showsFullBezel, visible, state)
+                let image = try XCTUnwrap(popup.bitmapImageRepForCachingDisplay(in: popup.bounds))
+                popup.cacheDisplay(in: popup.bounds, to: image)
+                let scale = CGFloat(image.pixelsWide) / popup.bounds.width
+                func alpha(_ x: CGFloat) throws -> CGFloat {
+                    try XCTUnwrap(image.colorAt(x: Int(x * scale), y: image.pixelsHigh / 2)).alphaComponent
+                }
+                XCTAssertEqual(try alpha(20) > 0, visible, "\(state): bezel far from the arrow")
+                XCTAssertGreaterThan(try alpha(popup.bounds.maxX - 13), 0, "\(state): arrow")
+                XCTAssertEqual((popup.cell as? NSPopUpButtonCell)?.titleRect(forBounds: popup.bounds), titleRect, state)
+            }
+
+            try assertBezel(false, "idle")
+            popup.updateHover(at: inside)
+            try assertBezel(true, "hovered")
+            popup.updateHover(at: outside)
+            try assertBezel(false, "left")
+
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+            try assertBezel(false, "another menu opened")
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: popup.menu)
+            try assertBezel(true, "menu opened")
+            NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: popup.menu)
+            try assertBezel(false, "menu closed")
+
+            popup.updateHover(at: inside)
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            try assertBezel(false, "window resigned key")
+
+            popup.updateHover(at: inside)
+            popup.isHidden = true
+            popup.isHidden = false
+            try assertBezel(false, "page hidden")
+
+            popup.isEnabled = false
+            popup.updateHover(at: inside)
+            try assertBezel(false, "disabled")
+        }
+    }
+
+    func testEveryPopUpEntryPointUsesTheHoverBezelStyle() throws {
+        let made = DashboardSettingsComponents.makePopUpButton(
+            items: [.init(title: "A", representedObject: nil)], target: nil, action: nil
+        )
+        XCTAssertTrue(made is HoverBezelPopUpButton)
+        let viewer = DashboardLogsPage().makeViewer()
+        XCTAssertNotNil(descendants(of: viewer).first { $0 is HoverBezelPopUpButton })
+        XCTAssertTrue(DashboardTimeZoneComboBox.self is HoverBezelPopUpButton.Type)
+    }
+
     private func descendants(of view: NSView) -> [NSView] {
         view.subviews + view.subviews.flatMap(descendants)
     }

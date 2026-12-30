@@ -24,7 +24,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         case multiple(Int)
         case entry(Int, DashboardLogFilter)
     }
-    private let levelPicker = NSPopUpButton()
+    private let levelPicker = HoverBezelPopUpButton(frame: .zero, pullsDown: false)
     private let search = DashboardLogSearchField()
     private let count = DashboardLogCountLabel(labelWithString: "")
     private let infoBadge = DashboardLogInfoBadge()

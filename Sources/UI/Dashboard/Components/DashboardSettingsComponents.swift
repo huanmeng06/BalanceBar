@@ -1635,9 +1635,118 @@ final class DashboardSettingsPageView: NSView {
     override var isFlipped: Bool { true }
 }
 
+/// Pop-up button styled like System Settings: at rest only the title and a round
+/// arrow are visible; the full bezel appears while hovered, pressed or open.
+class HoverBezelPopUpButton: NSPopUpButton {
+    private(set) var isHovered = false {
+        didSet { if isHovered != oldValue { needsDisplay = true } }
+    }
+    private(set) var isMenuOpen = false {
+        didSet { if isMenuOpen != oldValue { needsDisplay = true } }
+    }
+    private var hoverTrackingArea: NSTrackingArea?
+
+    var showsFullBezel: Bool {
+        isEnabled && (isHovered || isMenuOpen || isHighlighted)
+    }
+
+    override class var cellClass: AnyClass? {
+        get { HoverBezelPopUpButtonCell.self }
+        set {}
+    }
+
+    override init(frame: NSRect, pullsDown: Bool) {
+        super.init(frame: frame, pullsDown: pullsDown)
+        // Wide buttons would otherwise leave the title far from the arrow once
+        // the bezel is gone.
+        alignment = .right
+        // Menu notifications cover mouse, keyboard and VoiceOver alike, and
+        // leave `menu.delegate` free for subclasses.
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(menuTrackingChanged(_:)),
+                           name: NSMenu.didBeginTrackingNotification, object: nil)
+        center.addObserver(self, selector: #selector(menuTrackingChanged(_:)),
+                           name: NSMenu.didEndTrackingNotification, object: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow], owner: self)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+        // Scrolling moves the button without any mouse event.
+        refreshHover()
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseMoved(with event: NSEvent) { updateHover(at: event.locationInWindow) }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        isHovered = false
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            if let window { center.removeObserver(self, name: name, object: window) }
+            if let newWindow {
+                center.addObserver(self, selector: #selector(refreshHover), name: name, object: newWindow)
+            }
+        }
+        isHovered = false
+    }
+
+    @objc private func refreshHover() {
+        guard let window, window.isKeyWindow else {
+            isHovered = false
+            return
+        }
+        updateHover(at: window.mouseLocationOutsideOfEventStream)
+    }
+
+    /// `point` is in window coordinates. Hit-testing from the frame view also
+    /// rejects buttons scrolled out of view or under the toolbar.
+    func updateHover(at point: NSPoint) {
+        isHovered = window?.contentView?.superview?.hitTest(point)?.isDescendant(of: self) == true
+    }
+
+    @objc private func menuTrackingChanged(_ notification: Notification) {
+        guard let menu, notification.object as? NSMenu === menu else { return }
+        isMenuOpen = notification.name == NSMenu.didBeginTrackingNotification
+        if !isMenuOpen { refreshHover() }
+    }
+}
+
+/// At rest, reveals only the part of the system bezel around the arrow, so the
+/// arrow keeps the system's position, colors and disabled look in every state.
+private final class HoverBezelPopUpButtonCell: NSPopUpButtonCell {
+    override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {
+        guard (controlView as? HoverBezelPopUpButton)?.showsFullBezel == false else {
+            super.drawBezel(withFrame: frame, in: controlView)
+            return
+        }
+        // Measured from SwiftUI's grouped-form Picker on macOS 27.
+        let width: CGFloat = controlSize == .small ? 16 : 20
+        let height = min(20, frame.height)
+        let arrow = NSRect(x: frame.maxX - 3.5 - width, y: frame.midY - height / 2, width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: arrow, xRadius: width / 2, yRadius: width / 2).addClip()
+        super.drawBezel(withFrame: frame, in: controlView)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
 /// NSPopUpButton changes the selected item on scroll-wheel. Language must not
 /// persist unless the user actually chose a menu item.
-final class DashboardSettingsPopUpButton: NSPopUpButton {
+final class DashboardSettingsPopUpButton: HoverBezelPopUpButton {
     var ignoresScrollWheel = false
 
     override func scrollWheel(with event: NSEvent) {
