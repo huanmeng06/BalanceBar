@@ -130,6 +130,26 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.evaluate(f, feed, ai=ai)['observation']['diagnostic'], 'source_text_conflict')
         ai.assert_not_called()
 
+    def test_truncated_summary_keeps_structured_time(self):
+        # The site cuts `summary` at 200 characters; blank lines leave fewer once collapsed.
+        body = 'Happy holidays!\n\n' + 'Thanks for building with us. ' * 8 + '\n\nReset by midnight PST'
+        summary = body[:200]
+        self.assertLess(len(' '.join(summary.split())), 200)
+        cases = [('cut', summary, 'structured'),
+                 ('whitespace', ' '.join(body.split()), 'structured'),
+                 ('edited', summary.replace('building', 'working', 1), 'source_text_conflict'),
+                 ('short', body[:199], 'source_text_conflict'),
+                 ('not text', 200, 'source_text_conflict')]
+        for name, value, diagnostic in cases:
+            with self.subTest(name):
+                f, feed = inputs(body)
+                f['official_signal'].update(summary=value, window={'target_at': '2026-10-25T07:00:00Z'})
+                ai = Mock(side_effect=AssertionError('must not call AI'))
+                result = self.evaluate(f, feed, ai=ai)
+                self.assertEqual(result['observation']['diagnostic'], diagnostic)
+                self.assertEqual(result['status'], 'deadline' if diagnostic == 'structured' else 'uncertain')
+                self.assertEqual(result['signal']['text'], body)
+
     def test_nested_or_unknown_context_is_incomplete(self):
         for extra in [{'is_reply': True}, {'is_reply': None}]:
             raw = post(**extra)

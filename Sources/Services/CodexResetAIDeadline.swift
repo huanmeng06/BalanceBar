@@ -17,6 +17,9 @@ struct CodexResetAIDeadline: Codable, Equatable {
     /// damaged data that could overflow the countdown.
     private static let validTimestamps: Range<TimeInterval> = 1_000_000_000..<10_000_000_000
 
+    /// Observed length of a `summary` the website cut off; it documents none.
+    private static let truncatedSummaryLength = 200
+
     init?(postID: String, postText: String, deadlineAt: Date) {
         let text = Self.normalized(postText)
         guard !postID.isEmpty, !text.isEmpty,
@@ -53,9 +56,17 @@ struct CodexResetAIDeadline: Codable, Equatable {
 
     func matches(_ signal: CodexResetOfficialSignal) -> Bool {
         guard signal.postID == postID,
-              let text = signal.postText, Self.normalized(text) == postText,
+              let summary = signal.postText, isSummarized(by: summary),
               let publishedAt = signal.publishedAt else { return false }
         return deadlineAt > publishedAt
+    }
+
+    /// Same text, or its cut-off start. The service applies the same rule (its README, Contract).
+    /// Counts and compares Unicode scalars, because the cut may fall inside a composed character.
+    private func isSummarized(by summary: String) -> Bool {
+        let text = Self.normalized(summary)
+        return text == postText || (summary.unicodeScalars.count >= Self.truncatedSummaryLength
+            && postText.unicodeScalars.starts(with: text.unicodeScalars))
     }
 
     private static func normalized(_ text: String) -> String {

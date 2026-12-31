@@ -7,11 +7,20 @@ import XCTest
 enum CodexResetAIDeadlineFixture {
     static let postID = "2136995950824673692"
     static let text = "Plus reset got a bit stuck, but done now. Tomorrow there is another one to celebrate the holidays. Lands by 4pm PST. https://t.co/kNRVie2zPr"
+    /// Issue #787: the website cuts `summary` at 200 characters. Blank lines leave fewer than
+    /// 200 once collapsed.
+    static let longText = "Happy holidays!\n\n" + String(repeating: "Thanks for building with us. ", count: 8)
+        + "\n\nReset lands tomorrow by 4pm PST"
     static let deadline = date("2026-12-28T00:00:00Z")
     /// After the service result's own `valid_until` (20:32:08Z).
     static let now = date("2026-12-27T22:00:00Z")
 
     static func date(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+
+    /// Cuts by Unicode scalar, so the cut may fall inside a composed character.
+    static func summary(of text: String, length: Int = 200) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.prefix(length)))
+    }
 
     static func forecast(postID: String? = postID, text: String = text, window: [String: Any]? = nil,
                          signal: Bool = true) -> Data {
@@ -131,6 +140,32 @@ final class CodexResetAIDeadlineTests: XCTestCase {
         XCTAssertEqual(resolve(service: Fixture.service(text: spaced)).officialSignal?.targetAt, Fixture.deadline)
         XCTAssertEqual(resolve(forecast: Fixture.forecast(text: spaced), service: Fixture.service()).officialSignal?.targetAt,
             Fixture.deadline)
+    }
+
+    func testTruncatedSummaryTakesDeadlineOfSamePost() {
+        let summary = Fixture.summary(of: Fixture.longText)
+        XCTAssertLessThan(summary.split(whereSeparator: \.isWhitespace).joined(separator: " ").unicodeScalars.count, 200)
+        // The 200th scalar is the first of the three people in one family emoji.
+        let emojiText = String(repeating: "a", count: 199) + "👨‍👩‍👧 reset lands by 4pm PST"
+
+        for (name, text) in [("blank lines", Fixture.longText), ("inside an emoji", emojiText)] {
+            let result = resolve(forecast: Fixture.forecast(text: Fixture.summary(of: text)), service: Fixture.service(text: text))
+            XCTAssertEqual(result.officialSignal?.targetAt, Fixture.deadline, name)
+        }
+    }
+
+    func testSummaryThatIsNotACutOfSamePostIsRejected() {
+        let summary = Fixture.summary(of: Fixture.longText)
+        let rejected = [
+            ("other post", Fixture.forecast(postID: "2136995950824673693", text: summary)),
+            ("edited", Fixture.forecast(text: summary.replacingOccurrences(of: "building", with: "working"))),
+            ("short", Fixture.forecast(text: Fixture.summary(of: Fixture.longText, length: 199)))
+        ]
+        for (name, forecast) in rejected {
+            let result = resolve(forecast: forecast, service: Fixture.service(text: Fixture.longText))
+            XCTAssertNotNil(result.officialSignal, name)
+            XCTAssertNil(result.officialSignal?.targetAt, name)
+        }
     }
 
     func testStructuredWebsiteTimeWinsOverAIDeadline() throws {
