@@ -34,10 +34,24 @@ invalid JSON or exceeded freshness as unavailable. Do not display `0m` forever.
 **Exception to `valid_until`:** it exists so that a withdrawn or replaced post
 cannot keep an old countdown alive. A client that itself reads the current
 `official_signal` from codex-reset.com may ignore `valid_until` while
-`signal.post_id` equals the current `tweet_id` and `signal.text` equals the current
-`summary` (ignoring only leading, trailing and repeated whitespace). It must drop
-the deadline as soon as either differs or the signal is gone. Every other consumer
-must still honor `valid_until`; all other requirements above apply to both.
+`signal.post_id` equals the current `tweet_id` and `signal.text` matches the current
+`summary`. It must drop the deadline as soon as either differs or the signal is
+gone. Every other consumer must still honor `valid_until`; all other requirements
+above apply to both.
+
+**Matching `summary`:** the site may cut a long post's `summary` without marking it
+(observed: the first 200 characters, undocumented), while `signal.text` is the full
+post. In both, collapse runs of code points with the Unicode `White_Space` property to
+one space and trim the ends. A `summary` that is then empty never matches. Otherwise
+they match when either:
+
+- they are equal code point by code point, without Unicode normalization; or
+- the original `summary`, counted **before** collapsing, has at least 200 Unicode
+  code points and the collapsed `summary` is a code-point prefix of the collapsed text.
+
+Anything else is a mismatch, including a shorter `summary` that is only a prefix. The
+service applies the same rule before it trusts `official_signal.window`. An edit after
+the cut cannot be detected from `summary`.
 
 All non-deadline states have `deadline_at=null`. `approximate_window` currently
 preserves only its classification, **no invented numerical range**. Text is

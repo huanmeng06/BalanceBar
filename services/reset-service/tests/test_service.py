@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from main import run
 from runtime import Analyzer, GitHubState, HTTP, Retryable, atomic_json, empty_state, validate_state
 from service import (Invalid, candidates, checked_deadline, document, encode, evaluate,
-                     instant, interpret, iso, local_instant, normalize, validate_public)
+                     instant, interpret, iso, local_instant, normalize, summarizes, validate_public)
 
 FIXTURES = json.loads((Path(__file__).parent / 'fixtures/posts.json').read_text())
 NOW = instant('2026-10-25T05:50:00Z')
@@ -129,6 +129,33 @@ class ServiceTests(unittest.TestCase):
         ai = Mock(side_effect=AssertionError())
         self.assertEqual(self.evaluate(f, feed, ai=ai)['observation']['diagnostic'], 'source_text_conflict')
         ai.assert_not_called()
+
+    def test_truncated_summary_keeps_structured_time(self):
+        # The site cuts `summary` at 200 characters; blank lines leave fewer once collapsed.
+        body = 'Happy holidays!\n\n' + 'Thanks for building with us. ' * 8 + '\n\nReset by midnight PST'
+        summary = body[:200]
+        self.assertLess(len(' '.join(summary.split())), 200)
+        cases = [('cut', summary, 'structured'),
+                 ('whitespace', ' '.join(body.split()), 'structured'),
+                 ('edited', summary.replace('building', 'working', 1), 'source_text_conflict'),
+                 ('short', body[:199], 'source_text_conflict'),
+                 ('blank', ' ' * 200, 'source_text_conflict'),
+                 ('not text', 200, 'source_text_conflict')]
+        for name, value, diagnostic in cases:
+            with self.subTest(name):
+                f, feed = inputs(body)
+                f['official_signal'].update(summary=value, window={'target_at': '2026-10-25T07:00:00Z'})
+                ai = Mock(side_effect=AssertionError('must not call AI'))
+                result = self.evaluate(f, feed, ai=ai)
+                self.assertEqual(result['observation']['diagnostic'], diagnostic)
+                self.assertEqual(result['status'], 'deadline' if diagnostic == 'structured' else 'uncertain')
+                self.assertEqual(result['signal']['text'], body)
+
+    def test_summary_matching_cases_shared_with_app(self):
+        # CodexResetAIDeadlineTests.swift reads the same file, so both sides keep one rule.
+        for case in json.loads((Path(__file__).parent / 'fixtures/summary_matching.json').read_text()):
+            with self.subTest(case['name']):
+                self.assertEqual(summarizes(case['summary'], case['text']), case['matches'])
 
     def test_nested_or_unknown_context_is_incomplete(self):
         for extra in [{'is_reply': True}, {'is_reply': None}]:

@@ -6128,6 +6128,7 @@ extension ProviderRefreshCoordinatorTests {
 
     func testWithdrawnOrEditedPostDropsSavedDeadline() throws {
         for forecast in [AIFixture.forecast(signal: false),
+                         AIFixture.forecast(text: String(repeating: " ", count: 200)),
                          AIFixture.forecast(text: AIFixture.text.replacingOccurrences(of: "4pm", with: "6pm"))] {
             let store = makeAIDeadlineStore()
             try adoptAIDeadline(into: store)
@@ -6156,6 +6157,22 @@ extension ProviderRefreshCoordinatorTests {
             XCTAssertEqual(store.load()?.deadlineAt, AIFixture.deadline)
             coordinator.stop()
         }
+    }
+
+    func testTruncatedSummaryAdoptsDeadlineAndKeepsItAfterRestart() throws {
+        let store = makeAIDeadlineStore()
+        let service = AIFixture.service(text: AIFixture.longText)
+        // The second launch gets nothing from the service and relies on the saved deadline.
+        for (service, renders) in [(service, 3), (AIFixture.serviceError, 2)] {
+            let fixture = aiDeadlineFixture(service: service)
+            fixture.update { $0.forecast = AIFixture.forecast(text: AIFixture.summary(of: AIFixture.longText)) }
+            let coordinator = try observationCoordinator(fixture, store: observationStore(), aiDeadlineStore: store,
+                clock: TestClock(date: AIFixture.now))
+            let result = try observationRefresh(coordinator, fixture: fixture, renders: renders).resetForecast
+            XCTAssertEqual(result.officialSignal?.targetAt, AIFixture.deadline)
+            coordinator.stop()
+        }
+        XCTAssertEqual(store.load(), CodexResetAIDeadline.parse(data: service))
     }
 
     func testRestartNeverShowsOldDeadlineForNewPost() throws {

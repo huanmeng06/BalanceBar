@@ -12,6 +12,9 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 SOURCE = "https://codex-reset.com/"
 MAX_TEXT = 6000
 POLICY = "pacific-local-v1"
+TRUNCATED_SUMMARY = 200  # observed length of a cut `summary`; undocumented upstream
+# Unicode White_Space, as in the app. str.split() would also drop U+001C-U+001F.
+WHITE_SPACE = re.compile("[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
 
 
 class Invalid(ValueError):
@@ -53,6 +56,14 @@ def post_id(value):
     return value
 
 
+def summarizes(summary, body):
+    """Same text, or its cut-off start. The app applies the same rule (README, Contract)."""
+    if not isinstance(summary, str):
+        return False
+    short, full = (WHITE_SPACE.sub(" ", value).strip(" ") for value in (summary, body))
+    return short != "" and (short == full or (len(summary) >= TRUNCATED_SUMMARY and full.startswith(short)))
+
+
 def normalize(raw, posts, official=False):
     pid = post_id(raw.get("tweet_id", raw.get("id")))
     item = posts.get(pid, raw)
@@ -82,7 +93,7 @@ def normalize(raw, posts, official=False):
     # Source timestamps/context and policy belong to the interpretation identity too.
     signal["version"] = digest({"signal": signal, "policy": POLICY})
     return {"signal": signal, "official": official, "window": raw.get("window"),
-            "source_conflict": official and raw.get("summary") is not None and raw["summary"] != body}
+            "source_conflict": official and raw.get("summary") is not None and not summarizes(raw["summary"], body)}
 
 
 TIME_HINT = re.compile(r"\b(midnight|tomorrow|today|within|before|by|landing|lands|am|pm)\b", re.I)
