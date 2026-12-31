@@ -928,6 +928,32 @@ final class SettingsSectionViewTests: XCTestCase {
         }
     }
 
+    func testScrollingAPopUpButtonAwayFromThePointerClearsItsHover() throws {
+        let popup = HoverBezelPopUpButton(frame: NSRect(x: 40, y: 300, width: 200, height: 24), pullsDown: false)
+        popup.addItems(withTitles: ["A", "B"])
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 800))
+        document.addSubview(popup)
+        scroll.documentView = document
+        let window = makeTestWindow(width: 320)
+        window.contentView?.addSubview(scroll)
+        ApplicationWindowPresentation.presentInBackground(window)
+        defer { window.orderOut(nil) }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 220))
+        let pointer = popup.convert(NSPoint(x: popup.activeRect.midX, y: popup.activeRect.midY), to: nil)
+        popup.updateHover(at: pointer)
+        XCTAssertTrue(popup.showsFullBezel)
+
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: NSClipView())
+        XCTAssertTrue(popup.showsFullBezel, "another scroll view must not affect this button")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 252))
+
+        XCTAssertTrue(scroll.contentView.bounds.contains(popup.frame), "the button must stay visible")
+        XCTAssertFalse(popup.bounds.contains(popup.convert(pointer, from: nil)))
+        XCTAssertFalse(popup.isHovered)
+        XCTAssertFalse(popup.showsFullBezel)
+    }
+
     func testPopUpButtonActiveAreaHugsTheSelectedTitle() {
         let popup = HoverBezelPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 24), pullsDown: false)
         popup.addItems(withTitles: ["Short", "A much longer option"])

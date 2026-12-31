@@ -1679,6 +1679,10 @@ class HoverBezelPopUpButton: NSPopUpButton {
                            name: NSMenu.didBeginTrackingNotification, object: nil)
         center.addObserver(self, selector: #selector(menuTrackingChanged(_:)),
                            name: NSMenu.didEndTrackingNotification, object: nil)
+        // Scrolling moves the button without a mouse event or a tracking-area
+        // update. Filtering by ancestry stays correct when the page is rehosted.
+        center.addObserver(self, selector: #selector(boundsChanged(_:)),
+                           name: NSView.boundsDidChangeNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -1695,7 +1699,6 @@ class HoverBezelPopUpButton: NSPopUpButton {
             options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow], owner: self)
         addTrackingArea(area)
         hoverTrackingArea = area
-        // Scrolling moves the button without any mouse event.
         refreshHover()
     }
 
@@ -1731,7 +1734,13 @@ class HoverBezelPopUpButton: NSPopUpButton {
     /// `point` is in window coordinates. Hit-testing from the frame view also
     /// rejects buttons scrolled out of view or under the toolbar.
     func updateHover(at point: NSPoint) {
-        isHovered = window?.contentView?.superview?.hitTest(point)?.isDescendant(of: self) == true
+        isHovered = bounds.contains(convert(point, from: nil))
+            && window?.contentView?.superview?.hitTest(point)?.isDescendant(of: self) == true
+    }
+
+    @objc private func boundsChanged(_ notification: Notification) {
+        guard let clip = notification.object as? NSClipView, isDescendant(of: clip) else { return }
+        refreshHover()
     }
 
     @objc private func menuTrackingChanged(_ notification: Notification) {
