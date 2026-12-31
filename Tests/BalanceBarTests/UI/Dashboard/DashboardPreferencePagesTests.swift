@@ -4991,7 +4991,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(editedModes, [.used, .used, .used])
     }
 
-    func testQuotaColorEditControlsFitNarrowGermanAndRussianLayouts() throws {
+    func testQuotaColorEditControlsMoveBelowTheTextInNarrowGermanAndRussianLayouts() throws {
         let previousLanguage = AppLanguage.selected
         defer { AppLanguage.selected = previousLanguage }
         let suite = "DashboardPreferencePagesTests.QuotaColorWidth.\(UUID().uuidString)"
@@ -5029,7 +5029,14 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 let detailFrame = detail.convert(detail.bounds, to: row)
                 let pickerFrame = picker.convert(picker.bounds, to: row)
                 let resetFrame = reset.convert(reset.bounds, to: row)
-                XCTAssertLessThan(detailFrame.maxX, pickerFrame.minX)
+                let sliderFrame = slider.convert(slider.bounds, to: row)
+                if window.frame.width == 516 {
+                    XCTAssertGreaterThan(detailFrame.minY, pickerFrame.maxY)
+                    XCTAssertGreaterThan(detailFrame.width, 400)
+                } else {
+                    XCTAssertLessThan(detailFrame.maxX, pickerFrame.minX)
+                }
+                XCTAssertGreaterThan(pickerFrame.minY, sliderFrame.maxY)
                 XCTAssertEqual(resetFrame.minX - pickerFrame.maxX, 8, accuracy: 1)
                 XCTAssertEqual(resetFrame.maxX, row.bounds.maxX - SettingsRowView.horizontalPadding, accuracy: 1)
                 XCTAssertEqual(controls.bounds.width, initialControlsWidth, accuracy: 1)
@@ -5048,6 +5055,199 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 XCTAssertEqual(detail.convert(detail.bounds, to: row), detailFrame)
                 assertLayout()
             }
+        }
+    }
+
+    private func makeQuotaColorPage(
+        _ controller: DashboardMenuPage, preferences: AppPreferences
+    ) -> NSView {
+        controller.make(.init(
+            preferences: preferences, relay: DashboardPreferencePageRelay(),
+            makeStatusLinksEditor: {
+                StatusLinksEditorHostingView(links: [], onChange: { _, _, _ in }, onAdd: { _ in }, onRemove: { _ in }, onReset: {})
+            },
+            onBalanceDisplayThresholdChanged: { _ in },
+            onQuotaProgressColorConfigurationChanged: { mode, configuration in
+                preferences.setQuotaProgressColorConfiguration(configuration, for: mode)
+            }
+        ))
+    }
+
+    func testQuotaColorRangesRowNeverSqueezesItsTitleInAnyLanguage() throws {
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+        let suite = "DashboardPreferencePagesTests.QuotaColorRow.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AppPreferences(defaults: defaults)
+        for language in AppLanguage.allCases where language != .system {
+            AppLanguage.selected = language
+            let controller = DashboardMenuPage()
+            defer { controller.teardown() }
+            let page = makeQuotaColorPage(controller, preferences: preferences)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 516, height: 1400),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            defer { window.contentView = nil }
+            let row = try XCTUnwrap(descendants(of: page).compactMap { $0 as? MenuDedicatedControlRow }.first)
+            let ranges = try XCTUnwrap(descendants(of: row).compactMap { $0 as? QuotaColorRangesControl }.first)
+            let picker = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSPopUpButton }.first)
+            let controls = try XCTUnwrap(picker.superview)
+            let lineHeight = try XCTUnwrap(row.titleLabel.cell).cellSize(forBounds: .infinite).height
+            var heights: [CGFloat: CGFloat] = [:]
+            for width: CGFloat in [516, 574, 1100, 516, 574] {
+                pinMenuPage(page, in: window, width: width)
+                let message = "\(language) at \(width)"
+                func frame(_ view: NSView) -> NSRect { view.convert(view.bounds, to: row) }
+                let title = frame(row.titleLabel), detail = frame(row.detailLabel)
+                XCTAssertEqual(title.height, lineHeight, accuracy: 1, "\(message): the title wraps")
+                if row.stacksTrailingControl {
+                    XCTAssertGreaterThanOrEqual(detail.minY, frame(controls).maxY, message)
+                } else {
+                    XCTAssertLessThanOrEqual(max(title.maxX, detail.maxX), frame(controls).minX, message)
+                }
+                XCTAssertGreaterThanOrEqual(frame(controls).minY, frame(ranges).maxY, message)
+                XCTAssertEqual(frame(controls).maxX, row.bounds.maxX - SettingsRowView.horizontalPadding, accuracy: 1, message)
+                XCTAssertGreaterThanOrEqual(frame(ranges).minY, 0, message)
+                XCTAssertLessThanOrEqual(title.maxY, row.bounds.maxY, message)
+                XCTAssertEqual(row.bounds.height, heights[width] ?? row.bounds.height, accuracy: 0.5, "\(message): resizing back")
+                heights[width] = row.bounds.height
+                if width == 1100 { XCTAssertFalse(row.stacksTrailingControl, message) }
+                if language == .simplifiedChinese { XCTAssertFalse(row.stacksTrailingControl, message) }
+                if language == .russian || language == .german, width < 1000 { XCTAssertTrue(row.stacksTrailingControl, message) }
+                let stacked = row.stacksTrailingControl
+                for index in [1, 0] {
+                    picker.selectItem(at: index)
+                    XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
+                    window.layoutIfNeeded()
+                    XCTAssertEqual(row.stacksTrailingControl, stacked, "\(message): the display mode moves the controls")
+                }
+            }
+        }
+    }
+
+    func testQuotaColorPercentagesStayAboveTheirKnobsWithoutTouching() throws {
+        let suite = "DashboardPreferencePagesTests.QuotaColorCaptions.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = DashboardMenuPage()
+        defer { controller.teardown() }
+        let page = makeQuotaColorPage(controller, preferences: AppPreferences(defaults: defaults))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 516, height: 1400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        let ranges = try XCTUnwrap(descendants(of: page).compactMap { $0 as? QuotaColorRangesControl }.first)
+        ranges.captions.animatesForTesting = false
+        let all = Set(QuotaProgressColor.allCases)
+        let configurations = [all, all.subtracting([.red]), all.subtracting([.orange]), [.red, .green], [.yellow, .green]].flatMap { colors in
+            [(5, 10, 15), (10, 25, 50), (45, 50, 55), (85, 90, 95)].map {
+                QuotaProgressColorConfiguration(enabledColors: colors, redUpperBound: $0.0, orangeUpperBound: $0.1, yellowUpperBound: $0.2)
+            }
+        }
+        for width: CGFloat in [516, 960] {
+            pinMenuPage(page, in: window, width: width)
+            for axis in MenuBarQuotaValueMode.allCases {
+                ranges.slider.axis = axis
+                for configuration in configurations.map({ $0.normalized() }) {
+                    ranges.slider.configuration = configuration
+                    window.layoutIfNeeded()
+                    let message = "\(width) \(axis) \(configuration)"
+                    let colors = configuration.enabledColorsInOrder.dropLast()
+                    var frames: [NSRect] = []
+                    for color in axis == .used ? colors.reversed() : Array(colors) {
+                        let value = try XCTUnwrap(configuration.boundary(after: color))
+                        XCTAssertEqual(ranges.captions.text(for: color), "\(axis == .used ? 100 - value : value)%", message)
+                        frames.append(try XCTUnwrap(ranges.captions.captionFrame(for: color), message))
+                        XCTAssertGreaterThanOrEqual(ranges.captions.visibleFrame(for: color).width, frames[frames.count - 1].width, message)
+                    }
+                    for (left, right) in zip(frames, frames.dropFirst()) {
+                        XCTAssertGreaterThanOrEqual(right.minX - left.maxX, 11, message)
+                    }
+                    XCTAssertGreaterThanOrEqual(try XCTUnwrap(frames.first).minX, 0, message)
+                    XCTAssertLessThanOrEqual(try XCTUnwrap(frames.last).maxX, ranges.captions.bounds.maxX, message)
+                    for color in QuotaProgressColor.allCases where !colors.contains(color) {
+                        XCTAssertNil(ranges.captions.captionFrame(for: color), message)
+                    }
+                }
+            }
+        }
+    }
+
+    func testSqueezingAColorOutUnchecksItLikeItsCheckbox() throws {
+        let suite = "DashboardPreferencePagesTests.QuotaColorRemoval.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for mode in MenuBarQuotaValueMode.allCases {
+            let preferences = AppPreferences(defaults: defaults)
+            preferences.menuBarQuotaValueMode = mode
+            let controller = DashboardMenuPage()
+            defer { controller.teardown() }
+            let page = makeQuotaColorPage(controller, preferences: preferences)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 574, height: 1400),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            defer { window.contentView = nil }
+            pinMenuPage(page, in: window, width: 574)
+            let slider = try XCTUnwrap(descendants(of: page).compactMap { $0 as? QuotaColorThresholdSlider }.first)
+            func checkbox(_ color: QuotaProgressColor) throws -> NSButton {
+                try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSButton }
+                    .first { $0.identifier?.rawValue == "quotaProgressColor.\(color.rawValue)" })
+            }
+            func toggle(_ color: QuotaProgressColor) throws {
+                let button = try checkbox(color)
+                button.state = button.state == .on ? .off : .on
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+            }
+            func saved() -> QuotaProgressColorConfiguration { AppPreferences(defaults: defaults).quotaProgressColorConfiguration(for: mode) }
+            func assertRemoved(_ message: String) throws {
+                XCTAssertEqual(try checkbox(.red).state, .off, message)
+                XCTAssertEqual(slider.nativeSliderBoundaryColors, [.orange, .yellow], message)
+                XCTAssertEqual(saved(), slider.configuration, message)
+                XCTAssertFalse(saved().enabledColors.contains(.red), message)
+            }
+            let end: Double = mode == .used ? 100 : 0
+
+            slider.beginTrackingForTesting(.red)
+            slider.applyRawThumbValueForTesting(end, after: .red)
+            XCTAssertEqual(try checkbox(.red).state, .on)
+            slider.finishTrackingForTesting(.red)
+            RunLoop.main.run(until: Date().addingTimeInterval(QuotaColorThresholdSlider.landingTime + 0.1))
+            try assertRemoved("\(mode) drag")
+            try toggle(.red)
+            XCTAssertEqual(saved().redUpperBound, 5)
+
+            // The arrow key pointing to red's end of the track.
+            let knob = try XCTUnwrap(slider.nativeThumbSliders.first)
+            XCTAssertTrue(window.makeFirstResponder(knob))
+            let arrow = mode == .used ? "\u{F703}" : "\u{F702}"
+            func press(_ knob: NSSlider, _ arrow: String, isRepeat: Bool = false) throws {
+                knob.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: isRepeat, keyCode: arrow == "\u{F703}" ? 124 : 123)))
+            }
+            try press(knob, arrow, isRepeat: true)
+            XCTAssertEqual(try checkbox(.red).state, .on, "\(mode): a held key stops before it removes a color")
+            try press(knob, arrow)
+            try assertRemoved("\(mode) keyboard")
+            XCTAssertTrue(window.firstResponder === (try checkbox(.red)))
+
+            // Orange's knob takes yellow's place, so it keeps the focus.
+            try toggle(.red)
+            slider.configuration = slider.configuration.settingBoundary(after: .orange, to: 45)
+            let orange = slider.nativeThumbSliders[1]
+            XCTAssertTrue(window.makeFirstResponder(orange))
+            try press(orange, mode == .used ? "\u{F702}" : "\u{F703}")
+            XCTAssertEqual(try checkbox(.yellow).state, .off, "\(mode)")
+            XCTAssertEqual(saved().orangeUpperBound, 50, "\(mode)")
+            XCTAssertTrue(window.firstResponder === orange, "\(mode)")
+            try toggle(.yellow)
+
+            try toggle(.orange)
+            try toggle(.yellow)
+            slider.beginTrackingForTesting(.red)
+            slider.applyRawThumbValueForTesting(end, after: .red)
+            slider.finishTrackingForTesting(.red)
+            RunLoop.main.run(until: Date().addingTimeInterval(QuotaColorThresholdSlider.landingTime + 0.1))
+            XCTAssertEqual(saved().enabledColors, [.red, .green], "\(mode): two colors always stay")
+            XCTAssertEqual(saved().redUpperBound, 5)
         }
     }
 

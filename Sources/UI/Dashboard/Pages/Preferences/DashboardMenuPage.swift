@@ -88,10 +88,50 @@ private final class QuotaColorSelectionStack: NSStackView, SettingsRowAccessoryL
     }
 }
 
+/// The progress color track with every percentage above its knob, like the
+/// reminder lines on the Notifications page.
+final class QuotaColorRangesControl: NSStackView {
+    let slider: QuotaColorThresholdSlider
+    let captions = QuotaReminderLineCaptions(order: [.red, .orange, .yellow])
+
+    init(slider: QuotaColorThresholdSlider) {
+        self.slider = slider
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 0
+        slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        slider.onShownValuesChange = { [weak self] in self?.show($0) }
+        slider.onKnobCentersChange = { [weak self] in self?.captions.knobCenters = $0 }
+        captions.leavesWithKnob = true
+        // First in the stack, so the leader lines end behind the knobs.
+        addArrangedSubview(captions)
+        addArrangedSubview(slider)
+        setCustomSpacing(-QuotaReminderLineCaptions.sliderOverlap, after: captions)
+        slider.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        captions.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setEditingEnabled(_ enabled: Bool) {
+        slider.setEditingEnabled(enabled)
+        captions.isEnabled = enabled
+    }
+
+    private func show(_ values: [QuotaProgressColor: Int]) {
+        captions.order = slider.axis == .used ? [.yellow, .orange, .red] : [.red, .orange, .yellow]
+        for color in captions.order {
+            captions.show(values[color].map(slider.valueText) ?? "", for: color, isOff: false)
+        }
+    }
+}
+
 /// Dedicated Auto Layout row for a wide custom control that must sit below the
 /// title, detail, and trailing action instead of beside them. The header uses
 /// the same 62 pt standard-row content band and centerY relationship as
-/// SettingsRowView; only the custom control extends the row below it.
+/// SettingsRowView; only the custom control extends the row below it. A trailing
+/// action that leaves no room for the title moves between the header and the control.
 final class MenuDedicatedControlRow: NSView {
     let titleLabel: NSTextField
     let detailLabel: NSTextField
@@ -99,12 +139,15 @@ final class MenuDedicatedControlRow: NSView {
     private let headerBand = NSView()
     private let trailingControl: NSView?
     private let control: NSView
+    private var inlineConstraints: [NSLayoutConstraint] = []
+    private var stackedConstraints: [NSLayoutConstraint] = []
+    private(set) var stacksTrailingControl = false
 
     func setDependencyEnabled(_ enabled: Bool) {
         titleLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
         detailLabel.textColor = enabled ? .secondaryLabelColor : .disabledControlTextColor
         trailingControl?.subviews.compactMap { $0 as? NSControl }.forEach { $0.isEnabled = enabled }
-        (control as? QuotaColorThresholdSlider)?.setEditingEnabled(enabled)
+        (control as? QuotaColorRangesControl)?.setEditingEnabled(enabled)
     }
 
     init(
@@ -241,18 +284,32 @@ final class MenuDedicatedControlRow: NSView {
             trailingControl.setContentHuggingPriority(.required, for: .horizontal)
             trailingControl.setContentCompressionResistancePriority(.required, for: .horizontal)
             addSubview(trailingControl)
-            constraints.append(contentsOf: [
+            inlineConstraints = [
                 labelsStack.trailingAnchor.constraint(
                     equalTo: trailingControl.leadingAnchor,
                     constant: -SettingsRowView.contentSpacing
                 ),
+                trailingControl.centerYAnchor.constraint(equalTo: headerBand.centerYAnchor)
+            ]
+            stackedConstraints = [
+                labelsStack.trailingAnchor.constraint(equalTo: headerBand.trailingAnchor),
+                trailingControl.topAnchor.constraint(
+                    equalTo: headerBand.bottomAnchor,
+                    constant: DashboardSettingsComponents.settingsRowContentControlSpacing
+                ),
+                control.topAnchor.constraint(
+                    greaterThanOrEqualTo: trailingControl.bottomAnchor,
+                    constant: DashboardSettingsComponents.settingsRowContentControlSpacing
+                )
+            ]
+            constraints.append(contentsOf: inlineConstraints)
+            constraints.append(contentsOf: [
                 labelsStack.topAnchor.constraint(
                     greaterThanOrEqualTo: headerBand.topAnchor
                 ),
                 trailingControl.trailingAnchor.constraint(
                     equalTo: headerBand.trailingAnchor
-                ),
-                trailingControl.centerYAnchor.constraint(equalTo: headerBand.centerYAnchor)
+                )
             ])
         } else {
             constraints.append(
@@ -302,17 +359,28 @@ final class MenuDedicatedControlRow: NSView {
     }
 
     private func applyWrappingWidths() {
+        var wrappingChanged = false
         var reserved = SettingsRowView.horizontalPadding * 2
         if let trailingControl, !trailingControl.isHidden {
             let accessoryWidth = trailingControl.bounds.width > 1
                 ? trailingControl.bounds.width
                 : trailingControl.fittingSize.width
-            reserved += accessoryWidth + SettingsRowView.contentSpacing
+            let inlineReserved = reserved + accessoryWidth + SettingsRowView.contentSpacing
+            if bounds.width > 1 {
+                let titleWidth = ceil(titleLabel.cell?.cellSize(forBounds: .infinite).width ?? 0)
+                let stacks = bounds.width - inlineReserved + 0.5 < max(SettingsRowView.minimumInlineLabelWidth, titleWidth)
+                if stacks != stacksTrailingControl {
+                    stacksTrailingControl = stacks
+                    NSLayoutConstraint.deactivate(stacks ? inlineConstraints : stackedConstraints)
+                    NSLayoutConstraint.activate(stacks ? stackedConstraints : inlineConstraints)
+                    wrappingChanged = true
+                }
+            }
+            if !stacksTrailingControl { reserved = inlineReserved }
         }
         let wrappingWidth = bounds.width > 1 ? max(0, bounds.width - reserved) : 0
         guard wrappingWidth > 1 else { return }
 
-        var wrappingChanged = false
         if abs(titleLabel.preferredMaxLayoutWidth - wrappingWidth) > 0.5 {
             titleLabel.preferredMaxLayoutWidth = wrappingWidth
             wrappingChanged = true
@@ -519,6 +587,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
             self.updateQuotaColorButtons()
             self.onQuotaProgressColorConfigurationChanged?(self.editingMode, normalized)
         }
+        slider.onRemoveColor = { [weak self] in self?.removeColor($0, leaving: $1) }
         quotaColorSlider = slider
         let resetButton = NSButton(
             title: DashboardSettingsFormattedCopy.restoreDefaultsTitle(),
@@ -725,7 +794,7 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
             title: tr(.keyDashboardMenuPageProgressColorRanges),
             detail: quotaColorRangesDescription,
             trailingControl: colorRangeControls,
-            control: slider,
+            control: QuotaColorRangesControl(slider: slider),
             minimumHeight: 90
         )
         self.colorRangesRow = colorRangesRow
@@ -1007,6 +1076,15 @@ final class DashboardMenuPage: NSObject, NSTextFieldDelegate {
         guard let raw = sender.identifier?.rawValue.split(separator: ".").last,
               let color = QuotaProgressColor(rawValue: String(raw)) else { return }
         applyQuotaColorConfiguration(quotaColorConfiguration.settingEnabled(color, to: sender.state == .on))
+    }
+
+    private func removeColor(_ color: QuotaProgressColor, leaving configuration: QuotaProgressColorConfiguration) {
+        let window = quotaColorSlider?.window
+        let knobs = quotaColorSlider?.nativeThumbSliders ?? []
+        let focusedKnob = knobs.first { $0 === window?.firstResponder }
+        applyQuotaColorConfiguration(configuration)
+        // When the focused knob is gone, the checkbox is where the keyboard can bring the color back.
+        if let focusedKnob, quotaColorSlider?.nativeThumbSliders.contains(focusedKnob) == false { window?.makeFirstResponder(quotaColorButtons[color]) }
     }
 
     @objc private func resetQuotaProgressColors(_ sender: NSButton) {

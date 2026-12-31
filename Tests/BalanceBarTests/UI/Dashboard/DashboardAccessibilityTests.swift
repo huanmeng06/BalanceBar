@@ -431,6 +431,40 @@ final class DashboardAccessibilityTests: XCTestCase {
                        accuracy: 0.5, "reduced motion moves at once")
     }
 
+    func testLeaderLinesOfMeetingKnobsDoNotAddUp() throws {
+        let captions = QuotaReminderLineCaptions(order: [.red, .orange, .yellow])
+        captions.frame = NSRect(x: 0, y: 0, width: 200, height: 30)
+        captions.animatesForTesting = false
+        captions.leavesWithKnob = true
+        /// The strongest line pixel right above the knob.
+        func lineOpacity() throws -> CGFloat {
+            let image = try XCTUnwrap(captions.bitmapImageRepForCachingDisplay(in: captions.bounds))
+            captions.cacheDisplay(in: captions.bounds, to: image)
+            let scale = CGFloat(image.pixelsWide) / captions.bounds.width
+            return (Int(98 * scale)...Int(103 * scale)).compactMap {
+                image.colorAt(x: $0, y: image.pixelsHigh - 1 - Int(scale))?.alphaComponent
+            }.max() ?? 0
+        }
+        captions.knobCenters = [.red: 100, .orange: 100]
+        captions.show("25%", for: .red, isOff: false)
+        let single = try lineOpacity()
+        XCTAssertGreaterThan(single, 0.05)
+        captions.show("25%", for: .orange, isOff: false)
+        XCTAssertEqual(try lineOpacity(), single, accuracy: 0.01)
+
+        // The one that goes neither darkens the line nor cuts off the text that stays.
+        captions.animatesForTesting = true
+        captions.show("", for: .orange, isOff: false)
+        for _ in 0..<5 {
+            captions.advance(by: 1.0 / 60)
+            XCTAssertEqual(try lineOpacity(), single, accuracy: 0.01)
+            let text = try XCTUnwrap(captions.captionFrame(for: .red)), going = captions.visibleFrame(for: .orange)
+            XCTAssertGreaterThanOrEqual(captions.visibleFrame(for: .red).width, text.width)
+            XCTAssertGreaterThanOrEqual(going.minX, text.maxX)
+            XCTAssertEqual(going.width, captions.visibleFrame(for: .red).width, accuracy: 0.6, "the leaving text stays whole")
+        }
+    }
+
     func testClickOnTwoReminderKnobsAtZeroMovesTheFirstLine() throws {
         let sliders = QuotaThresholdSliders(title: "Quota")
         sliders.translatesAutoresizingMaskIntoConstraints = false
