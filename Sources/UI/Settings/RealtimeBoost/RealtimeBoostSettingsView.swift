@@ -128,7 +128,7 @@ enum RealtimeBoostText: String, CaseIterable {
         case .statusDetecting: return "正在检测…"
         case .statusClaudeMissing: return "未找到 claude 命令。请安装 Claude Code 后重试"
         case .statusVersionTooOld: return "Claude Code %@ 过旧，需要 v2.1.287 或更高版本"
-        case .statusInboxNotReady: return "快照收件箱不可用（权限不足或所有者不符）。点击安装可重建"
+        case .statusInboxNotReady: return "快照收件箱不可用（权限不足或所有者不符）。点击“安装”可重建"
         case .statusOtherScope: return "用户级未安装（检测到项目级安装，仅该项目生效）"
         case .statusDisabled: return "已安装但已停用，实时同步不会运行"
         case .statusRejectedAccount: return "快照被拒：Claude 登录账户与 BalanceBar 当前账户不一致"

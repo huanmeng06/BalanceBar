@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Открывать при входе";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Автоматически запускать BalanceBar после входа на Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Разрешите BalanceBar в разделе Системные настройки > Основные > Объекты входа";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Не удалось обновить настройку «Открывать при входе». Проверьте раздел «Системные настройки» > «Основные» > «Объекты входа» и повторите попытку.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Разрешите BalanceBar в разделе Системные настройки > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Не удалось обновить настройку «Открывать при входе». Проверьте раздел «Системные настройки» > «%1$@» > «%2$@» и повторите попытку.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Не удалось прочитать состояние объекта входа";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Открыть настройки";
 "dashboard.general.and.refresh.pages.startup" = "Запуск";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Запускать BalanceBar без открытия главного окна";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Запускать вместе с ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Если BalanceBar ещё не запущен, он автоматически запустится при запуске ChatGPT";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Включите BalanceBar в Системных настройках > Основные > Объекты входа > Фоновая активность приложений";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Не удалось обновить настройку запуска вместе с ChatGPT. Проверьте Системные настройки > Основные > Объекты входа и повторите попытку.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Включите BalanceBar в Системных настройках > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Не удалось обновить настройку запуска вместе с ChatGPT. Проверьте Системные настройки > %1$@ > %2$@ и повторите попытку.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Не удалось прочитать состояние службы запуска ChatGPT";
+"system_settings.term_general" = "Основные";
+"system_settings.term_login_items_and_extensions" = "Объекты входа и расширения";
+"system_settings.term_login_items" = "Объекты входа";
+"system_settings.term_background_app_activity" = "Активность фоновых приложений";
+"system_settings.term_app_background_activity" = "Фоновая активность приложений";
+"system_settings.term_always_allow" = "Разрешать всегда";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Текущий провайдер: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@: %2$@";
@@ -431,11 +437,11 @@
 "dashboard.menu.page.open_cc_switch" = "Открыть CC Switch";
 "dashboard.menu.page.show_the_cc_switch_main_window" = "Показывать главное окно CC Switch";
 "dashboard.menu.page.view_status" = "Просмотреть статус";
-"dashboard.menu.page.show_customizable_service_status_links" = "Настроить ссылки «Посмотреть состояние»";
+"dashboard.menu.page.show_customizable_service_status_links" = "Настроить ссылки «Просмотреть статус»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar" = "Показывать ссылки на состояние сервисов в строке меню";
 "dashboard.menu.page.open_project" = "Быстрые ссылки";
 "dashboard.menu.page.status_links" = "Ссылки статуса";
-"dashboard.menu.page.show_customizable_service_status_links.2" = "Настроить ссылки «Посмотреть состояние»";
+"dashboard.menu.page.show_customizable_service_status_links.2" = "Настроить ссылки «Просмотреть статус»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar.2" = "Показывать ссылки на состояние сервисов в строке меню";
 "dashboard.provider.pages.select_this_provider_to_display_detailed_reset_information" = "Выберите этого провайдера, чтобы посмотреть подробные сведения о времени сброса квоты";
 "dashboard.provider.pages.usage" = "Использование";
@@ -520,6 +526,7 @@
 "codex.banked_reset.full_reset_window" = "5 ч + 7 дней";
 "codex.banked_reset.expires_value" = "Истекает %1$@";
 "codex.banked_reset.nearest_expiry" = "Ближайшее истечение: %1$@";
+"codex.banked_reset.none_available" = "Нет доступных карт сброса";
 "codex.banked_reset.remaining_hours" = "%1$@ ч";
 "codex.banked_reset.remaining_day" = "%1$@ д";
 "codex.banked_reset.remaining_days" = "%1$@ д";
@@ -528,9 +535,10 @@
 "codex.banked_reset.remaining_minutes" = "%1$@ мин";
 "codex.banked_reset.probability_prefix" = "Вероятность сброса";
 "codex.banked_reset.probability_source" = "Источник данных";
-"codex.banked_reset.probability_hint" = "Вероятность сброса в течение 24 часов\n\nПрогноз дополнительного глобального сброса в течение 24 / 48 часов.\n\nИсточник: codex-reset.com · Обновлено %1$@\n\nСторонний прогноз, не гарантия времени сброса этого аккаунта или выдачи карты сброса. Уверенность — категория модели, только для справки.";
+"codex.banked_reset.probability_hint" = "Вероятность сброса в течение 24 часов\n\nПрогноз глобального сброса или выдачи новых карт сброса в течение 24 / 48 часов.\n\nИсточник: codex-reset.com · Обновлено %1$@\n\nСторонний прогноз, не гарантия времени сброса этого аккаунта или выдачи карты сброса. Уверенность — категория модели, только для справки.";
 "codex.banked_reset.tooltip.title" = "Вероятность сброса в течение 24 часов";
-"codex.banked_reset.tooltip.body" = "Прогноз дополнительного глобального сброса в течение 24 / 48 часов.";
+"codex.banked_reset.tooltip.body" = "Прогноз глобального сброса или выдачи новых карт сброса в течение 24 / 48 часов.";
+"codex.banked_reset.tooltip.body_global_only" = "Прогноз дополнительного глобального сброса в течение 24 / 48 часов.";
 "codex.banked_reset.tooltip.source" = "Источник: codex-reset.com · Обновлено %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Сторонний прогноз, не гарантия времени сброса этого аккаунта или выдачи карты сброса. Уверенность — категория модели, только для справки.";
 "codex.banked_reset.probability_24h" = "За 24 ч";
@@ -693,7 +701,7 @@
 "claude.account.signed_out" = "Срок входа истёк";
 "claude.account.credentials_unreadable" = "Вход не читается";
 "claude.account.no_subscription_account" = "Нет аккаунта с подпиской";
-"claude.refresh.credentials_unreadable" = "Не удаётся прочитать вход Claude Code из связки ключей. Нажмите «Обновить сейчас», затем выберите «Разрешать всегда» в появившемся окне связки ключей.";
+"claude.refresh.credentials_unreadable" = "Не удаётся прочитать вход Claude Code из связки ключей. Нажмите «Обновить сейчас», затем выберите «%1$@» в появившемся окне связки ключей.";
 "claude.refresh.no_subscription_account" = "Аккаунт с подпиской Claude не найден. У Claude Code, вошедшего по API-ключу, нет лимитов подписки; иначе запустите claude в терминале и войдите.";
 "claude.login_prompt.title" = "Вход в Claude истёк; старые данные";
 "claude.login_prompt.title_live" = "Вход в Claude истёк; пауза";
@@ -1029,3 +1037,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Эта версия требует ручной установки.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Установить сейчас";
+"status.item.controller.quota_reminders" = "Уведомления о квотах";
+"status.item.controller.quota_reminders_paused" = "Уведомления о квотах · пауза до %1$@";
+"status.item.controller.pause_for_one_hour" = "Приостановить на 1 час";
+"status.item.controller.pause_until_today_ends" = "Приостановить до конца дня";
+"status.item.controller.resume_reminders" = "Возобновить сейчас";
+"status.item.controller.notification_settings" = "Настройки уведомлений…";

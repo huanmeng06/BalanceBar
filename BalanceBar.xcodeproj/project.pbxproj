@@ -34,7 +34,8 @@
 		A47000000000000000000004 /* BalanceNotificationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47000000000000000000003 /* BalanceNotificationCoordinator.swift */; };
 		A47000000000000000000006 /* DashboardNotificationPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47000000000000000000005 /* DashboardNotificationPages.swift */; };
 		B76100000000000000000002 /* NotificationSettingComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76100000000000000000001 /* NotificationSettingComponents.swift */; };
-		A47600000000000000000008 /* ResourceRuleCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47600000000000000000007 /* ResourceRuleCard.swift */; };
+		A47600000000000000000008 /* ResourceRuleRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47600000000000000000007 /* ResourceRuleRow.swift */; };
+		A47600000000000000000108 /* QuotaThresholdSliders.swift in Sources */ = {isa = PBXBuildFile; fileRef = A47600000000000000000107 /* QuotaThresholdSliders.swift */; };
 		A47000000000000000000008 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A47000000000000000000007 /* UserNotifications.framework */; };
 		A4700000000000000000000E /* Notifications.strings in Resources */ = {isa = PBXBuildFile; fileRef = A4700000000000000000000D /* Notifications.strings */; };
 		A4700000000000000000000F /* Notifications.strings in Test Resources */ = {isa = PBXBuildFile; fileRef = A4700000000000000000000D /* Notifications.strings */; };
@@ -64,6 +65,7 @@
 		A10000000000000000000048 /* AssistantClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000004E /* AssistantClient.swift */; };
 		A10000000000000000000049 /* BalanceQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000004F /* BalanceQuery.swift */; };
 		E42F1EAD6178A2E4AADA325E /* UsageScriptRequestParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB23284B93924D64DD4F7339 /* UsageScriptRequestParser.swift */; };
+		7630C0DE0000000000000001 /* SnapshotNotificationContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7630C0DE0000000000000002 /* SnapshotNotificationContext.swift */; };
 		A1000000000000000000004A /* ProviderModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000050 /* ProviderModels.swift */; };
 		A1000000000000000000004B /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000051 /* Snapshot.swift */; };
 		A1000000000000000000004C /* StatusLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000052 /* StatusLink.swift */; };
@@ -88,7 +90,9 @@
 		A10000000000000000000070 /* OfficialQuotaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000071 /* OfficialQuotaClient.swift */; };
 		D5211E1DA26287DFE63263F9 /* ClaudeQuotaPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D521845FA0C39C8B1422E093 /* ClaudeQuotaPipeline.swift */; };
 		A72700000000000000000002 /* CodexResetCardCacheStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72700000000000000000001 /* CodexResetCardCacheStore.swift */; };
+		A77300000000000000000002 /* CodexResetAIDeadline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77300000000000000000001 /* CodexResetAIDeadline.swift */; };
 		A72700000000000000000004 /* CodexResetCardCacheStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72700000000000000000003 /* CodexResetCardCacheStoreTests.swift */; };
+		A77300000000000000000004 /* CodexResetAIDeadlineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77300000000000000000003 /* CodexResetAIDeadlineTests.swift */; };
 		BB7130000000000000000001 /* ClaudeTokenAutoRefresher.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7130000000000000000002 /* ClaudeTokenAutoRefresher.swift */; };
 		A10000000000000000000072 /* OfficialQuotaClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000073 /* OfficialQuotaClientTests.swift */; };
 		D52175E0AB54F466131DA8B1 /* ClaudeQuotaPipelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5210ACBA17F4AB1AE3AE7AD /* ClaudeQuotaPipelineTests.swift */; };
@@ -340,7 +344,8 @@
 		A47000000000000000000003 /* BalanceNotificationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceNotificationCoordinator.swift; sourceTree = "<group>"; };
 		A47000000000000000000005 /* DashboardNotificationPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardNotificationPages.swift; sourceTree = "<group>"; };
 		B76100000000000000000001 /* NotificationSettingComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettingComponents.swift; sourceTree = "<group>"; };
-		A47600000000000000000007 /* ResourceRuleCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceRuleCard.swift; sourceTree = "<group>"; };
+		A47600000000000000000007 /* ResourceRuleRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResourceRuleRow.swift; sourceTree = "<group>"; };
+		A47600000000000000000107 /* QuotaThresholdSliders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaThresholdSliders.swift; sourceTree = "<group>"; };
 		A47000000000000000000007 /* UserNotifications.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UserNotifications.framework; path = System/Library/Frameworks/UserNotifications.framework; sourceTree = SDKROOT; };
 		A47000000000000000000010 /* Notifications.strings (en) */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Notifications.strings; path = en.lproj/Notifications.strings; sourceTree = "<group>"; };
 		A47000000000000000000011 /* Notifications.strings (zh-Hans) */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Notifications.strings; path = zh-Hans.lproj/Notifications.strings; sourceTree = "<group>"; };
@@ -358,6 +363,7 @@
 		A1000000000000000000004E /* AssistantClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantClient.swift; sourceTree = "<group>"; };
 		A1000000000000000000004F /* BalanceQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceQuery.swift; sourceTree = "<group>"; };
 		AB23284B93924D64DD4F7339 /* UsageScriptRequestParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageScriptRequestParser.swift; sourceTree = "<group>"; };
+		7630C0DE0000000000000002 /* SnapshotNotificationContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotNotificationContext.swift; sourceTree = "<group>"; };
 		A10000000000000000000050 /* ProviderModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderModels.swift; sourceTree = "<group>"; };
 		A10000000000000000000051 /* Snapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
 		A10000000000000000000052 /* StatusLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusLink.swift; sourceTree = "<group>"; };
@@ -382,7 +388,9 @@
 		A10000000000000000000071 /* OfficialQuotaClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficialQuotaClient.swift; sourceTree = "<group>"; };
 		D521845FA0C39C8B1422E093 /* ClaudeQuotaPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaPipeline.swift; sourceTree = "<group>"; };
 		A72700000000000000000001 /* CodexResetCardCacheStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetCardCacheStore.swift; sourceTree = "<group>"; };
+		A77300000000000000000001 /* CodexResetAIDeadline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetAIDeadline.swift; sourceTree = "<group>"; };
 		A72700000000000000000003 /* CodexResetCardCacheStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetCardCacheStoreTests.swift; sourceTree = "<group>"; };
+		A77300000000000000000003 /* CodexResetAIDeadlineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexResetAIDeadlineTests.swift; sourceTree = "<group>"; };
 		BB7130000000000000000002 /* ClaudeTokenAutoRefresher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeTokenAutoRefresher.swift; sourceTree = "<group>"; };
 		A10000000000000000000073 /* OfficialQuotaClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficialQuotaClientTests.swift; sourceTree = "<group>"; };
 		D5210ACBA17F4AB1AE3AE7AD /* ClaudeQuotaPipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeQuotaPipelineTests.swift; sourceTree = "<group>"; };
@@ -849,6 +857,7 @@
 				E68600000000000000000003 /* ClaudeEgressGuardTests.swift */,
 				A100000000000000000000E3 /* ProviderRefreshCoordinatorTests.swift */,
 				A72700000000000000000003 /* CodexResetCardCacheStoreTests.swift */,
+				A77300000000000000000003 /* CodexResetAIDeadlineTests.swift */,
 				A4700000000000000000000B /* BalanceNotificationCoordinatorTests.swift */,
 				A100000000000000000000EA /* UpdateTests.swift */,
 				A10000000000000000000125 /* LaunchAtLoginServiceTests.swift */,
@@ -935,6 +944,7 @@
 				A47000000000000000000001 /* BalanceNotificationModels.swift */,
 				A1000000000000000000004F /* BalanceQuery.swift */,
 				AB23284B93924D64DD4F7339 /* UsageScriptRequestParser.swift */,
+				7630C0DE0000000000000002 /* SnapshotNotificationContext.swift */,
 				A10000000000000000000050 /* ProviderModels.swift */,
 				A10000000000000000000051 /* Snapshot.swift */,
 				A10000000000000000000052 /* StatusLink.swift */,
@@ -1081,6 +1091,7 @@
 				A10000000000000000000071 /* OfficialQuotaClient.swift */,
 				D521845FA0C39C8B1422E093 /* ClaudeQuotaPipeline.swift */,
 				A72700000000000000000001 /* CodexResetCardCacheStore.swift */,
+				A77300000000000000000001 /* CodexResetAIDeadline.swift */,
 				BB7130000000000000000002 /* ClaudeTokenAutoRefresher.swift */,
 				D53000000000000000000001 /* ClaudeRealtimeTracker.swift */,
 				E61900000000000000000001 /* ClaudeSourceTimeline.swift */,
@@ -1250,7 +1261,8 @@
 			isa = PBXGroup;
 			children = (
 				A47000000000000000000005 /* DashboardNotificationPages.swift */,
-				A47600000000000000000007 /* ResourceRuleCard.swift */,
+				A47600000000000000000007 /* ResourceRuleRow.swift */,
+				A47600000000000000000107 /* QuotaThresholdSliders.swift */,
 				B76100000000000000000001 /* NotificationSettingComponents.swift */,
 			);
 			path = Pages/Notifications;
@@ -1575,6 +1587,7 @@
 				A10000000000000000000048 /* AssistantClient.swift in Sources */,
 				A10000000000000000000049 /* BalanceQuery.swift in Sources */,
 				E42F1EAD6178A2E4AADA325E /* UsageScriptRequestParser.swift in Sources */,
+				7630C0DE0000000000000001 /* SnapshotNotificationContext.swift in Sources */,
 				A1000000000000000000004A /* ProviderModels.swift in Sources */,
 				B51100000000000000000030 /* QuotaTypes.swift in Sources */,
 				C51700000000000000000001 /* StatusSlot.swift in Sources */,
@@ -1627,6 +1640,7 @@
 				A10000000000000000000070 /* OfficialQuotaClient.swift in Sources */,
 				D5211E1DA26287DFE63263F9 /* ClaudeQuotaPipeline.swift in Sources */,
 				A72700000000000000000002 /* CodexResetCardCacheStore.swift in Sources */,
+				A77300000000000000000002 /* CodexResetAIDeadline.swift in Sources */,
 				BB7130000000000000000001 /* ClaudeTokenAutoRefresher.swift in Sources */,
 				D53000000000000000000011 /* ClaudeRealtimeTracker.swift in Sources */,
 				E61900000000000000000011 /* ClaudeSourceTimeline.swift in Sources */,
@@ -1691,7 +1705,8 @@
 				A100000000000000000000BE /* DashboardPreferencePages.swift in Sources */,
 				A47000000000000000000006 /* DashboardNotificationPages.swift in Sources */,
 				B76100000000000000000002 /* NotificationSettingComponents.swift in Sources */,
-				A47600000000000000000008 /* ResourceRuleCard.swift in Sources */,
+				A47600000000000000000008 /* ResourceRuleRow.swift in Sources */,
+				A47600000000000000000108 /* QuotaThresholdSliders.swift in Sources */,
 				A100000000000000000000C3 /* DashboardProviderPages.swift in Sources */,
 				A100000000000000000000D2 /* ActivityCoordinator.swift in Sources */,
 				A100000000000000000000D4 /* CCSwitchDatabaseWatcher.swift in Sources */,
@@ -1801,6 +1816,7 @@
 				A100000000000000000000C8 /* DashboardProviderPagesTests.swift in Sources */,
 				A100000000000000000000E4 /* ProviderRefreshCoordinatorTests.swift in Sources */,
 				A72700000000000000000004 /* CodexResetCardCacheStoreTests.swift in Sources */,
+				A77300000000000000000004 /* CodexResetAIDeadlineTests.swift in Sources */,
 				A4700000000000000000000C /* BalanceNotificationCoordinatorTests.swift in Sources */,
 				A100000000000000000000E9 /* UpdateTests.swift in Sources */,
 				A10000000000000000000124 /* LaunchAtLoginServiceTests.swift in Sources */,

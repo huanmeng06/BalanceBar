@@ -3,12 +3,169 @@ import XCTest
 @testable import BalanceBar
 
 final class LocalizationTests: XCTestCase {
+    func testSystemSettingsNamesAddTheSystemLanguageOnlyWhenItDiffers() {
+        let table: [String: [String: Any]] = [
+            "en": ["Alert Style": "Alert Style", "Persistent": "Persistent", "ALLOWED_APPS": "Allowed Apps"],
+            "zh_CN": ["Alert Style": "提醒样式", "Persistent": "持续", "ALLOWED_APPS": "允许的App"],
+            "nl": ["Alert Style": "Meldingsstijl", "Persistent": "Blijvend", "ALLOWED_APPS": "Toegestane apps"]
+        ]
+        func name(_ term: SystemSettingsWording.Term, _ system: [String], _ app: AppLanguage,
+                  _ table: [String: [String: Any]]?) -> String {
+            SystemSettingsWording(systemLanguages: system, loadTable: { _ in table }).name(term, language: app)
+        }
+        XCTAssertEqual(name(.alertStyle, ["en-US", "zh-Hans-US"], .simplifiedChinese, table), "提醒样式（Alert Style）")
+        XCTAssertEqual(name(.persistentStyle, ["en-US"], .simplifiedChinese, table), "持续（Persistent）")
+        XCTAssertEqual(name(.allowedApps, ["en-US"], .simplifiedChinese, table), "允许的 App（Allowed Apps）")
+        XCTAssertEqual(name(.alertStyle, ["zh-Hans-CN"], .english, table), "Alert Style (提醒样式)")
+        XCTAssertEqual(name(.allowedApps, ["zh-Hans-CN"], .simplifiedChinese, table), "允许的 App", "one language, one name")
+        XCTAssertEqual(name(.alertStyle, ["en-GB"], .english, table), "Alert Style")
+        XCTAssertEqual(name(.alertStyle, ["nl-NL"], .english, table), "Alert Style (Meldingsstijl)", "BalanceBar has no Dutch")
+        // A system version that keeps its strings elsewhere.
+        XCTAssertEqual(name(.alertStyle, ["de-DE"], .simplifiedChinese, nil), "提醒样式（Hinweisstil）")
+        XCTAssertEqual(name(.alertStyle, ["nl-NL"], .simplifiedChinese, nil), "提醒样式")
+        // Before macOS 26 the style had another name.
+        let old = table.mapValues { $0.filter { $0.key != "Persistent" } }
+        XCTAssertEqual(name(.persistentStyle, ["en-US"], .simplifiedChinese, old), "提醒（Alerts）")
+    }
+
+    /// Fails when macOS moves or renames its strings, which would silently fall back to our translations.
+    func testSystemSettingsNamesComeFromThisSystem() throws {
+        guard #available(macOS 27.0, *) else { throw XCTSkip("names checked on macOS 27 only") }
+        let wording = SystemSettingsWording(systemLanguages: ["nl-NL"])
+        XCTAssertEqual(wording.name(.alertStyle, language: .english), "Alert Style (Meldingsstijl)")
+        XCTAssertEqual(wording.name(.persistentStyle, language: .english), "Persistent (Blijvend)")
+        XCTAssertEqual(wording.name(.allowedApps, language: .english), "Allowed Apps (Toegestane apps)")
+        XCTAssertEqual(wording.name(.general, language: .english), "General (Algemeen)")
+        XCTAssertEqual(wording.name(.loginItems, language: .english), "Login Items & Extensions (Inlogonderdelen en extensies)")
+        XCTAssertEqual(wording.name(.backgroundAppActivity, language: .english), "Background App Activity (App-activiteit op achtergrond)")
+        XCTAssertEqual(wording.name(.alwaysAllow, language: .english), "Always Allow (Sta altijd toe)")
+        XCTAssertEqual(SystemSettingsWording(systemLanguages: ["en-US"]).name(.alwaysAllow, language: .simplifiedChinese), "始终允许（Always Allow）")
+    }
+
+    /// Names on macOS 27, whichever system runs the tests. Other languages have empty
+    /// tables, so their system names are BalanceBar's own translations.
+    private func macOS27Names(_ terms: [SystemSettingsWording.Term], system: AppLanguage, language: AppLanguage) -> [String] {
+        let keys = ["Login Items & Extensions": "Login Items & Extensions", "Background App Activity": "Background App Activity"]
+        var table: [String: [String: Any]] = [system.resourceLocalization: [:]]
+        table["en"] = keys
+        let wording = SystemSettingsWording(systemLanguages: [system.resourceLocalization], loadTable: { _ in table })
+        return terms.map { wording.name($0, language: language) }
+    }
+
+    func testLoginItemAndKeychainNamesFollowTheSystem() {
+        let table: [String: [String: Any]] = [
+            "en": ["General": "General", "Login Items & Extensions": "Login Items & Extensions",
+                   "Background App Activity": "Background App Activity"],
+            "zh_CN": ["General": "通用", "Login Items & Extensions": "登录项与扩展", "Background App Activity": "后台App活动"],
+            "nl": ["General": "Algemeen", "Login Items & Extensions": "Inlogonderdelen en extensies",
+                   "Background App Activity": "App-activiteit op achtergrond"]
+        ]
+        // The keychain dialog has regional English only.
+        let keychain: [String: [String: Any]] = [
+            "en_GB": ["100267.title": "Always Allow"], "zh_CN": ["100267.title": "始终允许"], "nl": ["100267.title": "Sta altijd toe"]
+        ]
+        let terms: [SystemSettingsWording.Term] = [.general, .loginItems, .backgroundAppActivity, .alwaysAllow]
+        func names(_ system: String, _ app: AppLanguage, readable: Bool = true, table: [String: [String: Any]] = table) -> [String] {
+            let wording = SystemSettingsWording(systemLanguages: [system], loadTable: {
+                guard readable else { return nil }
+                if case .alwaysAllow = $0 { return keychain }
+                return table
+            })
+            return terms.map { wording.name($0, language: app) }
+        }
+        XCTAssertEqual(names("en-US", .simplifiedChinese), [
+            "通用（General）", "登录项与扩展（Login Items & Extensions）", "后台 App 活动（Background App Activity）", "始终允许（Always Allow）"
+        ])
+        XCTAssertEqual(names("zh-Hans-CN", .english), [
+            "General (通用)", "Login Items & Extensions (登录项与扩展)", "Background App Activity (后台App活动)", "Always Allow (始终允许)"
+        ])
+        XCTAssertEqual(names("zh-Hans-CN", .simplifiedChinese), ["通用", "登录项与扩展", "后台 App 活动", "始终允许"], "one language, one name")
+        XCTAssertEqual(names("en-US", .english), ["General", "Login Items & Extensions", "Background App Activity", "Always Allow"])
+        XCTAssertEqual(names("nl-NL", .english), [
+            "General (Algemeen)", "Login Items & Extensions (Inlogonderdelen en extensies)",
+            "Background App Activity (App-activiteit op achtergrond)", "Always Allow (Sta altijd toe)"
+        ], "BalanceBar has no Dutch")
+
+        // Before the rename both languages use the earlier names.
+        let old = table.mapValues { $0.filter { $0.key == "General" } }
+        XCTAssertEqual(names("en-US", .simplifiedChinese, table: old), [
+            "通用（General）", "登录项（Login Items）", "App 后台活动（App Background Activity）", "始终允许（Always Allow）"
+        ])
+        XCTAssertEqual(names("zh-Hans-CN", .simplifiedChinese, table: old), ["通用", "登录项", "App 后台活动", "始终允许"])
+
+        // A system version that keeps its strings elsewhere: the version decides.
+        if #available(macOS 27.0, *) {
+            XCTAssertEqual(names("de-DE", .simplifiedChinese, readable: false), [
+                "通用（Allgemein）", "登录项与扩展（Anmeldeobjekte & Erweiterungen）", "后台 App 活动（App-Hintergrundaktivitäten）", "始终允许（Immer erlauben）"
+            ])
+        } else {
+            XCTAssertEqual(names("de-DE", .simplifiedChinese, readable: false), [
+                "通用（Allgemein）", "登录项（Anmeldeobjekte）", "App 后台活动（App-Hintergrundaktivität）", "始终允许（Immer erlauben）"
+            ])
+        }
+        XCTAssertEqual(names("nl-NL", .simplifiedChinese, readable: false).first, "通用")
+    }
+
+    func testLoginItemAndKeychainCopyNamesTheEnglishSystemInAllLanguages() {
+        let path: [SystemSettingsWording.Term] = [.general, .loginItems]
+        let copy: [(LocalizationKey, [SystemSettingsWording.Term], String)] = [
+            (.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval, path,
+             "请在“系统设置”>“通用（General）”>“登录项与扩展（Login Items & Extensions）”中允许 BalanceBar"),
+            (.keyDashboardGeneralAndRefreshPagesLaunchAtLoginOperationFailed, path,
+             "无法更新“登录时打开”。请检查“系统设置”>“通用（General）”>“登录项与扩展（Login Items & Extensions）”后重试。"),
+            (.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval, path + [.backgroundAppActivity],
+             "请在“系统设置”>“通用（General）”>“登录项与扩展（Login Items & Extensions）”>“后台 App 活动（Background App Activity）”中打开 BalanceBar"),
+            (.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed, path,
+             "无法更新“随 ChatGPT 启动”。请检查“系统设置”>“通用（General）”>“登录项与扩展（Login Items & Extensions）”后重试。"),
+            (.keyClaudeRefreshCredentialsUnreadable, [.alwaysAllow],
+             "无法读取钥匙串中的 Claude Code 登录信息。请点击“立即刷新”，并在弹出的钥匙串对话框中选择“始终允许（Always Allow）”。")
+        ]
+        for language in resourceDirectories.values {
+            let fullWidth = [.simplifiedChinese, .traditionalChineseHongKong, .traditionalChineseTaiwan, .japanese].contains(language)
+            for (key, terms, chinese) in copy {
+                let names = macOS27Names(terms, system: .english, language: language)
+                let text = tr(key, arguments: names, language: language)
+                if language == .simplifiedChinese { XCTAssertEqual(text, chinese) }
+                for (term, name) in zip(terms, names) {
+                    XCTAssertTrue(text.contains(name), text)
+                    let english = macOS27Names([term], system: .english, language: .english)[0]
+                    let own = macOS27Names([term], system: language, language: language)[0]
+                    // Spanish calls it “General” too.
+                    XCTAssertEqual(name, own == english ? own : fullWidth ? "\(own)（\(english)）" : "\(own) (\(english))")
+                }
+            }
+        }
+    }
+
+    /// French keeps a no-break space inside its marks, so they never end up alone on a line.
+    private let quotationMarks = [
+        "zh-Hans": ("“", "”"), "zh-Hant-TW": ("「", "」"), "zh-Hant-HK": ("「", "」"),
+        "ja": ("「", "」"), "ko": ("‘", "’"), "en": ("“", "”"), "pt": ("“", "”"),
+        "de": ("„", "“"), "fr": ("«\u{A0}", "\u{A0}»"), "es": ("«", "»"), "it": ("«", "»"), "ru": ("«", "»")
+    ]
+
+    func testEveryStringUsesItsLanguagesQuotationMarks() throws {
+        for (directory, _) in resourceDirectories {
+            let (open, close) = try XCTUnwrap(quotationMarks[directory])
+            let folder = try XCTUnwrap(testBundle.url(forResource: directory, withExtension: "lproj"))
+            for table in ["Localizable", "Notifications"] {
+                let data = try Data(contentsOf: folder.appendingPathComponent("\(table).strings"))
+                let strings = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])
+                for (key, value) in strings {
+                    // What is left after removing whole pairs is a foreign, unpaired or badly spaced mark.
+                    let pair = NSRegularExpression.escapedPattern(for: open) + ".+?" + NSRegularExpression.escapedPattern(for: close)
+                    let rest = value.replacingOccurrences(of: pair, with: "", options: .regularExpression)
+                    // ’ is also the apostrophe.
+                    XCTAssertNil(rest.rangeOfCharacter(from: CharacterSet(charactersIn: "“”„«»「」『』‘\"")),
+                                 "\(directory) \(key): \(value)")
+                }
+            }
+        }
+    }
+
     func testDiagnosticHintsQuoteTheLocalizedExportTitle() {
-        let quotes = ["zh-Hans": ("“", "”"), "zh-Hant-TW": ("「", "」"), "zh-Hant-HK": ("「", "」"),
-                      "ja": ("「", "」"), "ko": ("‘", "’"), "en": ("“", "”"), "pt": ("“", "”"),
-                      "de": ("„", "“"), "fr": ("« ", " »"), "es": ("«", "»"), "it": ("«", "»"), "ru": ("«", "»")]
         for language in AppLanguage.allCases where language != .system {
-            let (open, close) = quotes[language.resourceLocalization]!
+            let (open, close) = quotationMarks[language.resourceLocalization]!
             let title = tr(.keyDashboardLogsPageExport, language: language)
             for key in [LocalizationKey.keyDashboardLogsPageRecentLimit, .keyDashboardLogsPageHistoryScanned,
                         .keyDashboardLogsPageHistoryLimited] {
@@ -952,7 +1109,7 @@ final class LocalizationTests: XCTestCase {
                 "%1$@", "Ursprüngliches Kontingent"
             ],
             .french: [
-                "Quota à privilégier", "Choisissez si la barre des menus et le menu « Changement rapide » doivent privilégier le quota de 5 heures ou celui de 7 jours", "Quota sur 5 heures", "Quota sur 7 jours",
+                "Quota à privilégier", "Choisissez si la barre des menus et le menu « Changement rapide » doivent privilégier le quota de 5 heures ou celui de 7 jours", "Quota sur 5 heures", "Quota sur 7 jours",
                 "Format de l’heure de réinitialisation", "Choisissez d’afficher le temps restant, l’heure exacte de réinitialisation ou les deux", "Temps restant", "Heure de réinitialisation", "Afficher les deux",
                 "Basculement automatique vers %1$@", "Après l’entrée dans %1$@, le quota affiché dans la barre des menus bascule automatiquement",
                 "Heure de réinitialisation de %1$@", "Après l’entrée dans %1$@, choisissez d’afficher l’heure de réinitialisation du quota d’origine ou celle de %1$@",
@@ -973,7 +1130,7 @@ final class LocalizationTests: XCTestCase {
                 "%1$@", "Исходная квота"
             ],
             .italian: [
-                "Dai priorità alla quota", "Scegli se la barra dei menu e il menu “Cambio rapido” devono dare priorità alla quota di 5 ore o di 7 giorni", "Quota di 5 ore", "Quota di 7 giorni",
+                "Dai priorità alla quota", "Scegli se la barra dei menu e il menu «Cambio rapido» devono dare priorità alla quota di 5 ore o di 7 giorni", "Quota di 5 ore", "Quota di 7 giorni",
                 "Visualizzazione dell'orario di ripristino", "Scegli se mostrare il tempo rimanente, un orario di ripristino specifico o entrambi", "Tempo rimanente", "Orario di ripristino", "Mostra entrambi",
                 "Passaggio automatico a %1$@", "Dopo aver attivato %1$@, cambia automaticamente la quota mostrata nella barra dei menu",
                 "Orario di ripristino di %1$@", "Dopo aver attivato %1$@, scegli se continuare a mostrare l'orario di ripristino della quota originale o quello di %1$@",
@@ -1413,7 +1570,7 @@ final class LocalizationTests: XCTestCase {
         let localizableKeys = LocalizationKey.allCases.filter { $0.stringsTable == "Localizable" }
         let expectedKeys = Set(localizableKeys.map(\.rawKey))
         XCTAssertEqual(expectedKeys.count, localizableKeys.count)
-        XCTAssertEqual(expectedKeys.count, 991)
+        XCTAssertEqual(expectedKeys.count, 1005)
         let copyPrefix = "status.item.controller."
         for key in ["copy_link", "copy_version_number"] {
             XCTAssertTrue(expectedKeys.contains(copyPrefix + key))
@@ -1489,18 +1646,18 @@ final class LocalizationTests: XCTestCase {
 
     func testLaunchAtLoginCopyIsLocalizedAcrossAllTwelveLanguages() {
         let expected: [AppLanguage: (String, String, String)] = [
-            .simplifiedChinese: ("登录时打开", "登录 Mac 后自动启动 BalanceBar", "请在“系统设置”>“通用”>“登录项”中允许 BalanceBar"),
-            .traditionalChineseTaiwan: ("登入時打開", "登入 Mac 後自動啟動 BalanceBar", "請在「系統設定」>「一般」>「登入項目」中允許 BalanceBar"),
-            .traditionalChineseHongKong: ("登入時打開", "登入 Mac 後自動啟動 BalanceBar", "請在「系統設定」>「一般」>「登入項目」中允許 BalanceBar"),
-            .japanese: ("ログイン時に開く", "Macへのログイン後にBalanceBarを自動的に起動します", "「システム設定」>「一般」>「ログイン項目」で BalanceBar を許可してください"),
-            .english: ("Open at Login", "Automatically start BalanceBar after you log in to your Mac", "Allow BalanceBar in System Settings > General > Login Items"),
-            .korean: ("로그인 시 열기", "Mac에 로그인한 후 BalanceBar를 자동으로 실행합니다", "시스템 설정 > 일반 > 로그인 항목에서 BalanceBar를 허용하세요"),
-            .spanish: ("Abrir al iniciar sesión", "Abre BalanceBar automáticamente después de iniciar sesión en el Mac", "Permite BalanceBar en Ajustes del Sistema > General > Ítems de inicio"),
-            .german: ("Bei der Anmeldung öffnen", "BalanceBar nach der Anmeldung am Mac automatisch starten", "Erlaube BalanceBar unter Systemeinstellungen > Allgemein > Anmeldeobjekte"),
-            .french: ("Ouvrir avec la session", "Lancer automatiquement BalanceBar après la connexion au Mac", "Autorisez BalanceBar dans Réglages Système > Général > Éléments d’ouverture"),
-            .portuguese: ("Abrir ao iniciar sessão", "Inicia o BalanceBar automaticamente depois de iniciar sessão no Mac", "Permita o BalanceBar em Definições do Sistema > Geral > Elementos de início de sessão"),
-            .russian: ("Открывать при входе", "Автоматически запускать BalanceBar после входа на Mac", "Разрешите BalanceBar в разделе Системные настройки > Основные > Объекты входа"),
-            .italian: ("Apri al login", "Avvia automaticamente BalanceBar dopo l’accesso al Mac", "Consenti BalanceBar in Impostazioni di Sistema > Generali > Elementi login")
+            .simplifiedChinese: ("登录时打开", "登录 Mac 后自动启动 BalanceBar", "请在“系统设置”>“通用”>“登录项与扩展”中允许 BalanceBar"),
+            .traditionalChineseTaiwan: ("登入時打開", "登入 Mac 後自動啟動 BalanceBar", "請在「系統設定」>「一般」>「登入項目與延伸功能」中允許 BalanceBar"),
+            .traditionalChineseHongKong: ("登入時打開", "登入 Mac 後自動啟動 BalanceBar", "請在「系統設定」>「一般」>「登入項目與延伸功能」中允許 BalanceBar"),
+            .japanese: ("ログイン時に開く", "Macへのログイン後にBalanceBarを自動的に起動します", "「システム設定」>「一般」>「ログイン項目と機能拡張」で BalanceBar を許可してください"),
+            .english: ("Open at Login", "Automatically start BalanceBar after you log in to your Mac", "Allow BalanceBar in System Settings > General > Login Items & Extensions"),
+            .korean: ("로그인 시 열기", "Mac에 로그인한 후 BalanceBar를 자동으로 실행합니다", "시스템 설정 > 일반 > 로그인 항목 및 확장 프로그램에서 BalanceBar를 허용하세요"),
+            .spanish: ("Abrir al iniciar sesión", "Abre BalanceBar automáticamente después de iniciar sesión en el Mac", "Permite BalanceBar en Ajustes del Sistema > General > Ítems de inicio y extensiones"),
+            .german: ("Bei der Anmeldung öffnen", "BalanceBar nach der Anmeldung am Mac automatisch starten", "Erlaube BalanceBar unter Systemeinstellungen > Allgemein > Anmeldeobjekte & Erweiterungen"),
+            .french: ("Ouvrir avec la session", "Lancer automatiquement BalanceBar après la connexion au Mac", "Autorisez BalanceBar dans Réglages Système > Général > Ouverture et extensions"),
+            .portuguese: ("Abrir ao iniciar sessão", "Inicia o BalanceBar automaticamente depois de iniciar sessão no Mac", "Permita o BalanceBar em Definições do Sistema > Geral > Início de sessão e extensões"),
+            .russian: ("Открывать при входе", "Автоматически запускать BalanceBar после входа на Mac", "Разрешите BalanceBar в разделе Системные настройки > Основные > Объекты входа и расширения"),
+            .italian: ("Apri al login", "Avvia automaticamente BalanceBar dopo l’accesso al Mac", "Consenti BalanceBar in Impostazioni di Sistema > Generali > Elementi login ed estensioni")
         ]
 
         for language in resourceDirectories.values {
@@ -1515,6 +1672,7 @@ final class LocalizationTests: XCTestCase {
             )
             let approvalDescription = tr(
                 .keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval,
+                arguments: macOS27Names([.general, .loginItems], system: language, language: language),
                 language: language
             )
             XCTAssertEqual(title, expectedCopy.0, "Launch at Login title for \(language)")
@@ -1532,18 +1690,18 @@ final class LocalizationTests: XCTestCase {
 
     func testStartupCopyMatchesTheProductCopyAcrossAllTwelveLanguages() {
         let expected: [AppLanguage: (String, String, String, String, String, String)] = [
-            .simplifiedChinese: ("启动", "静默启动", "启动 BalanceBar 时不打开主窗口", "随 ChatGPT 启动", "若 BalanceBar 尚未运行，会随着 ChatGPT 启动时自动启动", "请在“系统设置”>“通用”>“登录项”>“App 后台活动”中打开 BalanceBar"),
-            .traditionalChineseTaiwan: ("啟動", "靜默啟動", "啟動 BalanceBar 時不開啟主視窗", "隨 ChatGPT 啟動", "若 BalanceBar 尚未執行，會隨著 ChatGPT 啟動時自動啟動", "請在「系統設定」>「一般」>「登入項目」>「App 背景活動」中開啟 BalanceBar"),
-            .traditionalChineseHongKong: ("啟動", "靜默啟動", "啟動 BalanceBar 時不開啟主視窗", "隨 ChatGPT 啟動", "若 BalanceBar 尚未執行，會隨著 ChatGPT 啟動時自動啟動", "請在「系統設定」>「一般」>「登入項目」>「App 背景活動」中開啟 BalanceBar"),
-            .japanese: ("起動", "サイレント起動", "BalanceBarの起動時にメインウインドウを開きません", "ChatGPTと一緒に起動", "BalanceBarが実行中でなければ、ChatGPTの起動時に自動的に起動します", "システム設定 > 一般 > ログイン項目 > AppのバックグラウンドアクティビティでBalanceBarをオンにしてください"),
-            .english: ("Startup", "Launch silently", "Start BalanceBar without opening the main window", "Launch with ChatGPT", "If BalanceBar is not already running, it will launch automatically when ChatGPT starts", "Turn on BalanceBar under System Settings > General > Login Items > App Background Activity"),
-            .korean: ("시작", "조용히 실행", "BalanceBar를 실행할 때 메인 창을 열지 않습니다", "ChatGPT와 함께 실행", "BalanceBar가 실행 중이 아니면 ChatGPT가 시작될 때 자동으로 실행됩니다", "시스템 설정 > 일반 > 로그인 항목 > 앱 백그라운드 활동에서 BalanceBar를 켜세요"),
-            .spanish: ("Inicio", "Inicio silencioso", "Inicia BalanceBar sin abrir la ventana principal", "Iniciar con ChatGPT", "Si BalanceBar aún no está en ejecución, se iniciará automáticamente cuando se abra ChatGPT", "Activa BalanceBar en Ajustes del Sistema > General > Ítems de inicio > Actividad en segundo plano de las apps"),
-            .german: ("Start", "Im Hintergrund starten", "BalanceBar starten, ohne das Hauptfenster zu öffnen", "Mit ChatGPT starten", "Wenn BalanceBar noch nicht läuft, wird es beim Start von ChatGPT automatisch gestartet", "Aktiviere BalanceBar unter Systemeinstellungen > Allgemein > Anmeldeobjekte > App-Hintergrundaktivität"),
-            .french: ("Démarrage", "Lancement silencieux", "Lancer BalanceBar sans ouvrir la fenêtre principale", "Lancer avec ChatGPT", "Si BalanceBar n’est pas déjà en cours d’exécution, il sera automatiquement lancé au démarrage de ChatGPT", "Activez BalanceBar dans Réglages Système > Général > Éléments d’ouverture > Activité en arrière-plan des apps"),
-            .portuguese: ("Arranque", "Início silencioso", "Inicia o BalanceBar sem abrir a janela principal", "Iniciar com o ChatGPT", "Se o BalanceBar ainda não estiver em execução, será iniciado automaticamente quando o ChatGPT for iniciado", "Ative o BalanceBar em Definições do Sistema > Geral > Elementos de início de sessão > Atividade em segundo plano das aplicações"),
-            .russian: ("Запуск", "Тихий запуск", "Запускать BalanceBar без открытия главного окна", "Запускать вместе с ChatGPT", "Если BalanceBar ещё не запущен, он автоматически запустится при запуске ChatGPT", "Включите BalanceBar в Системных настройках > Основные > Объекты входа > Фоновая активность приложений"),
-            .italian: ("Avvio", "Avvio silenzioso", "Avvia BalanceBar senza aprire la finestra principale", "Avvia con ChatGPT", "Se BalanceBar non è già in esecuzione, verrà avviato automaticamente all’avvio di ChatGPT", "Attiva BalanceBar in Impostazioni di Sistema > Generali > Elementi login > Attività in background delle app")
+            .simplifiedChinese: ("启动", "静默启动", "启动 BalanceBar 时不打开主窗口", "随 ChatGPT 启动", "若 BalanceBar 尚未运行，会随着 ChatGPT 启动时自动启动", "请在“系统设置”>“通用”>“登录项与扩展”>“后台 App 活动”中打开 BalanceBar"),
+            .traditionalChineseTaiwan: ("啟動", "靜默啟動", "啟動 BalanceBar 時不開啟主視窗", "隨 ChatGPT 啟動", "若 BalanceBar 尚未執行，會隨著 ChatGPT 啟動時自動啟動", "請在「系統設定」>「一般」>「登入項目與延伸功能」>「背景 App 活動」中開啟 BalanceBar"),
+            .traditionalChineseHongKong: ("啟動", "靜默啟動", "啟動 BalanceBar 時不開啟主視窗", "隨 ChatGPT 啟動", "若 BalanceBar 尚未執行，會隨著 ChatGPT 啟動時自動啟動", "請在「系統設定」>「一般」>「登入項目與延伸功能」>「背景 App 活動」中開啟 BalanceBar"),
+            .japanese: ("起動", "サイレント起動", "BalanceBarの起動時にメインウインドウを開きません", "ChatGPTと一緒に起動", "BalanceBarが実行中でなければ、ChatGPTの起動時に自動的に起動します", "システム設定 > 一般 > ログイン項目と機能拡張 > アプリのバックグラウンドでのアクティビティでBalanceBarをオンにしてください"),
+            .english: ("Startup", "Launch silently", "Start BalanceBar without opening the main window", "Launch with ChatGPT", "If BalanceBar is not already running, it will launch automatically when ChatGPT starts", "Turn on BalanceBar under System Settings > General > Login Items & Extensions > Background App Activity"),
+            .korean: ("시작", "조용히 실행", "BalanceBar를 실행할 때 메인 창을 열지 않습니다", "ChatGPT와 함께 실행", "BalanceBar가 실행 중이 아니면 ChatGPT가 시작될 때 자동으로 실행됩니다", "시스템 설정 > 일반 > 로그인 항목 및 확장 프로그램 > 백그라운드 앱 활동에서 BalanceBar를 켜세요"),
+            .spanish: ("Inicio", "Inicio silencioso", "Inicia BalanceBar sin abrir la ventana principal", "Iniciar con ChatGPT", "Si BalanceBar aún no está en ejecución, se iniciará automáticamente cuando se abra ChatGPT", "Activa BalanceBar en Ajustes del Sistema > General > Ítems de inicio y extensiones > Actividad de apps en segundo plano"),
+            .german: ("Start", "Im Hintergrund starten", "BalanceBar starten, ohne das Hauptfenster zu öffnen", "Mit ChatGPT starten", "Wenn BalanceBar noch nicht läuft, wird es beim Start von ChatGPT automatisch gestartet", "Aktiviere BalanceBar unter Systemeinstellungen > Allgemein > Anmeldeobjekte & Erweiterungen > App-Hintergrundaktivitäten"),
+            .french: ("Démarrage", "Lancement silencieux", "Lancer BalanceBar sans ouvrir la fenêtre principale", "Lancer avec ChatGPT", "Si BalanceBar n’est pas déjà en cours d’exécution, il sera automatiquement lancé au démarrage de ChatGPT", "Activez BalanceBar dans Réglages Système > Général > Ouverture et extensions > Activité des apps en arrière-plan"),
+            .portuguese: ("Arranque", "Início silencioso", "Inicia o BalanceBar sem abrir a janela principal", "Iniciar com o ChatGPT", "Se o BalanceBar ainda não estiver em execução, será iniciado automaticamente quando o ChatGPT for iniciado", "Ative o BalanceBar em Definições do Sistema > Geral > Início de sessão e extensões > Atividade de aplicações em segundo plano"),
+            .russian: ("Запуск", "Тихий запуск", "Запускать BalanceBar без открытия главного окна", "Запускать вместе с ChatGPT", "Если BalanceBar ещё не запущен, он автоматически запустится при запуске ChatGPT", "Включите BalanceBar в Системных настройках > Основные > Объекты входа и расширения > Активность фоновых приложений"),
+            .italian: ("Avvio", "Avvio silenzioso", "Avvia BalanceBar senza aprire la finestra principale", "Avvia con ChatGPT", "Se BalanceBar non è già in esecuzione, verrà avviato automaticamente all’avvio di ChatGPT", "Attiva BalanceBar in Impostazioni di Sistema > Generali > Elementi login ed estensioni > Attività delle app in background")
         ]
 
         for language in resourceDirectories.values {
@@ -1557,7 +1715,9 @@ final class LocalizationTests: XCTestCase {
                 tr(.keyDashboardGeneralAndRefreshPagesSilentLaunchDescription, language: language),
                 tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT, language: language),
                 tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTDescription, language: language),
-                tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval, language: language)
+                tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
+                   arguments: macOS27Names([.general, .loginItems, .backgroundAppActivity], system: language, language: language),
+                   language: language)
             ]
             XCTAssertEqual(actual, [expectedCopy.0, expectedCopy.1, expectedCopy.2, expectedCopy.3, expectedCopy.4, expectedCopy.5], "Startup copy for \(language)")
             XCTAssertTrue(actual.allSatisfy { !$0.hasPrefix("⟦") })
@@ -2499,10 +2659,10 @@ final class LocalizationTests: XCTestCase {
             .korean: ("상태 보기", "‘상태 보기’ 링크 사용자 지정"),
             .spanish: ("Ver estado", "Personalizar los enlaces de «Ver estado»"),
             .german: ("Status anzeigen", "Links für „Status anzeigen“ anpassen"),
-            .french: ("Voir l’état", "Personnaliser les liens « Voir l’état »"),
+            .french: ("Voir l’état", "Personnaliser les liens « Voir l’état »"),
             .portuguese: ("Ver status", "Personalizar links de “Ver status”"),
-            .russian: ("Просмотреть статус", "Настроить ссылки «Посмотреть состояние»"),
-            .italian: ("Visualizza stato", "Personalizza i link “Visualizza stato”")
+            .russian: ("Просмотреть статус", "Настроить ссылки «Просмотреть статус»"),
+            .italian: ("Visualizza stato", "Personalizza i link «Visualizza stato»")
         ]
 
         for language in allLanguages {

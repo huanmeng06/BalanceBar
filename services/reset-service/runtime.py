@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 from email.utils import parsedate_to_datetime
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -19,6 +19,8 @@ USER_AGENT = "BalanceBar-Reset-Service/1 (+https://github.com/huanmeng06/Balance
 STATE_BRANCH = "reset-service-state"
 MODEL = "deepseek-flash"
 MAX_OUTPUT = 1024
+# Later runs may re-attempt a failed analysis with this many paid requests in total.
+MAX_LATER_RETRIES = 2
 # Conservative, uncached peak pricing; count every request byte as an input token,
 # plus message framing. Reservations are never refunded for failed/unknown requests.
 INPUT_PER_MILLION = 0.30
@@ -101,6 +103,12 @@ def validate_state(state):
         if (not isinstance(key, str) or not isinstance(item, dict)
                 or item.get("status") not in ("reserved", "done", "failed")):
             raise Invalid("state_analysis")
+        # Both fields are absent from ledgers written before cross-run retries.
+        retries = item.get("retries", 0)
+        if type(retries) is not int or not 0 <= retries <= MAX_LATER_RETRIES:
+            raise Invalid("state_analysis")
+        if "retry_after" in item:
+            instant(item["retry_after"])
     return state
 
 
@@ -182,16 +190,24 @@ class Analyzer:
         self.now, self.sleep, self.attempts = now, sleep, 0
         self.clock = clock or (lambda: now)
         self.events = []
+        self.seen = set()
 
     def __call__(self, signal):
         version = signal["version"]
         previous = self.state["analyses"].get(version)
+        first_time_this_run = version not in self.seen
+        self.seen.add(version)
+        retries = 0
         if previous:
             if previous["status"] == "done":
                 self.events.append("ai_cached")
                 return previous["result"]
-            self.events.append("ai_interrupted_or_failed")
-            return {"kind": "uncertain"}  # interrupted/failed is terminal until explicit operator recovery
+            retries = previous.get("retries", 0) + 1
+            if (previous["status"] != "failed" or not first_time_this_run or retries > MAX_LATER_RETRIES
+                    or ("retry_after" in previous and self.clock() < instant(previous["retry_after"]))):
+                # An interrupted reservation may have been charged: only an operator can clear it.
+                self.events.append("ai_interrupted_or_failed")
+                return {"kind": "uncertain"}
         if not self.key:
             self.events.append("ai_key_missing")
             return {"kind": "uncertain"}
@@ -204,7 +220,9 @@ class Analyzer:
             return {"kind": "uncertain"}
         # Integer microdollars, rounded up; never use actual usage to refund uncertainty.
         reserve = int((size + 512) * INPUT_PER_MILLION + MAX_OUTPUT * OUTPUT_PER_MILLION) + 1
-        for retry in range(2):
+        # A re-attempt in a later run is a single request; only the first analysis retries in-run.
+        requests = 1 if previous else 2
+        for retry in range(requests):
             call_time = self.clock()
             day = self.state["days"].setdefault(call_time.date().isoformat(), {"attempts": 0, "reserved_microusd": 0})
             if self.attempts >= 3 or day["attempts"] >= 20 or day["reserved_microusd"] + reserve > 100_000:
@@ -215,6 +233,8 @@ class Analyzer:
             self.attempts += 1
             entry = {"status": "reserved", "at": iso(call_time), "model": MODEL,
                      "post_id": signal["post_id"], "reserved_microusd": reserve}
+            if retries:
+                entry["retries"] = retries  # persisted before payment, so a crash cannot reset it
             self.state["analyses"][version] = entry
             self.save(self.state)  # failure prevents the paid request
             if self.clock().date() != call_time.date():
@@ -243,6 +263,9 @@ class Analyzer:
             except Retryable as exc:
                 entry.update(status="failed", diagnostic=str(exc))
                 delay = exc.delay
+                # Candidates expire after 24 hours; the cap only keeps huge headers representable.
+                # iso() drops fractions, so add a second rather than retry early.
+                entry["retry_after"] = iso(self.clock() + timedelta(seconds=min(delay, 7 * 86_400) + 1))
             except (Invalid, KeyError, IndexError, AttributeError, TypeError, ValueError):
                 entry.update(status="failed", diagnostic="ai_invalid_response")
             self.save(self.state)  # if this fails, reservation remains durable
@@ -250,7 +273,7 @@ class Analyzer:
                 self.events.append("ai_analyzed")
                 return entry["result"]
             self.events.append("ai_failed")
-            if delay is None or delay > 30 or retry == 1:
+            if delay is None or delay > 30 or retry == requests - 1:
                 break
             self.sleep(delay)
         return {"kind": "uncertain"}

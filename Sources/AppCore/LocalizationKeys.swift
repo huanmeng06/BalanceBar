@@ -183,12 +183,33 @@
     case notificationPause = "notifications.pause_notifications"
     case notificationPermission = "notifications.permission_state"
     case notificationReminderRules = "notifications.reminder_rules"
-    case notificationFirstReminder = "notifications.first_reminder"
-    case notificationSecondReminder = "notifications.second_reminder"
+    case notificationAlert = "notifications.component.alert"
+    case notificationAlertAgain = "notifications.component.secondAlert"
     case notificationFiveHour = "notifications.five_hour_reminder"
     case notificationSevenDay = "notifications.seven_day_reminder"
     case notificationBalance = "notifications.balance_reminder"
     case notificationAgentSettings = "notifications.agent_settings"
+    case notificationSendTest = "notifications.send_test"
+    case notificationSendTestDetail = "notifications.send_test_detail"
+    case notificationPersistent = "notifications.persistent"
+    case notificationPersistentOn = "notifications.persistent_on"
+    case notificationPersistentBanner = "notifications.persistent_banner"
+    case notificationPersistentNone = "notifications.persistent_none"
+    case notificationFocusHint = "notifications.focus_hint"
+    case notificationFocusHintDetail = "notifications.focus_hint_detail"
+    case notificationFocusHintClose = "notifications.focus_hint_close"
+    case notificationOpenFocusSettings = "notifications.open_focus_settings"
+    case notificationTermAlertStyle = "notifications.term_alert_style"
+    case notificationTermPersistent = "notifications.term_persistent"
+    /// What macOS called Persistent before macOS 26.
+    case notificationTermAlerts = "notifications.term_alerts"
+    case notificationTermAllowedApps = "notifications.term_allowed_apps"
+    case notificationShowAccountEmail = "notifications.show_account_email"
+    case notificationShowAccountEmailDetail = "notifications.show_account_email_detail"
+    case notificationBalanceClick = "notifications.balance_click"
+    case notificationBalanceClickDetail = "notifications.balance_click_detail"
+    case notificationBalanceClickAgent = "notifications.balance_click_agent"
+    case notificationBalanceClickWebsite = "notifications.balance_click_website"
     case notificationGlobalDescription = "notifications.global_description"
     case notificationPauseDuration = "notifications.pause_duration"
     case notificationPauseNone = "notifications.pause_none"
@@ -197,7 +218,7 @@
     case notificationPermissionDisabled = "notifications.permission_disabled"
     case notificationOpenSystemSettings = "notifications.open_system_settings"
     case notificationGlobalRulesHint = "notifications.global_rules_hint"
-    case notificationDetails = "notifications.details"
+    case notificationResume = "notifications.resume"
     case notificationSidebarTitle = "dashboard.components.notifications"
     case keyDashboardSearchNoResultsDetail = "dashboard.search.no_results_detail"
     case keyDashboardNavigationBack = "dashboard.navigation.back"
@@ -322,6 +343,14 @@
     case keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval = "dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval"
     case keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed = "dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed"
     case keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTUnavailable = "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable"
+    case systemSettingsTermGeneral = "system_settings.term_general"
+    case systemSettingsTermLoginItemsAndExtensions = "system_settings.term_login_items_and_extensions"
+    /// What older macOS versions call it.
+    case systemSettingsTermLoginItems = "system_settings.term_login_items"
+    case systemSettingsTermBackgroundAppActivity = "system_settings.term_background_app_activity"
+    /// What older macOS versions call it.
+    case systemSettingsTermAppBackgroundActivity = "system_settings.term_app_background_activity"
+    case systemSettingsTermAlwaysAllow = "system_settings.term_always_allow"
     case keyDashboardGeneralAndRefreshPagesCurrentProviderValue = "dashboard.general.and.refresh.pages.current_provider_value"
     case keyDashboardGeneralAndRefreshPagesConnectionModeLine = "dashboard.general.and.refresh.pages.connection_mode_line"
     case keyDashboardGeneralAndRefreshPagesConnectionModeLineOnly = "dashboard.general.and.refresh.pages.connection_mode_line_only"
@@ -707,6 +736,12 @@
     case keyStatusLinksEditorActionCompleted = "status.links.editor.action_completed"
     case keyStatusItemControllerRefreshNow = "status.item.controller.refresh_now"
     case keyStatusItemControllerOpenMainWindow = "status.item.controller.open_main_window"
+    case keyStatusItemControllerQuotaReminders = "status.item.controller.quota_reminders"
+    case keyStatusItemControllerQuotaRemindersPaused = "status.item.controller.quota_reminders_paused"
+    case keyStatusItemControllerPauseForOneHour = "status.item.controller.pause_for_one_hour"
+    case keyStatusItemControllerPauseUntilTodayEnds = "status.item.controller.pause_until_today_ends"
+    case keyStatusItemControllerResumeNotificationReminders = "status.item.controller.resume_reminders"
+    case keyStatusItemControllerNotificationSettings = "status.item.controller.notification_settings"
     case keyStatusItemControllerUpdateAvailableBadge = "status.item.controller.update_available_badge"
     case keyStatusItemControllerOpenChatgpt = "status.item.controller.open_chatgpt"
     case keyStatusItemControllerOpenGrok = "status.item.controller.open_grok"
@@ -751,6 +786,7 @@
     case keyCodexBankedResetExpiredValue = "codex.banked_reset.expired_value"
     case keyCodexBankedResetExpiresValue = "codex.banked_reset.expires_value"
     case keyCodexBankedResetNearestExpiry = "codex.banked_reset.nearest_expiry"
+    case keyCodexBankedResetNoneAvailable = "codex.banked_reset.none_available"
     case keyCodexBankedResetRemainingHours = "codex.banked_reset.remaining_hours"
     case keyCodexBankedResetRemainingDay = "codex.banked_reset.remaining_day"
     case keyCodexBankedResetRemainingDays = "codex.banked_reset.remaining_days"
@@ -763,6 +799,7 @@
     case keyCodexBankedResetProbabilityHint = "codex.banked_reset.probability_hint"
     case keyCodexBankedResetTooltipTitle = "codex.banked_reset.tooltip.title"
     case keyCodexBankedResetTooltipBody = "codex.banked_reset.tooltip.body"
+    case keyCodexBankedResetTooltipBodyGlobalOnly = "codex.banked_reset.tooltip.body_global_only"
     case keyCodexBankedResetTooltipSource = "codex.banked_reset.tooltip.source"
     case keyCodexBankedResetTooltipDisclaimer = "codex.banked_reset.tooltip.disclaimer"
     case keyCodexBankedResetProbability24h = "codex.banked_reset.probability_24h"
@@ -1021,12 +1058,18 @@
     var stringsTable: String {
         switch self {
         case .notificationSidebarTitle, .notificationPageTitle, .notificationQuotaReminders, .notificationPause,
-             .notificationPermission, .notificationReminderRules, .notificationFirstReminder,
-             .notificationSecondReminder, .notificationFiveHour, .notificationSevenDay,
-             .notificationBalance, .notificationAgentSettings, .notificationGlobalDescription,
+             .notificationPermission, .notificationReminderRules, .notificationAlert,
+             .notificationAlertAgain, .notificationFiveHour, .notificationSevenDay,
+             .notificationBalance, .notificationAgentSettings, .notificationSendTest, .notificationSendTestDetail,
+             .notificationPersistent, .notificationPersistentOn, .notificationPersistentBanner, .notificationPersistentNone,
+             .notificationFocusHint, .notificationFocusHintDetail, .notificationFocusHintClose, .notificationOpenFocusSettings,
+             .notificationTermAlertStyle, .notificationTermPersistent, .notificationTermAlerts, .notificationTermAllowedApps,
+             .notificationShowAccountEmail, .notificationShowAccountEmailDetail, .notificationBalanceClick,
+             .notificationBalanceClickDetail, .notificationBalanceClickAgent, .notificationBalanceClickWebsite,
+             .notificationGlobalDescription,
              .notificationPauseDuration, .notificationPauseNone, .notificationPauseOneHour,
              .notificationPauseToday, .notificationPermissionDisabled, .notificationOpenSystemSettings,
-             .notificationGlobalRulesHint, .notificationDetails:
+             .notificationGlobalRulesHint, .notificationResume:
             return "Notifications"
         default:
             return "Localizable"

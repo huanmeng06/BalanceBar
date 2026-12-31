@@ -831,7 +831,7 @@ final class CCSwitchRepository {
         sqlite3_busy_timeout(database, 100)
         defer { sqlite3_close(database) }
 
-        let sql = "SELECT id, name, is_current FROM providers WHERE app_type = ? ORDER BY COALESCE(sort_index, 999999), created_at, id"
+        let sql = "SELECT id, name, is_current, \(Self.hasNotesColumn(in: database) ? "notes" : "NULL") FROM providers WHERE app_type = ? ORDER BY COALESCE(sort_index, 999999), created_at, id"
         var statement: OpaquePointer?
         let prepareCode = sqlite3_prepare_v2(database, sql, -1, &statement, nil)
         guard prepareCode == SQLITE_OK, let statement else {
@@ -873,7 +873,9 @@ final class CCSwitchRepository {
             result.append(ProviderChoice(
                 id: id,
                 name: name,
-                isCurrent: sqlite3_column_int(statement, 2) != 0
+                isCurrent: sqlite3_column_int(statement, 2) != 0,
+                note: text(from: statement, column: 3).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .flatMap { $0.isEmpty ? nil : $0 }
             ))
         }
 
@@ -884,6 +886,14 @@ final class CCSwitchRepository {
             minimumInterval: 1
         )
         return result
+    }
+
+    /// Older CC Switch databases have no notes.
+    private static func hasNotesColumn(in database: OpaquePointer) -> Bool {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        return sqlite3_prepare_v2(database, "SELECT 1 FROM pragma_table_info('providers') WHERE name = 'notes'", -1, &statement, nil) == SQLITE_OK
+            && sqlite3_step(statement) == SQLITE_ROW
     }
 
     func loadSummarySources(appType: String) -> [ProviderSummarySource] {

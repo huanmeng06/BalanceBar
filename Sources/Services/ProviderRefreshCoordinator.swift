@@ -272,7 +272,7 @@ struct ProviderRefreshActions {
     var notificationSnapshot: ((AssistantClient, String, Snapshot) -> Void)? = nil
     /// The latest request for these providers failed; their last notification
     /// samples are no longer current until a real refresh succeeds.
-    var notificationSamplesInvalidated: ((AssistantClient, Set<String>) -> Void)? = nil
+    var notificationSamplesInvalidated: ((AssistantClient, Set<String>, String?) -> Void)? = nil
     /// The signed-in account (opaque identity) behind this client's official
     /// quota, reported on every observation so notifications never rely on
     /// this coordinator's resettable provider indices.
@@ -431,11 +431,15 @@ final class ProviderRefreshCoordinator {
     /// The current standard Claude official Provider that receives pipeline updates.
     private var claudeStandardTarget: (providerID: String, providerName: String, revision: String)?
     private var claudeObservedEpoch: AccountEpoch?
+    private var claudeOfficialSummaryNames: [String: String] = [:]
+    /// The newest reading handed to notifications and the Providers that received it.
+    private var lastClaudeNotification: (snapshot: Snapshot, providerIDs: Set<String>)?
     /// Last standard snapshot published for Claude, so identical state is not rendered twice.
     private var lastClaudePublication: (providerID: String, revision: String, snapshot: Snapshot)?
     private let actions: ProviderRefreshActions
     private let codexResetObservationStore: CodexResetObservationStore
     private let codexResetCardCache: CodexResetCardCacheStore
+    private let codexResetAIDeadlineStore: CodexResetAIDeadlineStore
     // Cadence timestamps are owned by `queue`; public entry points never read
     // or write them until their work reaches that serial boundary.
     private var lastBalanceFetch: Date?
@@ -498,6 +502,11 @@ final class ProviderRefreshCoordinator {
     private var inFlightForecastCompletions: [(CodexResetForecast) -> Void] = []
     private var forecastRequestInFlight = false
     private var lastForecastAttempt: Date?
+    /// The adopted AI deadline, read from disk on first use and rechecked against the
+    /// current official post before every use.
+    private lazy var codexResetAIDeadline: CodexResetAIDeadline? = codexResetAIDeadlineStore.load()
+    private var aiDeadlineRequestInFlight = false
+    private var aiDeadlineCompletions: [(CodexResetForecast) -> Void] = []
     // Response ownership is independent of quota values. The token is also read
     // on the main queue, so validity is synchronized instead of reading the map.
     private final class OfficialResponseGeneration {
@@ -518,6 +527,7 @@ final class ProviderRefreshCoordinator {
         balanceProgressStore: ProviderBalanceProgressStore = ProviderBalanceProgressStore(),
         codexResetObservationStore: CodexResetObservationStore = CodexResetObservationStore(),
         codexResetCardCache: CodexResetCardCacheStore = CodexResetCardCacheStore(),
+        codexResetAIDeadlineStore: CodexResetAIDeadlineStore = CodexResetAIDeadlineStore(),
         queue: DispatchQueue = DispatchQueue(label: "local.balancebar.provider-refresh"),
         actions: ProviderRefreshActions,
         refreshPreferences: AppPreferences? = nil,
@@ -532,6 +542,7 @@ final class ProviderRefreshCoordinator {
         self.balanceProgressStore = balanceProgressStore
         self.codexResetObservationStore = codexResetObservationStore
         self.codexResetCardCache = codexResetCardCache
+        self.codexResetAIDeadlineStore = codexResetAIDeadlineStore
         self.queue = queue
         self.now = now
         self.refreshPreferences = refreshPreferences
@@ -883,6 +894,7 @@ final class ProviderRefreshCoordinator {
             self.lastAPISummaryFetch = [:]
             self.lastClaudePublication = nil
             self.knownOfficialSummaryIDs.removeAll()
+            self.claudeOfficialSummaryNames.removeAll()
             self.knownAPISummaryIDs.removeAll()
             self.loadedSummaryClients.removeAll()
             self.lastOfficialSummaryFetch = [:]
@@ -1148,6 +1160,11 @@ final class ProviderRefreshCoordinator {
             guard force || configurationChanged || initialLoad || apiDue || knownOfficialDue else { return }
             guard let sources = try? self.repository.loadSummarySourcesChecked(appType: client.appType) else { return }
             self.loadedSummaryClients.insert(client)
+            if client == .claude {
+                self.claudeOfficialSummaryNames = Dictionary(
+                    uniqueKeysWithValues: sources.filter(\.isOfficial).map { ($0.id, $0.name) }
+                )
+            }
             let currentOfficialIDs = Set(sources.filter(\.isOfficial).map { SummaryIdentity(client: client, providerID: $0.id) })
             let currentAPIIDs = Set(sources.filter { !$0.isOfficial }.map { SummaryIdentity(client: client, providerID: $0.id) })
             self.knownOfficialSummaryIDs = self.knownOfficialSummaryIDs.filter { $0.client != client }
@@ -1208,7 +1225,10 @@ final class ProviderRefreshCoordinator {
                                   self.officialCredentialsAreCurrent(client: client, storedAccessToken: context.storedAccessToken,
                                       credentials: credentials) else { return }
                             guard case .success(let response) = result else {
-                                self.officialSampleUnavailable(client: client, providerID: source.id)
+                                if case .failure(let error) = result {
+                                    self.officialSampleUnavailable(client: client, providerID: source.id,
+                                                                   reason: Self.officialFailureReason(error, client: client))
+                                }
                                 if previousRevisions[source.id] != source.configurationRevision {
                                     self.removeQuickSwitchSummary(providerID: source.id, client: client)
                                 }
@@ -1262,7 +1282,10 @@ final class ProviderRefreshCoordinator {
                             client: client, providerID: source.id, revision: source.configurationRevision
                         ) != nil else { return }
                         guard case .success(let response) = result else {
-                            self.officialSampleUnavailable(client: client, providerID: source.id)
+                            if case .failure(let error) = result {
+                                self.officialSampleUnavailable(client: client, providerID: source.id,
+                                                               reason: Self.balanceFailurePresentation(error).reason)
+                            }
                             if previousRevisions[source.id] != source.configurationRevision {
                                 self.removeQuickSwitchSummary(providerID: source.id, client: client)
                             }
@@ -1277,19 +1300,17 @@ final class ProviderRefreshCoordinator {
                             amount: response.output.amount, unit: response.output.unit,
                             identity: identity, sampleSequence: sampleSequence, observedAt: self.now()
                         ), observation.accepted else { return }
-                        self.actions.notificationSnapshot?(
-                            client,
-                            source.id,
-                            .balance(
-                                source.name,
-                                observation.amount,
-                                observation.unit,
-                                query.websiteURL,
-                                observation.observedAt,
-                                progressPercentage: observation.displayProgress, recharge: observation.recharge,
-                                progressContext: observation.progressContext
-                            )
+                        var sample = Snapshot.balance(
+                            source.name,
+                            observation.amount,
+                            observation.unit,
+                            query.websiteURL,
+                            observation.observedAt,
+                            progressPercentage: observation.displayProgress, recharge: observation.recharge,
+                            progressContext: observation.progressContext
                         )
+                        sample.notificationContext = query.notificationContext
+                        self.actions.notificationSnapshot?(client, source.id, sample)
                         self.updateQuickSwitchSummary(
                             providerID: source.id,
                             client: client,
@@ -1434,7 +1455,7 @@ final class ProviderRefreshCoordinator {
         completion: ((Snapshot) -> Void)? = nil
     ) {
         func fail(_ reason: String, configurationError: Bool = false) {
-            officialSampleUnavailable(client: client, providerID: providerID)
+            officialSampleUnavailable(client: client, providerID: providerID, reason: reason)
             if let completion {
                 var snapshot = Snapshot.providerError(providerName, reason: reason, cachedBalance: nil)
                 snapshot.isBalanceConfigurationError = configurationError
@@ -1509,6 +1530,7 @@ final class ProviderRefreshCoordinator {
                         recharge: observation.recharge,
                         progressContext: observation.progressContext
                     )
+                    balanceSnapshot.notificationContext = query.notificationContext
                     if client == .codex, includeNonOfficialResetState {
                         balanceSnapshot = self.snapshotWithNonOfficialResetState(balanceSnapshot,
                             providerID: providerID, configurationRevision: configurationRevision)
@@ -1534,33 +1556,31 @@ final class ProviderRefreshCoordinator {
                             )
                         }
                     }
-                case .failure(.nonHTTPS):
+                case .failure(let error):
                     if requestIsCurrent {
-                        fail(tr(.keyProviderRefreshCoordinatorTheBalanceEndpointIsNotHttps), configurationError: true)
-                    }
-                case .failure(.transport(let error)):
-                    if requestIsCurrent {
-                        fail(Self.localizedBalanceNetworkErrorReason(error, language: AppLanguage.resolved))
-                    }
-                case .failure(.httpStatus(let code)):
-                    if requestIsCurrent {
-                        let authFailure = code == 401 || code == 403
-                        fail(Self.balanceHTTPErrorReason(code, language: AppLanguage.resolved),
-                            configurationError: authFailure)
-                    }
-                case .failure(.unsupportedFormat):
-                    if requestIsCurrent {
-                        fail(tr(.keyProviderRefreshCoordinatorUnrecognizedBalanceFormat), configurationError: true)
-                    }
-                case .failure(.invalidJSON):
-                    if requestIsCurrent {
-                        fail(tr(.keyProviderRefreshCoordinatorTheBalanceResponseCouldNotBeParsed))
+                        let presentation = Self.balanceFailurePresentation(error)
+                        fail(presentation.reason, configurationError: presentation.configurationError)
                     }
                 }
             }
             }
         ) else {
             return
+        }
+    }
+
+    private static func balanceFailurePresentation(_ error: BalanceAPIClientError) -> (reason: String, configurationError: Bool) {
+        switch error {
+        case .nonHTTPS:
+            return (tr(.keyProviderRefreshCoordinatorTheBalanceEndpointIsNotHttps), true)
+        case .transport(let error):
+            return (localizedBalanceNetworkErrorReason(error, language: AppLanguage.resolved), false)
+        case .httpStatus(let code):
+            return (balanceHTTPErrorReason(code, language: AppLanguage.resolved), code == 401 || code == 403)
+        case .unsupportedFormat:
+            return (tr(.keyProviderRefreshCoordinatorUnrecognizedBalanceFormat), true)
+        case .invalidJSON:
+            return (tr(.keyProviderRefreshCoordinatorTheBalanceResponseCouldNotBeParsed), false)
         }
     }
 
@@ -1748,12 +1768,16 @@ final class ProviderRefreshCoordinator {
     /// Claude official Providers that currently show the account's quota. The standard
     /// target counts only while it is still the current, unchanged Provider.
     private var claudeOfficialProviderIDs: Set<String> {
-        var ids = Set(knownOfficialSummaryIDs.filter { $0.client == .claude }.map(\.providerID))
+        Set(claudeOfficialProviderNames.keys)
+    }
+
+    private var claudeOfficialProviderNames: [String: String] {
+        var names = claudeOfficialSummaryNames
         if let target = claudeStandardTarget,
            standardRequestIsCurrent(client: .claude, providerID: target.providerID, revision: target.revision) {
-            ids.insert(target.providerID)
+            names[target.providerID] = target.providerName
         }
-        return ids
+        return names
     }
 
     /// Publishes pipeline state to the standard card, the quick-switch summaries and notifications.
@@ -1766,7 +1790,9 @@ final class ProviderRefreshCoordinator {
                 level: .info, category: "refresh.summary")
             invalidateClaudeAccountData()
         }
-        if state.failure != nil { actions.notificationSamplesInvalidated?(.claude, claudeOfficialProviderIDs) }
+        if let failure = state.failure {
+            actions.notificationSamplesInvalidated?(.claude, claudeOfficialProviderIDs, Self.claudeFailureReason(failure))
+        }
         applyClaudeSummaries(state)
         guard let target = claudeStandardTarget else {
             guard let current = resolver.currentProvider(.claude),
@@ -1848,12 +1874,34 @@ final class ProviderRefreshCoordinator {
         for id in claudeOfficialProviderIDs {
             updateQuickSwitchSummary(providerID: id, client: .claude, payload: .officialWindows(state.windows))
         }
+        catchUpClaudeNotifications(state)
     }
 
     /// Official snapshots that passed the adapter reach the existing notification rules
     /// for every Claude official Provider, matching the per-Provider samples used before.
     private func forwardClaudeNotification(_ snapshot: Snapshot) {
-        for id in claudeOfficialProviderIDs { actions.notificationSnapshot?(.claude, id, snapshot) }
+        let providers = claudeOfficialProviderNames
+        lastClaudeNotification = (snapshot, Set(providers.keys))
+        for (id, name) in providers {
+            actions.notificationSnapshot?(.claude, id, snapshot.namedProvider(name))
+        }
+    }
+
+    /// Readings can arrive before a Claude Provider is known, for example while Codex is active at
+    /// launch. Hands the newest one to Providers that missed it, unless it belongs to another
+    /// account or is no longer what the account shows.
+    private func catchUpClaudeNotifications(_ state: ClaudeQuotaState) {
+        guard let (snapshot, delivered) = lastClaudeNotification, state.failure == nil,
+              snapshot.notificationAccountScope == state.accountScope,
+              // Per-model windows all share the kind `.other`, so they cannot be matched one to one.
+              snapshot.officialQuotaWindows.filter({ $0.kind != .other }).allSatisfy({ window in
+                  state.windows.contains { $0.kind == window.kind && abs($0.remaining - window.remaining) < 0.01 }
+              }) else { return }
+        let missed = claudeOfficialProviderNames.filter { !delivered.contains($0.key) }
+        lastClaudeNotification = (snapshot, delivered.union(missed.keys))
+        for (id, name) in missed {
+            actions.notificationSnapshot?(.claude, id, snapshot.namedProvider(name))
+        }
     }
 
     /// Drops everything derived from the previous Claude account: summary
@@ -1892,7 +1940,8 @@ final class ProviderRefreshCoordinator {
             // A recorded account with an empty token: the CLI is signed out; say how to recover.
             return tr(.keyClaudeRefreshLoginExpired, language: language)
         case .credentialsUnreadable:
-            return tr(.keyClaudeRefreshCredentialsUnreadable, language: language)
+            return tr(.keyClaudeRefreshCredentialsUnreadable,
+                      arguments: [SystemSettingsWording.current.name(.alwaysAllow, language: language)], language: language)
         case .noAccount:
             return tr(.keyClaudeRefreshNoSubscriptionAccount, language: language)
         case let .transport(error):
@@ -1921,8 +1970,8 @@ final class ProviderRefreshCoordinator {
     /// One shared rule for every official quota and API balance failure
     /// (standard and quick-switch, any status): the stored notification sample is no longer
     /// current and must not be re-evaluated until a real refresh succeeds.
-    private func officialSampleUnavailable(client: AssistantClient, providerID: String) {
-        actions.notificationSamplesInvalidated?(client, [providerID])
+    private func officialSampleUnavailable(client: AssistantClient, providerID: String, reason: String? = nil) {
+        actions.notificationSamplesInvalidated?(client, [providerID], reason)
     }
 
     /// Replaces the visible and per-client cached snapshot with a placeholder.
@@ -1977,7 +2026,7 @@ final class ProviderRefreshCoordinator {
         func fail(providerID: String, providerName: String, reason: String, client: AssistantClient,
                   directCodex: Bool = false, recovery: CodexOfficialFailure? = nil, retryAt: Date? = nil,
                   isCurrentRequest: @escaping () -> Bool) {
-            if isValid(), isCurrentRequest() { officialSampleUnavailable(client: client, providerID: providerID) }
+            if isValid(), isCurrentRequest() { officialSampleUnavailable(client: client, providerID: providerID, reason: reason) }
             var error = Snapshot.officialQuotaError(providerName, reason: reason)
             error.officialRetryAt = retryAt
             // Every direct Codex error names its client, so a network or server error card
@@ -2135,7 +2184,7 @@ final class ProviderRefreshCoordinator {
                     else { retryAt = nil }
                     if direct, let kept = self.keptCodexOfficialSnapshot(providerID: providerID,
                         revision: configurationRevision, accountKey: accountKey, error: error) {
-                        if isValid(), isCurrentRequest() { self.officialSampleUnavailable(client: client, providerID: providerID) }
+                        if isValid(), isCurrentRequest() { self.officialSampleUnavailable(client: client, providerID: providerID, reason: reason) }
                         var stale = Self.staleOfficialSnapshot(kept, reason: reason, now: self.now())
                         stale.officialRetryAt = retryAt
                         stale.failureClient = .codex
@@ -2369,6 +2418,7 @@ final class ProviderRefreshCoordinator {
             if let cached = self.cachedCodexResetForecast,
                now.timeIntervalSince(cached.fetchedAt) < Self.codexResetForecastTTL {
                 completion(cached.forecast.markingCached())
+                if self.aiDeadlineRequestInFlight { self.aiDeadlineCompletions.append(completion) }
                 return
             }
 
@@ -2387,6 +2437,7 @@ final class ProviderRefreshCoordinator {
             self.officialQuotaClient.fetchCodexResetForecast { [weak self] forecast in
                 guard let self else { return }
                 self.performOnQueue {
+                    let forecast = self.applyingSavedAIDeadline(to: forecast)
                     if forecast.hasAnyValue {
                         self.cachedCodexResetForecast = CachedCodexResetForecast(
                             forecast: forecast.markingFresh(),
@@ -2407,9 +2458,66 @@ final class ProviderRefreshCoordinator {
                     for pending in completions {
                         pending(resolved)
                     }
+                    if forecast.officialSignal?.acceptsAIDeadline == true {
+                        self.refreshCodexResetAIDeadline(completions: completions)
+                    }
                 }
             }
         }
+    }
+
+    /// Reuses the saved AI deadline while the official post is unchanged and drops it once the
+    /// post is withdrawn, replaced or edited. A failed forecast request proves none of these.
+    private func applyingSavedAIDeadline(to forecast: CodexResetForecast) -> CodexResetForecast {
+        guard forecast.hasAnyValue, let saved = codexResetAIDeadline else { return forecast }
+        guard let signal = forecast.officialSignal, saved.matches(signal) else {
+            codexResetAIDeadline = nil
+            codexResetAIDeadlineStore.clear()
+            return forecast
+        }
+        return forecast.applyingAIDeadline(saved)
+    }
+
+    /// Runs after the forecast has been delivered, so a slow or failing service never delays
+    /// it. Callers hear back a second time only when the deadline changes what they show.
+    private func refreshCodexResetAIDeadline(completions: [(CodexResetForecast) -> Void]) {
+        aiDeadlineCompletions.append(contentsOf: completions)
+        guard !aiDeadlineRequestInFlight else { return }
+        aiDeadlineRequestInFlight = true
+        officialQuotaClient.fetchCodexResetAIDeadline { [weak self] deadline in
+            guard let self else { return }
+            self.performOnQueue {
+                let completions = self.aiDeadlineCompletions
+                self.aiDeadlineCompletions = []
+                self.aiDeadlineRequestInFlight = false
+                guard let deadline, let cached = self.cachedCodexResetForecast,
+                      let signal = cached.forecast.officialSignal, deadline.matches(signal) else { return }
+                if self.codexResetAIDeadline != deadline {
+                    self.codexResetAIDeadline = deadline
+                    self.codexResetAIDeadlineStore.save(deadline)
+                }
+                let updated = cached.forecast.applyingAIDeadline(deadline)
+                guard updated != cached.forecast else { return }
+                self.cachedCodexResetForecast = CachedCodexResetForecast(forecast: updated, fetchedAt: cached.fetchedAt)
+                // Marked cached: the first delivery already applied this forecast to the
+                // reset-confirmation evidence.
+                for pending in completions { pending(updated.markingCached()) }
+                self.applyAIDeadlineToAggregation(deadline)
+            }
+        }
+    }
+
+    /// An aggregation row finishes its request on the first forecast delivery, so its
+    /// snapshot takes the late deadline directly instead of waiting for the next refresh.
+    private func applyAIDeadlineToAggregation(_ deadline: CodexResetAIDeadline) {
+        var changed = false
+        for (identity, display) in aggregationDisplays {
+            let updated = display.snapshot.resetForecast.applyingAIDeadline(deadline)
+            guard updated != display.snapshot.resetForecast else { continue }
+            aggregationDisplays[identity]?.snapshot.resetForecast = updated
+            changed = true
+        }
+        if changed { publishAggregation() }
     }
 
     private func renderForCurrentProvider(

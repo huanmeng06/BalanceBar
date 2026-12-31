@@ -294,6 +294,7 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
             if let textField = current as? NSTextField, textField.isEditable {
                 return
             }
+            if current is DashboardTextInputRegion { return }
             view = current.superview
         }
         guard window.firstResponder != nil else { return }
@@ -388,6 +389,10 @@ final class DashboardWindowController: NSObject, NSWindowDelegate {
         )
     }
 }
+
+/// A view that acts as the click area of the text field it contains. It decides itself
+/// whether a click continues or ends the current editing session.
+protocol DashboardTextInputRegion: NSView {}
 
 /// AppKit automatic key-view loop maintenance for Dashboard structural changes.
 enum DashboardKeyViewLoop {

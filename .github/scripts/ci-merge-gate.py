@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Full evidence stays in this attempt; only strict evidence may carry."""
+"""Evidence stays in this run; passed jobs may carry between its attempts."""
 import json
 import os
 import subprocess
@@ -16,6 +16,9 @@ NAMES = {'scope': 'CI repository checks and PR scope',
 # finish, so a running part means Full is still in progress, not missing.
 FULL_PART_PREFIXES = ('Full build-for-testing', 'Full CLI package', 'Full XCTest shard')
 GATE_NAME = 'PR merge gate'
+# A job no macOS runner picks up is cancelled by GitHub after 15 minutes. Allow
+# that wait for the build and again for the shards, plus their own time limits.
+WAIT_MINUTES = 75
 WAITING = {'queued', 'in_progress', 'waiting', 'pending', 'requested'}
 
 
@@ -98,6 +101,36 @@ def fresh_execution(job, since):
                 and job['started_at'] >= since and job['completed_at'] >= since)
 
 
+def never_assigned(job):
+    """GitHub cancelled the job because no hosted runner picked it up."""
+    # Both fields must say so explicitly; an incomplete response is not proof.
+    return bool(job and job.get('conclusion') == 'cancelled'
+                and job.get('runner_name', 'unknown') in ('', None) and job.get('steps') == [])
+
+
+def carried_full(job, jobs):
+    """"Re-run failed jobs" copies jobs that already passed into the new attempt.
+
+    One run always tests one merge commit, so that pass still describes the same
+    code. Every split part must also be a pass here: a part that is running again
+    or did not pass outranks the older aggregate.
+    """
+    parts = [j for j in jobs if j.get('name', '').startswith(FULL_PART_PREFIXES)]
+    return (job.get('conclusion') == 'success'
+            and all(any(p['name'].startswith(prefix) for p in parts)
+                    for prefix in FULL_PART_PREFIXES)
+            and all(p.get('conclusion') == 'success' for p in parts))
+
+
+def usable_execution(key, job, jobs, since):
+    if fresh_execution(job, since):
+        return True
+    if key == 'full':
+        return carried_full(job, jobs)
+    # Smoke is advisory, so any finished result may carry; it is judged below.
+    return key == 'smoke' and job.get('status') == 'completed'
+
+
 def verify_reuse(event_pr):
     """Re-run the evidence validator immediately before issuing the gate."""
     output = subprocess.check_output([
@@ -146,12 +179,12 @@ def wait_for_evidence(event, event_name):
     history_scope = None
     history_loaded = False
     missing_since = {}
-    deadline = time.monotonic() + 23 * 60
+    deadline = time.monotonic() + WAIT_MINUTES * 60
 
     def request(path):
         remaining = min([deadline] + [t + 60 for t in missing_since.values()]) - time.monotonic()
         if remaining <= 0:
-            raise TimeoutError('Evidence deadline reached; use Re-run all jobs')
+            raise TimeoutError('Evidence deadline reached')
         return api(path, timeout=min(15, remaining))
 
     while True:
@@ -163,9 +196,11 @@ def wait_for_evidence(event, event_name):
             if pr and (error := pr_error(pr, live)):
                 return False, error, {}
             jobs = request(jobs_path)['jobs']
-            current = {key: next((j for j in jobs if j['name'] == name and
-                                  j.get('run_attempt') == attempt and str(j.get('run_id')) == run_id
-                                  and j.get('head_sha') == head and fresh_execution(j, since)), None) for key, name in NAMES.items()}
+            own = [j for j in jobs if j.get('run_attempt') == attempt
+                   and str(j.get('run_id')) == run_id and j.get('head_sha') == head]
+            current = {key: next((j for j in own if j['name'] == name
+                                  and usable_execution(key, j, own, since)), None)
+                       for key, name in NAMES.items()}
             active = {key: any(j.get('name') == name and
                                j.get('run_attempt') == attempt and
                                str(j.get('run_id')) == run_id and
@@ -191,6 +226,8 @@ def wait_for_evidence(event, event_name):
             selected = dict(current)
             selected['scope'] = current['scope'] or history_scope
             results = {key: job_state(j) for key, j in selected.items()}
+            if never_assigned(selected['smoke']):
+                results['smoke'] = 'no-runner'
             parts_running = any(j.get('name', '').startswith(FULL_PART_PREFIXES)
                                 and j.get('run_attempt') == attempt and str(j.get('run_id')) == run_id
                                 and j.get('head_sha') == head and job_state(j) in WAITING
@@ -200,6 +237,8 @@ def wait_for_evidence(event, event_name):
                 active['full'] = True
             results['evidence'] = {key: {'job_id': j['id'], 'attempt': j['run_attempt']}
                                    for key, j in selected.items() if j}
+            results['carried'] = [key for key in ('full', 'smoke') if selected[key]
+                                  and not fresh_execution(selected[key], since)]
             results['scope_reused'] = bool(not current['scope'] and history_scope)
             results['workflow_id'] = workflow_id
             if live is not None:
@@ -249,7 +288,7 @@ def wait_for_evidence(event, event_name):
                 if not ok or lane in ('version', 'reuse', 'docs'):
                     return ok, reason, results
                 if results['smoke'] not in WAITING | {'missing'}:
-                    if results['smoke'] not in ('success', 'failure'):
+                    if results['smoke'] not in ('success', 'failure', 'no-runner'):
                         return False, 'Smoke cancelled/skipped; incomplete run (failure remains advisory)', results
                     return ok, reason, results
             if time.monotonic() >= deadline:
@@ -259,7 +298,7 @@ def wait_for_evidence(event, event_name):
         except (subprocess.CalledProcessError, json.JSONDecodeError) as exc:
             return False, f'Evidence API failed: {exc}', locals().get('results', {})
         except (subprocess.TimeoutExpired, TimeoutError) as exc:
-            return False, f'Evidence request timed out: {exc}; use Re-run all jobs', locals().get('results', {})
+            return False, f'Evidence request timed out: {exc}; use Re-run failed jobs', locals().get('results', {})
 
 
 if __name__ == '__main__':

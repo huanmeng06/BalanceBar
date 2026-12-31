@@ -156,6 +156,13 @@ enum AppLanguage: String, CaseIterable {
         }
     }
 
+    /// The display language for one system language, or nil when BalanceBar has none.
+    static func supported(_ identifier: String) -> AppLanguage? {
+        let language = resolved(for: .system, preferredLanguages: [identifier])
+        // English is also the answer for languages BalanceBar does not know.
+        return language == .english && !normalizedPreferredLanguage(identifier).hasPrefix("en") ? nil : language
+    }
+
     /// Fixed label width used by the menu-bar overview's localized link prefix
     /// so the Provider link starts at a consistent column in every language.
     var overviewLinkPrefixWidth: CGFloat {
@@ -254,6 +261,135 @@ enum AppLanguage: String, CaseIterable {
             return .traditionalChineseTaiwan
         }
         return nil
+    }
+}
+
+/// Names of things the user has to find in System Settings or a system dialog. macOS may run in another
+/// language than BalanceBar, so the system's own name follows in parentheses then:
+/// “提醒样式（Alert Style）”.
+struct SystemSettingsWording {
+    enum Term {
+        case alertStyle
+        case persistentStyle
+        case allowedApps
+        case general
+        case loginItems
+        case backgroundAppActivity
+        /// The button in the keychain dialog.
+        case alwaysAllow
+    }
+
+    static let current = SystemSettingsWording()
+
+    /// The system's languages in order. BalanceBar's own language choice does not change them.
+    private let systemLanguages: [String]
+    /// The strings System Settings shows, by localization.
+    private let loadTable: (Term) -> [String: [String: Any]]?
+
+    init(systemLanguages: [String]? = nil, loadTable: ((Term) -> [String: [String: Any]]?)? = nil) {
+        self.systemLanguages = systemLanguages
+            ?? CFPreferencesCopyValue("AppleLanguages" as CFString, kCFPreferencesAnyApplication,
+                                      kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String]
+            ?? Locale.preferredLanguages
+        self.loadTable = loadTable ?? Self.systemTable
+    }
+
+    func name(_ term: Term, language: AppLanguage = .resolved) -> String {
+        let table = loadTable(term)
+        let key = titleKey(term, table: table)
+        let name = tr(key, language: language)
+        guard let system = systemName(term, titleKey: key, table: table, language: language),
+              Self.comparable(system) != Self.comparable(name) else { return name }
+        switch language {
+        case .simplifiedChinese, .traditionalChineseHongKong, .traditionalChineseTaiwan, .japanese:
+            return "\(name)（\(system)）"
+        default:
+            return "\(name) (\(system))"
+        }
+    }
+
+    /// Nil when System Settings runs in BalanceBar's language, or in one whose name is unknown.
+    private func systemName(_ term: Term, titleKey: LocalizationKey, table: [String: [String: Any]]?, language: AppLanguage) -> String? {
+        let localization = table.flatMap { Bundle.preferredLocalizations(from: Array($0.keys), forPreferences: systemLanguages).first }
+        guard let identifier = localization ?? systemLanguages.first else { return nil }
+        let supported = AppLanguage.supported(identifier)
+        guard supported != language else { return nil }
+        if let localization, let name = table?[localization]?[Self.systemKey(term)] as? String {
+            return name.replacingOccurrences(of: "\u{A0}", with: " ")
+        }
+        return supported.map { tr(titleKey, language: $0) }
+    }
+
+    private func titleKey(_ term: Term, table: [String: [String: Any]]?) -> LocalizationKey {
+        switch term {
+        case .alertStyle: return .notificationTermAlertStyle
+        case .allowedApps: return .notificationTermAllowedApps
+        case .persistentStyle:
+            if let table { return table["en"]?[Self.systemKey(term)] == nil ? .notificationTermAlerts : .notificationTermPersistent }
+            if #available(macOS 26.0, *) { return .notificationTermPersistent }
+            return .notificationTermAlerts
+        case .general: return .systemSettingsTermGeneral
+        case .loginItems:
+            return Self.hasMacOS27Name(term, table: table) ? .systemSettingsTermLoginItemsAndExtensions : .systemSettingsTermLoginItems
+        case .backgroundAppActivity:
+            return Self.hasMacOS27Name(term, table: table) ? .systemSettingsTermBackgroundAppActivity : .systemSettingsTermAppBackgroundActivity
+        case .alwaysAllow: return .systemSettingsTermAlwaysAllow
+        }
+    }
+
+    /// The names were checked on macOS 27 only, so the version decides when the table is unreadable.
+    private static func hasMacOS27Name(_ term: Term, table: [String: [String: Any]]?) -> Bool {
+        if let table { return table["en"]?[systemKey(term)] != nil }
+        if #available(macOS 27.0, *) { return true }
+        return false
+    }
+
+    private static func systemKey(_ term: Term) -> String {
+        switch term {
+        case .alertStyle: return "Alert Style"
+        case .persistentStyle: return "Persistent"
+        case .allowedApps: return "ALLOWED_APPS"
+        case .general: return "General"
+        case .loginItems: return "Login Items & Extensions"
+        case .backgroundAppActivity: return "Background App Activity"
+        case .alwaysAllow: return "100267.title"
+        }
+    }
+
+    /// “允许的App” and “允许的 App” are the same name.
+    private static func comparable(_ name: String) -> String {
+        name.lowercased().filter { !$0.isWhitespace }
+    }
+
+    private static let notificationTable = readTable(
+        "/System/Library/ExtensionKit/Extensions/NotificationsSettings.appex/Contents/Resources/Localizable.loctable")
+    private static let focusTable = readTable(
+        "/System/Library/PrivateFrameworks/FocusSettingsUI.framework/Versions/A/Resources/Localizable.loctable")
+    private static let generalTable = readTable(
+        "/System/Library/ExtensionKit/Extensions/GeneralSettings.appex/Contents/Resources/Localizable.loctable")
+    private static let loginItemsTable = readTable(
+        "/System/Library/ExtensionKit/Extensions/LoginItems.appex/Contents/Resources/Localizable.loctable")
+    /// This table has regional English only.
+    private static let keychainDialogTable = readTable(
+        "/System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/Resources/ConfirmAccess.loctable",
+        english: "en_GB")
+
+    private static func systemTable(_ term: Term) -> [String: [String: Any]]? {
+        switch term {
+        case .alertStyle, .persistentStyle: return notificationTable
+        case .allowedApps: return focusTable
+        case .general, .loginItems: return generalTable
+        case .backgroundAppActivity: return loginItemsTable
+        case .alwaysAllow: return keychainDialogTable
+        }
+    }
+
+    /// Nil when a system version keeps its strings elsewhere. BalanceBar's own translations cover that.
+    private static func readTable(_ path: String, english: String = "en") -> [String: [String: Any]]? {
+        guard let data = FileManager.default.contents(atPath: path),
+              let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
+        let table = root.compactMapValues { $0 as? [String: Any] }.filter { $0.key != "LocProvenance" }
+        return table[english] == nil ? nil : table
     }
 }
 

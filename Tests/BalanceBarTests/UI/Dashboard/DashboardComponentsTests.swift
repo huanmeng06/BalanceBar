@@ -3163,6 +3163,42 @@ final class DashboardComponentsTests: XCTestCase {
         }
     }
 
+    func testForecastTooltipBodyMatchesParsedScopeInEveryLanguage() throws {
+        let legacyFields = #""probabilities":{"rounded_24h":11,"rounded_48h":21},"confidence":"medium""#
+        let joint = CodexResetForecastParser.parse(data: Data(
+            #"{\#(legacyFields),"reset_outlook":{"probabilities":{"rounded_24h":46,"rounded_48h":71},"confidence":"low"}}"#.utf8
+        ))
+        XCTAssertEqual(joint.probability24h, .percent(46))
+        let fallbacks = ["", #","reset_outlook":{"probabilities":{"rounded_24h":101,"rounded_48h":71}}"#].map {
+            CodexResetForecastParser.parse(data: Data("{\(legacyFields)\($0)}".utf8))
+        }
+        for language in AppLanguage.allCases where language != .system {
+            let jointContent = StatusItemController.codexResetForecastTooltip(for: joint, language: language)
+            XCTAssertEqual(jointContent.body, tr(.keyCodexBankedResetTooltipBody, language: language), language.rawValue)
+            for fallback in fallbacks {
+                XCTAssertEqual(fallback.probability24h, .percent(11))
+                // The menu keeps the cached forecast, so the scope must survive marking.
+                let content = StatusItemController.codexResetForecastTooltip(
+                    for: fallback.markingCached(), language: language
+                )
+                XCTAssertEqual(
+                    content.body, tr(.keyCodexBankedResetTooltipBodyGlobalOnly, language: language), language.rawValue
+                )
+                XCTAssertNotEqual(content.body, jointContent.body, language.rawValue)
+                XCTAssertEqual(content.title, jointContent.title, language.rawValue)
+            }
+        }
+        let chinese = StatusItemController.codexResetForecastTooltip(for: fallbacks[0], language: .simplifiedChinese)
+        XCTAssertFalse(chinese.body.contains("重置卡"), chinese.body)
+
+        let link = HoverLinkTextField(text: "11%")
+        link.updateForecastTooltipContent(chinese)
+        link.updateForecastTooltipContent(
+            StatusItemController.codexResetForecastTooltip(for: joint, language: .simplifiedChinese)
+        )
+        XCTAssertTrue(link.hoverHint.contains("新发重置卡"), "an in-place refresh follows a scope change")
+    }
+
     func testStrongSignalTooltipExplainsSignalSeparatelyInEveryLanguage() throws {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         var forecast = CodexResetForecast.demo(updatedAt: date)

@@ -3,6 +3,31 @@ import XCTest
 @testable import BalanceBar
 
 final class QuotaNotificationAdapterTests: XCTestCase {
+    func testClaudeModelWindowsNeverBecomeNotificationResourcesOrAlerts() throws {
+        let suite = "QuotaNotificationAdapterTests.ModelWindows.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let client = FakeBalanceNotificationClient(status: .authorized, requestResult: true)
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client)
+        coordinator.setGlobalEnabled(true)
+        let provider = "claude-official"
+        let adapter = QuotaNotificationAdapter(processor: coordinator, providerID: provider)
+        let kinds: [QuotaWindowKind] = [.fiveHour, .sevenDay, .other("seven_day_opus"), .other("seven_day_sonnet")]
+        for modelUsed in [10.0, 100] {
+            let windows = kinds.enumerated().map { index, kind in
+                QuotaWindowDisplay(kind: kind, usedPercentage: index < 2 ? 10 : modelUsed,
+                                   isEstimated: false, state: .inProgress, hoverTextKey: "test")
+            }
+            adapter.update(.init(windows: windows, isEstimated: false, state: .inProgress, hoverTextKey: "test"),
+                           accountScope: "test-account")
+        }
+        XCTAssertEqual(
+            coordinator.resourceDescriptors(agent: .claude, providerID: provider).map(\.key.resourceID),
+            ["five-hour", "weekly"]
+        )
+        XCTAssertTrue(client.deliveries.isEmpty)
+    }
+
     private func model(
         fiveHourUsed: Double?,
         estimated: Bool = false,
@@ -145,7 +170,7 @@ private final class BlockingSnapshotProcessor: QuotaNotificationSnapshotProcessi
 
     var recorded: [Double] { lock.withLock { values } }
 
-    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String) {
+    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String, providerName: String?) {
         let remaining = snapshot.officialQuotaWindows.first { $0.kind == .fiveHour }?.remaining ?? -1
         lock.withLock { values.append(remaining) }
         if remaining == blockingRemaining {

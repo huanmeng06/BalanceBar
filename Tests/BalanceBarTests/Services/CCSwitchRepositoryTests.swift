@@ -377,6 +377,14 @@ final class CCSwitchRepositoryTests: XCTestCase {
         XCTAssertNil(summaries.last?.officialAccessToken)
     }
 
+    func testProviderChoicesCarryTheNoteWhenTheDatabaseHasOne() throws {
+        XCTAssertEqual(repository.loadChoices(appType: "codex").map(\.note), [nil, nil], "older databases have no notes column")
+        try withDatabase { database in
+            try execute(database, sql: "ALTER TABLE providers ADD COLUMN notes TEXT; UPDATE providers SET notes = ' GPT\n' WHERE id = 'codex-custom'; UPDATE providers SET notes = ' ' WHERE id = 'codex-official'")
+        }
+        XCTAssertEqual(repository.loadChoices(appType: "codex").map(\.note), ["GPT", nil])
+    }
+
     func testOfficialAPIKeysUseBalanceQueriesForCurrentAndSummary() throws {
         let cases: [(String, String)] = [
             ("codex", #"{"auth":{"OPENAI_API_KEY":"fixture-api-key"}}"#),

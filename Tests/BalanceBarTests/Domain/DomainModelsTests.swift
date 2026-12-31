@@ -1332,6 +1332,15 @@ final class DomainModelsTests: XCTestCase {
             CodexBankedResetFormatting.nearestExpiryText(cards: [soon], relativeTo: now),
             CodexBankedResetFormatting.expiryText(for: soon.expiresAt, relativeTo: now)
         )
+        XCTAssertEqual(
+            CodexBankedResetFormatting.summarySubtitleText(cards: [later, soon], relativeTo: now),
+            CodexBankedResetFormatting.nearestExpiryText(cards: [later, soon], relativeTo: now)
+        )
+        XCTAssertEqual(
+            CodexBankedResetFormatting.summarySubtitleText(cards: [], relativeTo: now),
+            tr(.keyCodexBankedResetNoneAvailable)
+        )
+        XCTAssertNil(CodexBankedResetFormatting.summarySubtitleText(cards: [undated], relativeTo: now))
     }
 
     func testOfficialQuotaMenuPresentationSupportsLunaReserveDisplayModesAndExhaustedHiding() {
@@ -2843,6 +2852,8 @@ final class DomainModelsTests: XCTestCase {
         XCTAssertEqual(query?.websiteURL, URL(string: "https://tokenshop.example.test"))
         XCTAssertEqual(query?.apiKey, "test-token")
         XCTAssertEqual(query?.intervalMinutes, 12)
+        XCTAssertEqual(query?.notificationContext, SnapshotNotificationContext(
+            walletSites: ["tokenshop.example.test"], websiteURL: URL(string: "https://tokenshop.example.test")))
         XCTAssertEqual(query?.timeoutSeconds, 9)
         XCTAssertFalse(query?.isRightCode ?? true)
         XCTAssertEqual(query?.subscriptionPrefix, "/claude")
@@ -2872,6 +2883,8 @@ final class DomainModelsTests: XCTestCase {
         XCTAssertEqual(native?.url, "https://api.deepseek.com/user/balance")
         XCTAssertEqual(native?.nativeBalanceProvider?.endpoint, "https://api.deepseek.com/user/balance")
         XCTAssertEqual(native?.subscriptionPrefix, "/codex")
+        XCTAssertEqual(native?.websiteURL, URL(string: "https://api.deepseek.com"))
+        XCTAssertNil(native?.notificationContext.websiteURL, "an API address is not a website to open")
     }
 
     func testBalanceQueryReadsGrokbuildTOMLAPIKeyWithoutJSONAuth() throws {

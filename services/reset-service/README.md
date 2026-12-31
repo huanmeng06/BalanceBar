@@ -30,6 +30,15 @@ Test-only dependencies are pinned in `requirements-dev.txt`.
 A consumer MUST require `status=deadline`, a recognized schema and method, and
 `now < valid_until` and `now < observation.deadline_at`. Treat unknown versions,
 invalid JSON or exceeded freshness as unavailable. Do not display `0m` forever.
+
+**Exception to `valid_until`:** it exists so that a withdrawn or replaced post
+cannot keep an old countdown alive. A client that itself reads the current
+`official_signal` from codex-reset.com may ignore `valid_until` while
+`signal.post_id` equals the current `tweet_id` and `signal.text` equals the current
+`summary` (ignoring only leading, trailing and repeated whitespace). It must drop
+the deadline as soon as either differs or the signal is gone. Every other consumer
+must still honor `valid_until`; all other requirements above apply to both.
+
 All non-deadline states have `deadline_at=null`. `approximate_window` currently
 preserves only its classification, **no invented numerical range**. Text is
 untrusted; render as text, never HTML or commands. A client must show the source
@@ -74,6 +83,23 @@ insufficient). The payload carries the credit for downstream relays.
   and evidence are checked too. This is conservative validation, not a proof of
   the truth of a post. Local checks cannot establish the author's sincerity.
 
+## Triggers
+
+- Primary: the Cloudflare Worker in [`services/reset-trigger`](../reset-trigger/README.md)
+  calls `workflow_dispatch` on `main` every 15 minutes, without `initialize_state`.
+  Deployment, pausing and token rotation are described there. It takes effect only
+  once the repository owner has deployed it.
+- Backup: this workflow's own `schedule`, targeting minutes 2,7,12,…57. GitHub can
+  delay or drop scheduled runs: from 2026-10-31 to 2026-12-27 the median interval
+  was 6.5 hours and the longest 26 hours. GitHub also disables scheduled workflows
+  in public repositories after 60 days without activity.
+
+Goal: publish a result within 1 hour of codex-reset.com listing a new post. This is
+a goal, **not a guarantee**: runs may queue, Pages can serve a cached `latest.json`
+for up to 10 minutes, and when codex-reset.com lists a post is outside our control.
+Overlapping triggers are safe: production runs are serialized and completed
+analyses are reused.
+
 ## Offline development
 
 ```sh
@@ -113,9 +139,9 @@ never receive a Secret. Do **not** enable production merely to validate a PR.
    deployment URL and outcome. Await and record a genuine scheduled run too.
    Confirm the same content version adds no paid attempt. Follow the test steps below.
 
-Scheduling targets minutes 2,7,12,…57; GitHub can delay/drop scheduled runs and
-suspend inactive public-repository schedules. Manual runs may queue too. Pages/CDN
-can serve an old deployment. **There is no fixed-minute publication guarantee.**
+6. Deploy the Cloudflare trigger by following
+   [its deployment steps](../reset-trigger/README.md#部署). See **Triggers** above for
+   timing; there is no fixed-minute publication guarantee.
 
 The collection job has `contents:write` only for the operational data branch;
 GitHub tokens cannot scope that permission to one branch. The separate publishing
@@ -134,12 +160,25 @@ Actions cache/artifact retention is never the dedup or budget authority.
 
 Before every paid attempt: reserve budget and persist `reserved`. After response:
 persist `done` or `failed`. A crash between those commits leaves `reserved` and
-subsequent runs do not call AI for that version. Failed/invalid analysis is also
-terminal across runs. Up to one bounded retry is allowed *within* the original
-analysis, sharing the per-run cap. All attempts reserve funds, including failures.
+subsequent runs never call AI for that version automatically, because it is unknown
+whether the request was charged. Up to one bounded retry is allowed *within* the
+original analysis, sharing the per-run cap. All attempts reserve funds, including
+failures.
+
+A `failed` analysis (transport error, rejection or invalid response) is attempted
+again by later runs, at most **2 times per content version, one request each**, so a
+version costs at most 4 requests in total. The entry's `retries` count is saved
+together with the reservation, before the request is sent; a crash therefore cannot
+reset it, and leaves the entry `reserved`. A run that is blocked by the budget, a
+missing key or `retry_after` does not use up a retry. After the second failed retry
+the entry stays `failed` until an operator clears it. `retries` and `retry_after` are
+optional: ledgers written before they existed remain readable, and their `failed`
+entries get the same 2 retries.
+
 Honor numeric and HTTP-date Retry-After; waits over 30 seconds stop in-run retries.
-An invalid header conservatively pauses for an hour. Upstream cooldowns persist
-across runs, so the five-minute scheduler cannot bypass a longer Retry-After. Upstream GETs are not retried in
+An invalid header conservatively pauses for an hour. Upstream cooldowns and each
+failed analysis's `retry_after` persist across runs, so frequent triggers cannot
+bypass a longer Retry-After. Upstream GETs are not retried in
 that run, respecting the source's at-most-once-a-minute guidance.
 
 Model: `deepseek-flash`, thinking disabled, JSON response, max output 1,024 tokens.
@@ -154,13 +193,14 @@ changing the model. No search/tools are enabled. See also
 [JSON output](https://api-docs.deepseek.com/guides/json_mode/) and
 [thinking toggle](https://api-docs.deepseek.com/guides/thinking_mode/).
 
-- To pause: set `RESET_SERVICE_ENABLED=false`; let queued runs finish or cancel
+- To pause: set `RESET_SERVICE_ENABLED=false` (the Cloudflare trigger then only
+  starts the offline tests; see its README to pause it as well); let queued runs finish or cancel
   them knowingly. Existing public JSON expires by its embedded deadline/freshness.
 - AI failure/key absent/budget exhausted => uncertain; reliable upstream structured
   time can still be used. Source or state failure => error. No last-known-good is
   promoted into a current result. Deployment failure leaves the previous complete
   Pages artifact; its unchanged `valid_until` is the safety boundary.
-- For a reserved/failed analysis: pause and wait for active runs to finish. Inspect
+- For a `reserved` analysis, or a `failed` one with no retries left: pause and wait for active runs to finish. Inspect
   `state.json` on the state branch, locate the exact content version/post ID and
   check Actions/provider usage. To explicitly authorize re-analysis, delete **only
   that analysis entry**, keeping all `days` counters/reservations and retired IDs;

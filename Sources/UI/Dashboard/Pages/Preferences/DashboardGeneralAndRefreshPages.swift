@@ -1445,14 +1445,18 @@ final class DashboardGeneralPage {
         }
     }
 
+    private func systemNames(_ terms: SystemSettingsWording.Term...) -> [String] {
+        terms.map { SystemSettingsWording.current.name($0) }
+    }
+
     private func launchAtLoginSubtitle(for state: LaunchAtLoginState) -> String {
         switch state.notice {
         case .none:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginDescription)
         case .requiresApproval:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval, arguments: systemNames(.general, .loginItems))
         case .operationFailed:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginOperationFailed)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginOperationFailed, arguments: systemNames(.general, .loginItems))
         case .unavailable:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginUnavailable)
         }
@@ -1463,9 +1467,10 @@ final class DashboardGeneralPage {
         case .none:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTDescription)
         case .requiresApproval:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
+                      arguments: systemNames(.general, .loginItems, .backgroundAppActivity))
         case .operationFailed:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed, arguments: systemNames(.general, .loginItems))
         case .unavailable:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTUnavailable)
         }
@@ -1968,15 +1973,25 @@ final class SourceAudienceTagView: NSView {
     static let horizontalPadding: CGFloat = 6
     static let height: CGFloat = 16
     let text: String
+    private let tagHeight: CGFloat
+    private let tagHorizontalPadding: CGFloat
+    private let maximumWidth: CGFloat
     private var attributedText: NSAttributedString {
-        NSAttributedString(string: text, attributes: [
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        return NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
             .foregroundColor: NSColor.secondaryLabelColor,
+            .paragraphStyle: paragraph,
         ])
     }
 
-    init(text: String) {
+    init(text: String, height: CGFloat = SourceAudienceTagView.height,
+         horizontalPadding: CGFloat = SourceAudienceTagView.horizontalPadding, maximumWidth: CGFloat = .infinity) {
         self.text = text
+        self.maximumWidth = maximumWidth
+        tagHeight = height
+        tagHorizontalPadding = horizontalPadding
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
@@ -1987,8 +2002,10 @@ final class SourceAudienceTagView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
+    var isTruncated: Bool { ceil(attributedText.size().width) + tagHorizontalPadding * 2 > maximumWidth }
+
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(attributedText.size().width) + Self.horizontalPadding * 2, height: Self.height)
+        NSSize(width: min(maximumWidth, ceil(attributedText.size().width) + tagHorizontalPadding * 2), height: tagHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1997,7 +2014,13 @@ final class SourceAudienceTagView: NSView {
         NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
         let label = attributedText
         let size = label.size()
-        label.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+        let y = (bounds.height - size.height) / 2
+        guard size.width > bounds.width - tagHorizontalPadding * 2 + 1 else {
+            label.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: y))
+            return
+        }
+        label.draw(with: NSRect(x: tagHorizontalPadding, y: y, width: bounds.width - tagHorizontalPadding * 2, height: size.height),
+                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }
 

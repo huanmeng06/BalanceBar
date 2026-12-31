@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Abrir ao iniciar sessão";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Inicia o BalanceBar automaticamente depois de iniciar sessão no Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Permita o BalanceBar em Definições do Sistema > Geral > Elementos de início de sessão";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Não foi possível atualizar «Abrir ao iniciar sessão». Verifique Definições do Sistema > Geral > Elementos de início de sessão e tente novamente.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Permita o BalanceBar em Definições do Sistema > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Não foi possível atualizar “Abrir ao iniciar sessão”. Verifique Definições do Sistema > %1$@ > %2$@ e tente novamente.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Não foi possível ler o estado do elemento de início de sessão";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Abrir definições";
 "dashboard.general.and.refresh.pages.startup" = "Arranque";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Inicia o BalanceBar sem abrir a janela principal";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Iniciar com o ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Se o BalanceBar ainda não estiver em execução, será iniciado automaticamente quando o ChatGPT for iniciado";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Ative o BalanceBar em Definições do Sistema > Geral > Elementos de início de sessão > Atividade em segundo plano das aplicações";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Não foi possível atualizar “Iniciar com o ChatGPT”. Verifique Definições do Sistema > Geral > Itens de início de sessão e tente novamente.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Ative o BalanceBar em Definições do Sistema > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Não foi possível atualizar “Iniciar com o ChatGPT”. Verifique Definições do Sistema > %1$@ > %2$@ e tente novamente.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Não foi possível ler o estado do serviço de início com o ChatGPT";
+"system_settings.term_general" = "Geral";
+"system_settings.term_login_items_and_extensions" = "Início de sessão e extensões";
+"system_settings.term_login_items" = "Elementos de início de sessão";
+"system_settings.term_background_app_activity" = "Atividade de aplicações em segundo plano";
+"system_settings.term_app_background_activity" = "Atividade em segundo plano das aplicações";
+"system_settings.term_always_allow" = "Permitir sempre";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Provedor atual: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@: %2$@";
@@ -520,6 +526,7 @@
 "codex.banked_reset.full_reset_window" = "5 h + 7 dias";
 "codex.banked_reset.expires_value" = "Expira em %1$@";
 "codex.banked_reset.nearest_expiry" = "Validade mais próxima: %1$@";
+"codex.banked_reset.none_available" = "Nenhum cartão de redefinição disponível";
 "codex.banked_reset.remaining_hours" = "%1$@ horas";
 "codex.banked_reset.remaining_day" = "%1$@ dia";
 "codex.banked_reset.remaining_days" = "%1$@ dias";
@@ -528,9 +535,10 @@
 "codex.banked_reset.remaining_minutes" = "%1$@ minutos";
 "codex.banked_reset.probability_prefix" = "Probabilidade de reset";
 "codex.banked_reset.probability_source" = "Fonte dos dados";
-"codex.banked_reset.probability_hint" = "Probabilidade de reset em 24 horas\n\nPrevisão de um reset global extra em 24 / 48 horas.\n\nFonte: codex-reset.com · Atualizado %1$@\n\nPrevisão de terceiros, sem garantia do horário de reset desta conta ou de cartões de reset. A confiança é uma categoria do modelo, apenas para referência.";
+"codex.banked_reset.probability_hint" = "Probabilidade de reset em 24 horas\n\nPrevisão de um reset global ou de novos cartões de reset em 24 / 48 horas.\n\nFonte: codex-reset.com · Atualizado %1$@\n\nPrevisão de terceiros, sem garantia do horário de reset desta conta ou de cartões de reset. A confiança é uma categoria do modelo, apenas para referência.";
 "codex.banked_reset.tooltip.title" = "Probabilidade de reset em 24 horas";
-"codex.banked_reset.tooltip.body" = "Previsão de um reset global extra em 24 / 48 horas.";
+"codex.banked_reset.tooltip.body" = "Previsão de um reset global ou de novos cartões de reset em 24 / 48 horas.";
+"codex.banked_reset.tooltip.body_global_only" = "Previsão de um reset global extra em 24 / 48 horas.";
 "codex.banked_reset.tooltip.source" = "Fonte: codex-reset.com · Atualizado %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Previsão de terceiros, sem garantia do horário de reset desta conta ou de cartões de reset. A confiança é uma categoria do modelo, apenas para referência.";
 "codex.banked_reset.probability_24h" = "Em 24 h";
@@ -693,7 +701,7 @@
 "claude.account.signed_out" = "Login expirado";
 "claude.account.credentials_unreadable" = "Login ilegível";
 "claude.account.no_subscription_account" = "Sem conta de assinatura";
-"claude.refresh.credentials_unreadable" = "Não foi possível ler o login do Claude Code nas Chaves. Clique em Atualizar agora e escolha “Sempre Permitir” no aviso das Chaves que aparecer.";
+"claude.refresh.credentials_unreadable" = "Não foi possível ler o login do Claude Code nas Chaves. Clique em Atualizar agora e escolha “%1$@” no aviso das Chaves que aparecer.";
 "claude.refresh.no_subscription_account" = "Nenhuma conta de assinatura do Claude encontrada. O Claude Code com chave de API não tem cota de assinatura; caso contrário, execute claude no terminal para entrar.";
 "claude.login_prompt.title" = "Login do Claude expirado; dados anteriores";
 "claude.login_prompt.title_live" = "Login expirado; dados pausados";
@@ -856,7 +864,7 @@
 "mod.sync.status.detecting" = "A detetar…";
 "mod.sync.status.claude_missing" = "O comando claude não foi encontrado. Instale o Claude Code e tente novamente";
 "mod.sync.status.version_too_old" = "O Claude Code %1$@ é demasiado antigo; é necessária a v2.1.287 ou posterior";
-"mod.sync.status.inbox_not_ready" = "A caixa de entrada de instantâneos não está disponível (permissões insuficientes ou proprietário incorreto). «Instalar» recria-a";
+"mod.sync.status.inbox_not_ready" = "A caixa de entrada de instantâneos não está disponível (permissões insuficientes ou proprietário incorreto). “Instalar” recria-a";
 "mod.sync.status.other_scope" = "Não instalado ao nível do utilizador (foi detetada uma instalação ao nível do projeto; aplica-se apenas a esse projeto)";
 "mod.sync.status.disabled" = "Instalado mas desativado; a sincronização em tempo real não será executada";
 "mod.sync.status.rejected_account" = "Instantâneo recusado: a conta de login do Claude não coincide com a conta atual do BalanceBar";
@@ -1029,3 +1037,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Esta versão requer instalação manual.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Instalar agora";
+"status.item.controller.quota_reminders" = "Avisos de cota";
+"status.item.controller.quota_reminders_paused" = "Avisos de cota · pausados até %1$@";
+"status.item.controller.pause_for_one_hour" = "Pausar por 1 hora";
+"status.item.controller.pause_until_today_ends" = "Pausar até o fim do dia";
+"status.item.controller.resume_reminders" = "Retomar agora";
+"status.item.controller.notification_settings" = "Ajustes de avisos…";

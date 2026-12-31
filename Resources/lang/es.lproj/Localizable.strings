@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Abrir al iniciar sesión";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Abre BalanceBar automáticamente después de iniciar sesión en el Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Permite BalanceBar en Ajustes del Sistema > General > Ítems de inicio";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "No se pudo actualizar «Abrir al iniciar sesión». Comprueba Configuración del Sistema > General > Ítems de inicio y vuelve a intentarlo.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Permite BalanceBar en Ajustes del Sistema > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "No se pudo actualizar «Abrir al iniciar sesión». Comprueba Configuración del Sistema > %1$@ > %2$@ y vuelve a intentarlo.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "No se puede leer el estado del ítem de inicio";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Abrir ajustes";
 "dashboard.general.and.refresh.pages.startup" = "Inicio";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Inicia BalanceBar sin abrir la ventana principal";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Iniciar con ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Si BalanceBar aún no está en ejecución, se iniciará automáticamente cuando se abra ChatGPT";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Activa BalanceBar en Ajustes del Sistema > General > Ítems de inicio > Actividad en segundo plano de las apps";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "No se pudo actualizar «Iniciar con ChatGPT». Comprueba Ajustes del Sistema > General > Ítems de inicio e inténtalo de nuevo.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Activa BalanceBar en Ajustes del Sistema > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "No se pudo actualizar «Iniciar con ChatGPT». Comprueba Ajustes del Sistema > %1$@ > %2$@ e inténtalo de nuevo.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "No se puede leer el estado del servicio de inicio con ChatGPT";
+"system_settings.term_general" = "General";
+"system_settings.term_login_items_and_extensions" = "Ítems de inicio y extensiones";
+"system_settings.term_login_items" = "Ítems de inicio";
+"system_settings.term_background_app_activity" = "Actividad de apps en segundo plano";
+"system_settings.term_app_background_activity" = "Actividad en segundo plano de las apps";
+"system_settings.term_always_allow" = "Permitir siempre";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Proveedor actual: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@: %2$@";
@@ -520,6 +526,7 @@
 "codex.banked_reset.full_reset_window" = "5 h + 7 días";
 "codex.banked_reset.expires_value" = "Caduca el %1$@";
 "codex.banked_reset.nearest_expiry" = "Caducidad más próxima: %1$@";
+"codex.banked_reset.none_available" = "No hay tarjetas de restablecimiento disponibles";
 "codex.banked_reset.remaining_hours" = "%1$@ horas";
 "codex.banked_reset.remaining_day" = "%1$@ día";
 "codex.banked_reset.remaining_days" = "%1$@ días";
@@ -528,9 +535,10 @@
 "codex.banked_reset.remaining_minutes" = "%1$@ minutos";
 "codex.banked_reset.probability_prefix" = "Probabilidad de reinicio";
 "codex.banked_reset.probability_source" = "Fuente de datos";
-"codex.banked_reset.probability_hint" = "Probabilidad de reinicio en 24 horas\n\nPrevisión de un reinicio global extra en 24 / 48 horas.\n\nFuente: codex-reset.com · Actualizado %1$@\n\nPrevisión de terceros, no una hora de reinicio garantizada para esta cuenta ni una promesa de tarjetas de reinicio. La confianza es una categoría del modelo, solo como referencia.";
+"codex.banked_reset.probability_hint" = "Probabilidad de reinicio en 24 horas\n\nPrevisión de un reinicio global o de nuevas tarjetas de reinicio en 24 / 48 horas.\n\nFuente: codex-reset.com · Actualizado %1$@\n\nPrevisión de terceros, no una hora de reinicio garantizada para esta cuenta ni una promesa de tarjetas de reinicio. La confianza es una categoría del modelo, solo como referencia.";
 "codex.banked_reset.tooltip.title" = "Probabilidad de reinicio en 24 horas";
-"codex.banked_reset.tooltip.body" = "Previsión de un reinicio global extra en 24 / 48 horas.";
+"codex.banked_reset.tooltip.body" = "Previsión de un reinicio global o de nuevas tarjetas de reinicio en 24 / 48 horas.";
+"codex.banked_reset.tooltip.body_global_only" = "Previsión de un reinicio global extra en 24 / 48 horas.";
 "codex.banked_reset.tooltip.source" = "Fuente: codex-reset.com · Actualizado %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Previsión de terceros, no una hora de reinicio garantizada para esta cuenta ni una promesa de tarjetas de reinicio. La confianza es una categoría del modelo, solo como referencia.";
 "codex.banked_reset.probability_24h" = "En 24 h";
@@ -693,7 +701,7 @@
 "claude.account.signed_out" = "Sesión caducada";
 "claude.account.credentials_unreadable" = "No se puede leer la sesión";
 "claude.account.no_subscription_account" = "Sin cuenta de suscripción";
-"claude.refresh.credentials_unreadable" = "No se puede leer el inicio de sesión de Claude Code desde el llavero. Haz clic en Actualizar ahora y elige «Permitir siempre» en el aviso del llavero que aparece.";
+"claude.refresh.credentials_unreadable" = "No se puede leer el inicio de sesión de Claude Code desde el llavero. Haz clic en Actualizar ahora y elige «%1$@» en el aviso del llavero que aparece.";
 "claude.refresh.no_subscription_account" = "No se encontró una cuenta de suscripción de Claude. Claude Code con una clave de API no tiene cuota de suscripción; si no, ejecuta claude en una terminal para iniciar sesión.";
 "claude.login_prompt.title" = "Sesión de Claude caducada; datos anteriores";
 "claude.login_prompt.title_live" = "Claude sin sesión; datos en pausa";
@@ -1029,3 +1037,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Esta versión requiere instalación manual.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Instalar ahora";
+"status.item.controller.quota_reminders" = "Avisos de cuota";
+"status.item.controller.quota_reminders_paused" = "Avisos de cuota · en pausa hasta %1$@";
+"status.item.controller.pause_for_one_hour" = "Pausar durante 1 hora";
+"status.item.controller.pause_until_today_ends" = "Pausar hasta el final del día";
+"status.item.controller.resume_reminders" = "Reanudar ahora";
+"status.item.controller.notification_settings" = "Ajustes de avisos…";

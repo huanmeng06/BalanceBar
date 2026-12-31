@@ -217,6 +217,7 @@ struct OfficialQuotaWindow: Equatable {
     /// future value. Relative reset text remains separate so it can continue
     /// to use the API's existing countdown semantics.
     let resetAt: Date?
+    let sourceKey: String?
 
     init(
         kind: Kind,
@@ -225,7 +226,8 @@ struct OfficialQuotaWindow: Equatable {
         daysText: String,
         reset: String?,
         durationSeconds: Double?,
-        resetAt: Date? = nil
+        resetAt: Date? = nil,
+        sourceKey: String? = nil
     ) {
         self.kind = kind
         self.remaining = remaining
@@ -234,6 +236,7 @@ struct OfficialQuotaWindow: Equatable {
         self.reset = reset
         self.durationSeconds = durationSeconds
         self.resetAt = resetAt
+        self.sourceKey = sourceKey
     }
 
     /// An untouched window (100%) has no server reset yet: its clock starts at
@@ -248,7 +251,7 @@ struct OfficialQuotaWindow: Equatable {
         return OfficialQuotaWindow(
             kind: kind, remaining: remaining, label: label, daysText: daysText,
             reset: ResponseParsingSupport.resetDescription(projected.timeIntervalSince1970, now: now) ?? reset,
-            durationSeconds: durationSeconds, resetAt: projected)
+            durationSeconds: durationSeconds, resetAt: projected, sourceKey: sourceKey)
     }
 
     /// Keep unrecognized/legacy windows on the existing relative-only path.
@@ -450,11 +453,19 @@ struct CodexResetOfficialSignal: Equatable {
         /// No explicit target: `targetAt` is the window's `end_at`.
         case range
     }
+    /// Where `targetAt` came from. Only a structured website time outranks the AI deadline.
+    enum TargetSource: Equatable {
+        case structured
+        case aiInterpreted
+        case summaryPhrase
+    }
     var probability: CodexResetProbability
     /// Absolute future instant from `official_signal.window` or an equivalent
     /// single-instant field. Nil when the payload has no countdown target.
     var targetAt: Date? = nil
     var windowKind: WindowKind? = nil
+    /// Meaningful only while `targetAt` is set.
+    var targetSource: TargetSource = .structured
     /// Tweet/publish instant from `official_signal.at`. Used only as the
     /// progress-bar right endpoint, never as the countdown amount.
     var publishedAt: Date? = nil
@@ -462,6 +473,15 @@ struct CodexResetOfficialSignal: Equatable {
     /// When the upstream payload omits an identity, the coordinator treats
     /// the active signal as one in-process episode; it is never restored after restart.
     var episodeKey: String? = nil
+    /// Upstream post id and text, used only to match an AI deadline to this exact post.
+    var postID: String? = nil
+    var postText: String? = nil
+
+    /// False when the website already states a time, or when the post cannot be verified.
+    var acceptsAIDeadline: Bool {
+        (targetAt == nil || targetSource != .structured)
+            && postID != nil && postText != nil && publishedAt != nil
+    }
 
     static let probabilityUnavailable = CodexResetOfficialSignal(probability: .unavailable)
 }
@@ -645,12 +665,21 @@ enum CodexResetConfidence: Equatable {
     }
 }
 
+/// Which events the ordinary 24h / 48h probabilities count.
+enum CodexResetForecastScope: Equatable {
+    /// A global reset or newly issued reset cards, as on the site's home page.
+    case globalOrNewCards
+    /// Global resets only: the older fields, used when the joint outlook is missing.
+    case globalOnly
+}
+
 struct CodexResetForecast: Equatable {
     var probability24h: CodexResetProbability
     var probability48h: CodexResetProbability
     var confidence: CodexResetConfidence
     var updatedAt: Date?
     var isCached: Bool
+    var scope: CodexResetForecastScope = .globalOrNewCards
     /// Nil keeps ordinary 24h/48h forecast. Non-nil enters strong-signal mode
     /// even when nested probability fields cannot be read.
     var officialSignal: CodexResetOfficialSignal? = nil
@@ -970,6 +999,20 @@ enum CodexBankedResetFormatting {
         return tr(.keyCodexBankedResetNearestExpiry, arguments: [formatted])
     }
 
+    /// Gray line under the reset-card title: the nearest expiry, or a plain
+    /// "none available" line when no card is left, so a 0-card row keeps the same
+    /// title + subtitle shape as the quota rows above it.
+    static func summarySubtitleText(
+        cards: [CodexBankedResetCard],
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent,
+        locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String? {
+        if cards.isEmpty { return tr(.keyCodexBankedResetNoneAvailable) }
+        return nearestExpiryText(cards: cards, relativeTo: now, calendar: calendar, locale: locale, timeZone: timeZone)
+    }
+
     static func remaining(
         until expiresAt: Date?,
         now: Date
@@ -1062,7 +1105,7 @@ enum FailureRecovery: Equatable {
 struct Snapshot: Equatable {
     enum Kind: Equatable { case placeholder, official, balance, error }
     let kind: Kind
-    let provider: String
+    private(set) var provider: String
     let amount: Double?
     let unit: String?
     let date: Date?
@@ -1099,6 +1142,7 @@ struct Snapshot: Equatable {
     /// Opaque identity of the account this official quota belongs to, so
     /// notification progress and stored samples never cross accounts.
     var notificationAccountScope: String? = nil
+    var notificationContext = SnapshotNotificationContext()
     let officialQuotaWindows: [OfficialQuotaWindow]
     let quotaPredictionContexts: [QuotaPredictionContext]
     let quotaPredictionAccountKey: String?
@@ -1152,6 +1196,12 @@ struct Snapshot: Equatable {
         self.bankedReset = bankedReset
         self.resetForecast = resetForecast
         self.menuBarUsesLunaReserve = menuBarUsesLunaReserve
+    }
+
+    func namedProvider(_ name: String) -> Snapshot {
+        var copy = self
+        copy.provider = name
+        return copy
     }
 
     static let placeholder = loadingProvider("")

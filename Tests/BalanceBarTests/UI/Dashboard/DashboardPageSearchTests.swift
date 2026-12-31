@@ -1287,7 +1287,7 @@ extension DashboardPageSearchTests {
                 language: language, statusLinks: [], calibrationInterval: interval,
                 oauthValidityChoices: AppPreferences.claudeOAuthValidityOptions.filter { $0 >= interval },
                 lunaEnabled: true, lunaMode: .whenQuotaExhausted, autoUpdatesAvailable: true,
-                notificationsAvailable: true, notificationPermissionDenied: true, timeZone: .system
+                notificationsAvailable: true, notificationPermissionDenied: true, notificationFocusHintShown: true, timeZone: .system
             )
             let index = DashboardSettingsIndex.make(context: context, version: .init(shortVersion: "1.0", isDevBuild: false))
             for page in DashboardSection.allCases {
@@ -1327,6 +1327,29 @@ extension DashboardPageSearchTests {
                     XCTAssertTrue(index.results(for: value).contains { $0.id == key.rawValue },
                                   "Missing formatted legacy copy \(language) \(key): \(value)")
                 }
+            }
+        }
+    }
+
+    func testLoginItemApprovalCopyIsSearchableInAllLanguages() {
+        let ids = [LocalizationKey.keyDashboardGeneralAndRefreshPagesLaunchAtLogin, .keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT].map(\.rawValue)
+        for language in AppLanguage.allCases where language != .system {
+            let context = DashboardSettingsIndex.Context(
+                language: language, statusLinks: [], calibrationInterval: 300, oauthValidityChoices: [],
+                lunaEnabled: true, lunaMode: .whenQuotaExhausted, autoUpdatesAvailable: true,
+                notificationsAvailable: true, notificationPermissionDenied: true, notificationFocusHintShown: true, timeZone: .system
+            )
+            let index = DashboardSettingsIndex.make(context: context, version: .init(shortVersion: "1.0", isDevBuild: false))
+            for entry in index.entries where ids.contains(entry.id) {
+                for keyword in entry.keywords {
+                    // Copy with missing arguments renders as ⟦key⟧.
+                    XCTAssertFalse(keyword.contains("%") || keyword.contains("⟦"), "\(language) \(entry.id): \(keyword)")
+                }
+            }
+            var queries = [SystemSettingsWording.current.name(.loginItems, language: language)]
+            if language == .simplifiedChinese { queries.append("登录项") }
+            for query in queries {
+                XCTAssertTrue(Set(ids).isSubset(of: index.results(for: query).map(\.id)), "\(language): \(query)")
             }
         }
     }
@@ -2590,7 +2613,7 @@ extension DashboardPageSearchTests {
     }
 
     @MainActor
-    func testReminderOrdinalSearchFindsAndRevealsAllThreeThresholdRows() async throws {
+    func testRestoreDefaultsSearchFindsAndRevealsAllThreeThresholdRows() async throws {
         let previousLanguage = AppLanguage.selected
         defer { AppLanguage.selected = previousLanguage }
         let suite = "ReminderSearch.\(UUID().uuidString)"
@@ -2601,8 +2624,8 @@ extension DashboardPageSearchTests {
         )
         let notifications = DashboardNotificationPageConfiguration(coordinator: coordinator, providerChoices: { _ in [] })
         let expected = [LocalizationKey.notificationFiveHour, .notificationSevenDay, .notificationBalance].map(\.rawValue)
-        for (language, queries) in [(AppLanguage.simplifiedChinese, ["第一次提醒", "第二次提醒"]),
-                                    (.english, ["First reminder", "Second reminder"])] {
+        for (language, queries) in [(AppLanguage.simplifiedChinese, ["恢复默认"]),
+                                    (.english, ["Restore Defaults"])] {
             AppLanguage.selected = language
             let composition = modCardComposition(ModCardRefreshState(), defaults: defaults, notifications: notifications)
             defer { composition.teardownForTesting() }
@@ -2610,8 +2633,9 @@ extension DashboardPageSearchTests {
             for query in queries {
                 composition.applySearchQueryForTesting(query)
                 let results = composition.settingsSearchResultsForTesting.filter { $0.page == .notifications }
-                XCTAssertEqual(results.map(\.id), expected)
-                for result in results {
+                let ruleResults = results.filter { expected.contains($0.id) }
+                XCTAssertEqual(ruleResults.map(\.id), expected)
+                for result in ruleResults {
                     composition.openSettingsSearchResultForTesting(result)
                     await drainMainQueue()
                     XCTAssertEqual(composition.section, .notifications)

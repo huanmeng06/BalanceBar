@@ -81,6 +81,9 @@ struct BalanceNotificationResourceRule: Codable, Equatable {
     /// Once an Agent/resource threshold is edited, the coordinator marks it
     /// as a local override so later global changes leave it untouched.
     var usesGlobalDefaults: Bool
+    /// The provider whose identifier the wallet's last balance reminder used. Keys can join or
+    /// leave a wallet, and the next reminder still has to replace that one.
+    var walletAlertOwner: BalanceNotificationResourceKey?
 
     private enum CodingKeys: String, CodingKey {
         case key
@@ -95,6 +98,7 @@ struct BalanceNotificationResourceRule: Codable, Equatable {
         case lastValue
         case progressScope
         case usesGlobalDefaults
+        case walletAlertOwner
     }
 
     init(
@@ -147,6 +151,7 @@ struct BalanceNotificationResourceRule: Codable, Equatable {
         lastValue = try container.decodeIfPresent(Double.self, forKey: .lastValue)
         progressScope = try container.decodeIfPresent(String.self, forKey: .progressScope)
         usesGlobalDefaults = try container.decodeIfPresent(Bool.self, forKey: .usesGlobalDefaults) ?? false
+        walletAlertOwner = try container.decodeIfPresent(BalanceNotificationResourceKey.self, forKey: .walletAlertOwner)
     }
 
     static func normalizedFirstThreshold(
@@ -226,6 +231,26 @@ struct BalanceNotificationAlert: Equatable {
     let value: Double
     let unit: String?
     let resourceTitle: String
+    let providerName: String
+    let threshold: Double?
+
+    init(
+        key: BalanceNotificationResourceKey,
+        stage: BalanceNotificationAlertStage,
+        value: Double,
+        unit: String?,
+        resourceTitle: String,
+        providerName: String = "",
+        threshold: Double? = nil
+    ) {
+        self.key = key
+        self.stage = stage
+        self.value = value
+        self.unit = unit
+        self.resourceTitle = resourceTitle
+        self.providerName = providerName
+        self.threshold = threshold
+    }
 }
 
 struct BalanceNotificationResourceDescriptor: Equatable {
@@ -248,7 +273,8 @@ enum BalanceNotificationThresholdEvaluator {
     static func evaluate(
         rule input: BalanceNotificationResourceRule,
         value: Double,
-        resourceTitle: String
+        resourceTitle: String,
+        providerName: String = ""
     ) -> BalanceNotificationEvaluation {
         var rule = input
         guard value.isFinite else {
@@ -289,7 +315,11 @@ enum BalanceNotificationThresholdEvaluator {
                         stage: .first,
                         value: value,
                         unit: rule.unit,
-                        resourceTitle: resourceTitle
+                        resourceTitle: resourceTitle,
+                        providerName: providerName,
+                        // One drop can pass both lines; name the lowest one.
+                        threshold: secondActive && value <= rule.secondThreshold
+                            ? min(rule.firstThreshold, rule.secondThreshold) : rule.firstThreshold
                     ),
                     recovered: false
                 )
@@ -305,7 +335,9 @@ enum BalanceNotificationThresholdEvaluator {
                         stage: .second,
                         value: value,
                         unit: rule.unit,
-                        resourceTitle: resourceTitle
+                        resourceTitle: resourceTitle,
+                        providerName: providerName,
+                        threshold: rule.secondThreshold
                     ),
                     recovered: false
                 )
@@ -326,7 +358,9 @@ enum BalanceNotificationThresholdEvaluator {
                     stage: .second,
                     value: value,
                     unit: rule.unit,
-                    resourceTitle: resourceTitle
+                    resourceTitle: resourceTitle,
+                    providerName: providerName,
+                    threshold: rule.secondThreshold
                 ),
                 recovered: false
             )
@@ -348,6 +382,31 @@ enum BalanceNotificationThresholdEvaluator {
     }
 }
 
+/// What clicking a balance reminder opens. Official quota reminders have no
+/// provider website and always open the Agent.
+enum BalanceNotificationClickTarget: String, Codable {
+    case agent
+    case website
+}
+
+/// Money as the settings pages and the notifications both write it.
+enum BalanceNotificationAmount {
+    static func symbol(for unit: String?) -> String {
+        switch unit?.uppercased() {
+        case nil, "", "$", "USD": "$"
+        case "CNY", "RMB", "¥": "¥"
+        case "€", "£": unit ?? ""
+        default: unit ?? ""
+        }
+    }
+
+    static func text(_ value: Double, unit: String?, fixedDecimals: Bool = false) -> String {
+        let amount = fixedDecimals || value.rounded() != value ? String(format: "%.2f", value) : String(format: "%.0f", value)
+        let symbol = symbol(for: unit)
+        return ["$", "¥", "€", "£"].contains(symbol) ? "\(symbol)\(amount)" : "\(amount) \(symbol)"
+    }
+}
+
 struct BalanceNotificationProviderPreference: Codable, Equatable {
     let agent: BalanceNotificationAgent
     let providerID: String
@@ -357,6 +416,21 @@ struct BalanceNotificationProviderPreference: Codable, Equatable {
 enum BalanceNotificationPauseMode: String, Codable {
     case oneHour
     case today
+}
+
+enum BalanceNotificationPauseDeadline {
+    static func todayEnd(after date: Date = Date(), timeZone: TimeZone) -> Date? {
+        AppDisplayTime.nextDayStart(after: date, timeZone: timeZone)
+    }
+
+    static func isSameDay(_ deadline: Date, as now: Date, timeZone: TimeZone) -> Bool {
+        AppDisplayTime.calendar(timeZone: timeZone).isDate(deadline, inSameDayAs: now)
+    }
+
+    static func displayText(for deadline: Date, now: Date = Date(), timeZone: TimeZone) -> String {
+        let format = isSameDay(deadline, as: now, timeZone: timeZone) ? "HH:mm" : "M/d HH:mm"
+        return AppDisplayTime.formatter(timeZone: timeZone, dateFormat: format).string(from: deadline)
+    }
 }
 
 struct BalanceNotificationProgress: Codable, Equatable {
@@ -393,6 +467,11 @@ struct BalanceNotificationSettings: Codable, Equatable {
     var pauseUntil: Date?
     /// Preserves whether the user chose a fixed duration or local-day pause.
     var pauseMode: BalanceNotificationPauseMode?
+    /// Off by default: banners appear unasked, also while sharing the screen.
+    var showsAccountEmail = false
+    var balanceClickTarget = BalanceNotificationClickTarget.agent
+    /// The Focus hint is shown until the user has dealt with it once.
+    var focusHintDismissed = false
 
     private enum CodingKeys: String, CodingKey {
         case globalEnabled
@@ -412,6 +491,9 @@ struct BalanceNotificationSettings: Codable, Equatable {
         case parkedProgress
         case pauseUntil
         case pauseMode
+        case showsAccountEmail
+        case balanceClickTarget
+        case focusHintDismissed
     }
 
     init() {}
@@ -436,6 +518,9 @@ struct BalanceNotificationSettings: Codable, Equatable {
         localOfficialAdoptedAgents = try container.decodeIfPresent([String].self, forKey: .localOfficialAdoptedAgents) ?? []
         parkedProgress = try container.decodeIfPresent([String: BalanceNotificationProgress].self, forKey: .parkedProgress) ?? [:]
         pauseUntil = try container.decodeIfPresent(Date.self, forKey: .pauseUntil)
+        showsAccountEmail = try container.decodeIfPresent(Bool.self, forKey: .showsAccountEmail) ?? false
+        focusHintDismissed = try container.decodeIfPresent(Bool.self, forKey: .focusHintDismissed) ?? false
+        balanceClickTarget = (try? container.decodeIfPresent(BalanceNotificationClickTarget.self, forKey: .balanceClickTarget)) ?? .agent
         if let rawMode = try? container.decode(String.self, forKey: .pauseMode) {
             pauseMode = BalanceNotificationPauseMode(rawValue: rawMode)
         }
@@ -547,16 +632,38 @@ struct BalanceNotificationSettings: Codable, Equatable {
         for key: BalanceNotificationResourceKey,
         kind: BalanceNotificationResourceKind
     ) -> (first: Double, second: Double) {
+        switch Self.defaultRuleID(for: key, kind: kind) {
+        case "weekly": return (globalSevenDayFirstThreshold, globalSevenDaySecondThreshold)
+        case "balance": return (globalBalanceFirstThreshold, globalBalanceSecondThreshold)
+        default: return (globalFiveHourFirstThreshold, globalFiveHourSecondThreshold)
+        }
+    }
+
+    /// Which Default Rule a resource inherits. Other quota windows, such as a 30-day one, have none
+    /// of their own and follow the 5-hour rule. Reading, updating and editing all have to agree on it.
+    static func defaultRuleID(for key: BalanceNotificationResourceKey, kind: BalanceNotificationResourceKind) -> String {
         switch key.resourceID {
-        case "five-hour":
-            return (globalFiveHourFirstThreshold, globalFiveHourSecondThreshold)
-        case "weekly":
-            return (globalSevenDayFirstThreshold, globalSevenDaySecondThreshold)
-        default:
-            if kind == .balance {
-                return (globalBalanceFirstThreshold, globalBalanceSecondThreshold)
-            }
-            return (globalFiveHourFirstThreshold, globalFiveHourSecondThreshold)
+        case "five-hour", "weekly": return key.resourceID
+        default: return kind == .balance ? "balance" : "five-hour"
+        }
+    }
+
+    /// Gives every inheriting rule the current default lines. A changed line starts a new cycle.
+    mutating func applyDefaultThresholdsToInheritingRules(where includes: (BalanceNotificationResourceRule) -> Bool = { _ in true }) {
+        for index in resourceRules.indices where resourceRules[index].usesGlobalDefaults && includes(resourceRules[index]) {
+            var rule = resourceRules[index]
+            let defaults = globalThresholds(for: rule.key, kind: rule.kind)
+            let first = BalanceNotificationResourceRule.normalizedFirstThreshold(defaults.first, kind: rule.kind)
+            let second = BalanceNotificationResourceRule.normalizedSecondThreshold(defaults.second, firstThreshold: first, kind: rule.kind)
+            guard rule.firstThreshold != first || rule.secondEnabled != (second > 0)
+                    || (rule.secondEnabled && rule.secondThreshold != second) else { continue }
+            rule.firstThreshold = first
+            rule.secondThreshold = second
+            rule.secondEnabled = second > 0
+            rule.stage = .normal
+            rule.lastValue = nil
+            clearParkedProgress(for: rule.key)
+            resourceRules[index] = rule
         }
     }
 

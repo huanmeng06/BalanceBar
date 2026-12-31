@@ -116,6 +116,17 @@ struct BalanceQuery {
     let nativeBalanceProvider: NativeBalanceProvider?
     let isNewAPI: Bool
     let additionalHeaders: [String: String]
+    /// `websiteURL` falls back to the API address; this one does not.
+    var configuredWebsiteURL: URL? = nil
+
+    var notificationContext: SnapshotNotificationContext {
+        let sites = [URL(string: url), configuredWebsiteURL].compactMap { address -> String? in
+            guard let host = address?.host?.lowercased() else { return nil }
+            let name = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            return address?.port.map { "\(name):\($0)" } ?? name
+        }
+        return SnapshotNotificationContext(walletSites: Set(sites), websiteURL: configuredWebsiteURL)
+    }
 
     static func make(
         settingsText: String,
@@ -171,7 +182,8 @@ struct BalanceQuery {
         let timeout = (script["timeout"] as? NSNumber)?.intValue ?? 15
         let configuredWebsite = websiteText?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let websiteURL = configuredWebsite.flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? URL(string: baseURL)
+        let configuredWebsiteURL = configuredWebsite.flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        let websiteURL = configuredWebsiteURL ?? URL(string: baseURL)
         let templateType = (
             script["templateType"] as? String
                 ?? script["template_type"] as? String
@@ -192,7 +204,8 @@ struct BalanceQuery {
                 subscriptionPrefix: appType == "claude" ? "/claude" : "/codex",
                 nativeBalanceProvider: native,
                 isNewAPI: false,
-                additionalHeaders: [:]
+                additionalHeaders: [:],
+                configuredWebsiteURL: configuredWebsiteURL
             )
         }
 
@@ -231,7 +244,8 @@ struct BalanceQuery {
             subscriptionPrefix: appType == "claude" ? "/claude" : "/codex",
             nativeBalanceProvider: nil,
             isNewAPI: templateType == "newapi",
-            additionalHeaders: additionalHeaders
+            additionalHeaders: additionalHeaders,
+            configuredWebsiteURL: configuredWebsiteURL
         )
     }
 

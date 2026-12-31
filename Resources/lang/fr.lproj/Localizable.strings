@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Ouvrir avec la session";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Lancer automatiquement BalanceBar après la connexion au Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Autorisez BalanceBar dans Réglages Système > Général > Éléments d’ouverture";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossible de mettre à jour « Ouvrir avec la session ». Vérifiez Réglages Système > Général > Éléments d’ouverture, puis réessayez.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Autorisez BalanceBar dans Réglages Système > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossible de mettre à jour « Ouvrir avec la session ». Vérifiez Réglages Système > %1$@ > %2$@, puis réessayez.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Impossible de lire l’état de l’élément d’ouverture";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Ouvrir les réglages";
 "dashboard.general.and.refresh.pages.startup" = "Démarrage";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Lancer BalanceBar sans ouvrir la fenêtre principale";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Lancer avec ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Si BalanceBar n’est pas déjà en cours d’exécution, il sera automatiquement lancé au démarrage de ChatGPT";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Activez BalanceBar dans Réglages Système > Général > Éléments d’ouverture > Activité en arrière-plan des apps";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossible de mettre à jour « Lancer avec ChatGPT ». Vérifiez Réglages Système > Général > Éléments d’ouverture et réessayez.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Activez BalanceBar dans Réglages Système > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossible de mettre à jour « Lancer avec ChatGPT ». Vérifiez Réglages Système > %1$@ > %2$@ et réessayez.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Impossible de lire l’état du service de lancement avec ChatGPT";
+"system_settings.term_general" = "Général";
+"system_settings.term_login_items_and_extensions" = "Ouverture et extensions";
+"system_settings.term_login_items" = "Éléments d’ouverture";
+"system_settings.term_background_app_activity" = "Activité des apps en arrière-plan";
+"system_settings.term_app_background_activity" = "Activité en arrière-plan des apps";
+"system_settings.term_always_allow" = "Toujours autoriser";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Fournisseur actuel : %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@ : %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@ : %2$@";
@@ -289,7 +295,7 @@
 "dashboard.logs.page.no_logs_yet" = "Aucun journal pour le moment";
 "dashboard.menu.bar.page.menu_bar_space_is_full_so_balancebar_is_temporarily_hidden_hide_or_remove_some_menu_bar_icons_and_try_again" = "L’espace de la barre des menus est plein ; BalanceBar est donc temporairement masqué. Masquez ou supprimez certaines icônes de la barre des menus, puis réessayez.";
 "dashboard.menu.bar.page.open_settings" = "Ouvrir les réglages";
-"dashboard.menu.bar.page.runtime_only_warning" = "« Uniquement pendant l’exécution » est activé et le délai de masquage après la tâche est écoulé ; l’icône de la barre des menus est donc temporairement masquée.";
+"dashboard.menu.bar.page.runtime_only_warning" = "« Uniquement pendant l’exécution » est activé et le délai de masquage après la tâche est écoulé ; l’icône de la barre des menus est donc temporairement masquée.";
 "dashboard.menu.bar.page.set_now" = "Configurer maintenant";
 "dashboard.menu.bar.page.preview" = "Aperçu et affichage";
 "dashboard.menu.bar.page.current_layout" = "Disposition actuelle";
@@ -309,7 +315,7 @@
 "dashboard.menu.bar.page.icon_display_delay_two_minutes" = "2 minutes";
 "dashboard.menu.bar.page.icon_display_delay_three_minutes" = "3 minutes";
 "dashboard.menu.bar.page.quota_display_priority" = "Quota à privilégier";
-"dashboard.menu.bar.page.quota_display_priority_description" = "Choisissez si la barre des menus et le menu « Changement rapide » doivent privilégier le quota de 5 heures ou celui de 7 jours";
+"dashboard.menu.bar.page.quota_display_priority_description" = "Choisissez si la barre des menus et le menu « Changement rapide » doivent privilégier le quota de 5 heures ou celui de 7 jours";
 "dashboard.menu.bar.page.five_hour_quota" = "Quota sur 5 heures";
 "dashboard.menu.bar.page.seven_day_quota" = "Quota sur 7 jours";
 "dashboard.menu.bar.page.quota_value_mode" = "Pourcentage du quota";
@@ -412,7 +418,7 @@
 "dashboard.menu.page.show_non_official_reset_probability" = "Afficher aussi avec une API tierce";
 "dashboard.menu.page.show_non_official_reset_probability_description" = "S’applique aux API Codex tierces";
 "dashboard.menu.page.show_empty_banked_reset" = "Afficher même sans carte";
-"dashboard.menu.page.show_empty_banked_reset_description" = "Affiche « Cartes de réinitialisation 0 » quand vous n’en avez pas";
+"dashboard.menu.page.show_empty_banked_reset_description" = "Affiche « Cartes de réinitialisation 0 » quand vous n’en avez pas";
 "dashboard.menu.page.banked_reset_display_mode" = "Style d'affichage";
 "dashboard.menu.page.banked_reset_display_mode_description" = "Compact affiche le nombre ; détaillé liste chaque carte";
 "dashboard.menu.page.banked_reset_display_mode_compact" = "Compact";
@@ -422,8 +428,8 @@
 "dashboard.menu.page.quick_switch" = "Changement rapide";
 "dashboard.menu.page.show_the_cc_switch_provider_submenu" = "Afficher un sélecteur rapide de fournisseurs CC Switch dans le menu";
 "dashboard.menu.page.keep_open_after_refresh" = "Garder le menu ouvert après l’actualisation";
-"dashboard.menu.page.reopen_the_menu_after_refresh_now" = "Rouvrir automatiquement le menu après avoir cliqué sur « Actualiser maintenant »";
-"dashboard.menu.page.the_open_main_window_item_is_always_shown" = "L’élément « Ouvrir la fenêtre principale » est toujours affiché";
+"dashboard.menu.page.reopen_the_menu_after_refresh_now" = "Rouvrir automatiquement le menu après avoir cliqué sur « Actualiser maintenant »";
+"dashboard.menu.page.the_open_main_window_item_is_always_shown" = "L’élément « Ouvrir la fenêtre principale » est toujours affiché";
 "dashboard.menu.page.open_main_window" = "Ouvrir la fenêtre principale";
 "dashboard.menu.page.show_the_balancebar_main_window" = "Afficher la fenêtre principale de BalanceBar";
 "dashboard.menu.page.open_chatgpt" = "Ouvrir l’Agent actuel";
@@ -431,11 +437,11 @@
 "dashboard.menu.page.open_cc_switch" = "Ouvrir CC Switch";
 "dashboard.menu.page.show_the_cc_switch_main_window" = "Afficher la fenêtre principale de CC Switch";
 "dashboard.menu.page.view_status" = "Voir l’état";
-"dashboard.menu.page.show_customizable_service_status_links" = "Personnaliser les liens « Voir l’état »";
+"dashboard.menu.page.show_customizable_service_status_links" = "Personnaliser les liens « Voir l’état »";
 "dashboard.menu.page.show_status_links_in_the_menu_bar" = "Afficher les liens d’état de service dans le menu";
 "dashboard.menu.page.open_project" = "Accès rapides";
 "dashboard.menu.page.status_links" = "Liens d’état";
-"dashboard.menu.page.show_customizable_service_status_links.2" = "Personnaliser les liens « Voir l’état »";
+"dashboard.menu.page.show_customizable_service_status_links.2" = "Personnaliser les liens « Voir l’état »";
 "dashboard.menu.page.show_status_links_in_the_menu_bar.2" = "Afficher les liens d’état de service dans le menu";
 "dashboard.provider.pages.select_this_provider_to_display_detailed_reset_information" = "Basculez vers ce fournisseur pour consulter les heures de réinitialisation détaillées du quota";
 "dashboard.provider.pages.usage" = "Utilisation";
@@ -520,6 +526,7 @@
 "codex.banked_reset.full_reset_window" = "5 h + 7 jours";
 "codex.banked_reset.expires_value" = "Expire le %1$@";
 "codex.banked_reset.nearest_expiry" = "Prochaine expiration : %1$@";
+"codex.banked_reset.none_available" = "Aucune carte de réinitialisation disponible";
 "codex.banked_reset.remaining_hours" = "%1$@ heures";
 "codex.banked_reset.remaining_day" = "%1$@ jour";
 "codex.banked_reset.remaining_days" = "%1$@ jours";
@@ -528,9 +535,10 @@
 "codex.banked_reset.remaining_minutes" = "%1$@ minutes";
 "codex.banked_reset.probability_prefix" = "Probabilité de reset";
 "codex.banked_reset.probability_source" = "Source des données";
-"codex.banked_reset.probability_hint" = "Probabilité de reset dans les 24 heures\n\nPrévision d’un reset global supplémentaire dans les 24 / 48 heures.\n\nSource : codex-reset.com · Mise à jour %1$@\n\nPrévision tierce, sans garantie d’heure de reset pour ce compte ni de carte de reset. La confiance est une catégorie du modèle, à titre indicatif.";
+"codex.banked_reset.probability_hint" = "Probabilité de reset dans les 24 heures\n\nPrévision d’un reset global ou de nouvelles cartes de reset dans les 24 / 48 heures.\n\nSource : codex-reset.com · Mise à jour %1$@\n\nPrévision tierce, sans garantie d’heure de reset pour ce compte ni de carte de reset. La confiance est une catégorie du modèle, à titre indicatif.";
 "codex.banked_reset.tooltip.title" = "Probabilité de reset dans les 24 heures";
-"codex.banked_reset.tooltip.body" = "Prévision d’un reset global supplémentaire dans les 24 / 48 heures.";
+"codex.banked_reset.tooltip.body" = "Prévision d’un reset global ou de nouvelles cartes de reset dans les 24 / 48 heures.";
+"codex.banked_reset.tooltip.body_global_only" = "Prévision d’un reset global supplémentaire dans les 24 / 48 heures.";
 "codex.banked_reset.tooltip.source" = "Source : codex-reset.com · Mise à jour %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Prévision tierce, sans garantie d’heure de reset pour ce compte ni de carte de reset. La confiance est une catégorie du modèle, à titre indicatif.";
 "codex.banked_reset.probability_24h" = "Sous 24 h";
@@ -693,7 +701,7 @@
 "claude.account.signed_out" = "Connexion expirée";
 "claude.account.credentials_unreadable" = "Connexion illisible";
 "claude.account.no_subscription_account" = "Aucun compte d’abonnement";
-"claude.refresh.credentials_unreadable" = "Impossible de lire la connexion Claude Code dans le trousseau. Cliquez sur Actualiser maintenant, puis choisissez « Toujours autoriser » dans la fenêtre du trousseau qui s’affiche.";
+"claude.refresh.credentials_unreadable" = "Impossible de lire la connexion Claude Code dans le trousseau. Cliquez sur Actualiser maintenant, puis choisissez « %1$@ » dans la fenêtre du trousseau qui s’affiche.";
 "claude.refresh.no_subscription_account" = "Aucun compte d’abonnement Claude trouvé. Claude Code connecté avec une clé API n’a pas de quota d’abonnement ; sinon, exécutez claude dans un terminal pour vous connecter.";
 "claude.login_prompt.title" = "Connexion Claude expirée ; données anciennes";
 "claude.login_prompt.title_live" = "Claude déconnecté ; suivi en pause";
@@ -769,7 +777,7 @@
 "claude.login.action.relogin" = "Reconnectez-vous dans Claude Code";
 "claude.login.action.sign_in" = "Détectée automatiquement après la connexion à Claude Code";
 "claude.login.reason.keychain" = "Le trousseau n’a pas autorisé la lecture de la connexion";
-"claude.login.action.retry" = "Cliquez sur « Actualiser maintenant » pour l’autoriser à nouveau";
+"claude.login.action.retry" = "Cliquez sur « Actualiser maintenant » pour l’autoriser à nouveau";
 "claude.quota.calibration_off_detail" = "Les requêtes officielles Claude sont désactivées ; cet intervalle est sans effet.";
 "claude.quota.calibration_off_link" = "Configurer les IP autorisées";
 "claude.token_refresh.title" = "Renouveler automatiquement le jeton de connexion";
@@ -856,7 +864,7 @@
 "mod.sync.status.detecting" = "Détection…";
 "mod.sync.status.claude_missing" = "La commande claude est introuvable. Installez Claude Code puis réessayez";
 "mod.sync.status.version_too_old" = "Claude Code %1$@ est trop ancien ; v2.1.287 ou ultérieur requis";
-"mod.sync.status.inbox_not_ready" = "La boîte de réception des instantanés est indisponible (permissions insuffisantes ou propriétaire incorrect). « Installer » la recrée";
+"mod.sync.status.inbox_not_ready" = "La boîte de réception des instantanés est indisponible (permissions insuffisantes ou propriétaire incorrect). « Installer » la recrée";
 "mod.sync.status.other_scope" = "Non installé au niveau utilisateur (une installation au niveau projet a été détectée ; elle ne vaut que pour ce projet)";
 "mod.sync.status.disabled" = "Installé mais désactivé ; la synchronisation temps réel ne fonctionnera pas";
 "mod.sync.status.rejected_account" = "Instantané refusé : le compte Claude ne correspond pas au compte BalanceBar actuel";
@@ -911,7 +919,7 @@
 "mod.card.not_installed.reason" = "Installez pour synchroniser les quotas en temps réel";
 "mod.card.other_scope.title" = "Installation limitée au projet";
 "mod.card.other_scope.reason" = "Fonctionne uniquement dans ce projet";
-"mod.card.other_scope.action" = "Cliquez sur «%1$@» pour installer pour votre utilisateur";
+"mod.card.other_scope.action" = "Cliquez sur « %1$@ » pour installer pour votre utilisateur";
 "mod.card.waiting.title" = "En attente de données";
 "mod.card.waiting.reason" = "Installé, aucune donnée de session reçue";
 "mod.card.waiting.action" = "Démarrez une nouvelle session Claude";
@@ -920,7 +928,7 @@
 "mod.card.silent.action" = "Démarrez une nouvelle session ou exécutez /reload-plugins";
 "mod.card.disabled.title" = "Désactivé";
 "mod.card.disabled.reason" = "Plugin installé mais désactivé";
-"mod.card.disabled.action" = "Cliquez sur « %1$@ » pour voir comment l’activer";
+"mod.card.disabled.action" = "Cliquez sur « %1$@ » pour voir comment l’activer";
 "mod.card.claude_missing.title" = "Claude introuvable";
 "mod.card.claude_missing.reason" = "La commande claude est absente de ce Mac";
 "mod.card.claude_missing.action" = "Installez Claude Code puis réessayez";
@@ -929,7 +937,7 @@
 "mod.card.version_too_old.action" = "Mettez à jour vers v2.1.287 ou ultérieure";
 "mod.card.inbox.title" = "Boîte de réception indisponible";
 "mod.card.inbox.reason" = "Permissions ou propriétaire incorrects";
-"mod.card.inbox.action" = "Cliquez sur «%1$@» pour la recréer";
+"mod.card.inbox.action" = "Cliquez sur « %1$@ » pour la recréer";
 "mod.card.rejected.title" = "Données rejetées";
 "mod.card.rejected.account_reason" = "Claude et BalanceBar utilisent des comptes différents";
 "mod.card.rejected.account_action" = "Connectez-vous au même compte";
@@ -940,13 +948,13 @@
 "mod.card.unknown.action" = "Réessayez plus tard";
 "mod.card.install_failed.title" = "Échec de l’installation";
 "mod.card.uninstall_failed.title" = "Échec de la désinstallation";
-"mod.card.view_error_action" = "Cliquez sur «%1$@» pour afficher les détails";
+"mod.card.view_error_action" = "Cliquez sur « %1$@ » pour afficher les détails";
 "mod.card.row_title" = "BalanceBar Mod boost temps réel";
 "mod.card.row_description" = "Avec le Mod installé, le quota est envoyé en temps réel pendant les échanges";
 "mod.card.learn_more" = "En savoir plus";
 "mod.ui.view_status" = "Voir l’état actuel";
 "mod.ui.back_to_intro" = "Retour à la présentation";
-"mod.ui.last_data_note" = "« Dernières données fiables » indique quand BalanceBar a accepté pour la dernière fois des données de quota ; cela ne change pas tant que le quota reste identique.";
+"mod.ui.last_data_note" = "« Dernières données fiables » indique quand BalanceBar a accepté pour la dernière fois des données de quota ; cela ne change pas tant que le quota reste identique.";
 
 // INT-2 Mod window presentation
 "mod.ui.int2.pitch_title" = "BalanceBar Mod boost temps réel";
@@ -1029,3 +1037,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Cette version doit être installée manuellement.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Installer maintenant";
+"status.item.controller.quota_reminders" = "Alertes de quota";
+"status.item.controller.quota_reminders_paused" = "Alertes de quota · suspendues jusqu’à %1$@";
+"status.item.controller.pause_for_one_hour" = "Suspendre pendant 1 h";
+"status.item.controller.pause_until_today_ends" = "Suspendre jusqu’à la fin de la journée";
+"status.item.controller.resume_reminders" = "Reprendre maintenant";
+"status.item.controller.notification_settings" = "Réglages des alertes…";

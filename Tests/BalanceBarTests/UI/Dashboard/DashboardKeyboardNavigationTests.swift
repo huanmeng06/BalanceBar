@@ -4,6 +4,36 @@ import XCTest
 
 @MainActor
 final class DashboardKeyboardNavigationTests: XCTestCase {
+    func testNotificationNavigationAndDisclosureLeaveKeyboardLoopWhenDisabled() throws {
+        let agent = NotificationAgentNavigationRow(agent: .claude, subtitle: "Claude providers")
+        let provider = NotificationProviderDisclosureRow(providerName: "Anthropic")
+        let disclosure = try XCTUnwrap(provider.subviews
+            .compactMap { $0 as? NSStackView }.first?.arrangedSubviews.first as? NSStackView)
+        let button = try XCTUnwrap(disclosure.arrangedSubviews.first as? NSButton)
+        var opened = false
+        agent.onOpen = { opened = true }
+        let enter = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+            isARepeat: false, keyCode: 36
+        ))
+        XCTAssertTrue(agent.canBecomeKeyView)
+        agent.keyDown(with: enter)
+        XCTAssertTrue(opened)
+        XCTAssertTrue(button.isEnabled)
+        button.performClick(nil)
+        XCTAssertTrue(provider.isExpanded)
+
+        agent.isEnabled = false
+        provider.isEnabled = false
+        XCTAssertFalse(agent.canBecomeKeyView)
+        XCTAssertFalse(agent.accessibilityPerformPress())
+        XCTAssertFalse(button.isEnabled)
+        XCTAssertEqual(button.accessibilityLabel(), tr("notifications.component.collapseProvider", arguments: ["Anthropic"]))
+        button.performClick(nil)
+        XCTAssertTrue(provider.isExpanded)
+    }
+
     func testProductionWindowAutorecalculatesKeyViewLoop() throws {
         let window = DashboardWindowController.makeUnpresentedWindow(initialSection: .general)
         defer { window.close() }

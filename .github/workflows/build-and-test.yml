@@ -163,6 +163,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (needs.scope.outputs.draft != 'true' && (needs.scope.outputs.reuse_full != 'true' || needs.scope.outputs.force_full == 'true') && (needs.scope.outputs.version_only != 'true' || needs.scope.outputs.force_full == 'true') && (needs.scope.outputs.docs_only != 'true' || needs.scope.outputs.force_full == 'true'))
     runs-on: macos-26
     timeout-minutes: 20
+    # Outputs of a carried job survive "Re-run failed jobs", so later attempts
+    # still find the artifact from the attempt that really built it.
+    outputs:
+      artifact: BalanceBar-test-products-attempt-${{ github.run_attempt }}
     env:
       BALANCEBAR_REQUIRED_SDK_MAJOR: "26"
     steps:
@@ -202,7 +206,7 @@ jobs:
           name: BalanceBar-test-products-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/BalanceBar-test-products
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
           compression-level: 0
 
   xctest-shard:
@@ -224,7 +228,7 @@ jobs:
       - name: Download build-for-testing products
         uses: actions/download-artifact@v4
         with:
-          name: BalanceBar-test-products-attempt-${{ github.run_attempt }}
+          name: ${{ needs.full-build.outputs.artifact }}
           path: ${{ runner.temp }}/BalanceBar-test-products
 
       - name: XCTest shard ${{ matrix.shard }}
@@ -254,7 +258,7 @@ jobs:
           name: xctest-summary-${{ env.SHARD }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/xctest-summary
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 3
 
   full-cli:
     name: Full CLI package and probes
@@ -262,6 +266,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (needs.scope.outputs.draft != 'true' && (needs.scope.outputs.reuse_full != 'true' || needs.scope.outputs.force_full == 'true') && (needs.scope.outputs.version_only != 'true' || needs.scope.outputs.force_full == 'true') && (needs.scope.outputs.docs_only != 'true' || needs.scope.outputs.force_full == 'true'))
     runs-on: macos-26
     timeout-minutes: 15
+    outputs:
+      artifact: BalanceBar-macos26-sdk-attempt-${{ github.run_attempt }}
     env:
       BALANCEBAR_DEPLOYMENT_TARGET: "14.0"
       BALANCEBAR_REQUIRED_SDK_MAJOR: "26"
@@ -305,7 +311,7 @@ jobs:
           name: BalanceBar-macos26-sdk-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/BalanceBar-macos26-sdk
           if-no-files-found: error
-          retention-days: 2
+          retention-days: 3
 
   build-and-test:
     name: Full CI (CLI, probes and serial XCTest)
@@ -325,9 +331,10 @@ jobs:
         if: needs.xctest-shard.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          pattern: xctest-summary-*-attempt-${{ github.run_attempt }}
+          # Shards that passed earlier are carried, not re-run; the totals
+          # script reads each shard's newest attempt.
+          pattern: xctest-summary-*
           path: ${{ runner.temp }}/xctest-summary
-          merge-multiple: true
       - name: Full test conclusion and counts
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -364,7 +371,7 @@ jobs:
       - name: Download SDK 26 deployment-target artifact
         uses: actions/download-artifact@v4
         with:
-          name: BalanceBar-macos26-sdk-attempt-${{ github.run_attempt }}
+          name: ${{ needs.full-cli.outputs.artifact }}
           path: "${{ runner.temp }}/BalanceBar-artifact"
 
       - name: Verify load commands without launching the GUI
@@ -392,7 +399,8 @@ jobs:
     if: ${{ !cancelled() }}
     name: ${{ github.event_name == 'pull_request' && (needs.scope.outputs.draft == 'true' || (needs.scope.result == 'skipped' && github.event.pull_request.draft)) && 'Draft merge gate inactive (not required)' || (github.event_name == 'pull_request' && 'PR merge gate' || 'Manual Full result') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Covers two rounds of 15-minute macOS queueing plus build and tests.
+    timeout-minutes: 80
     steps:
       - name: Draft status only (not a merge credential)
         if: ${{ github.event_name == 'pull_request' && (needs.scope.outputs.draft == 'true' || (needs.scope.result == 'skipped' && github.event.pull_request.draft)) }}

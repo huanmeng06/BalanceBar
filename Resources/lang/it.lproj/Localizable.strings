@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Apri al login";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Avvia automaticamente BalanceBar dopo l’accesso al Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Consenti BalanceBar in Impostazioni di Sistema > Generali > Elementi login";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossibile aggiornare «Apri al login». Controlla Impostazioni di Sistema > Generali > Elementi login e riprova.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Consenti BalanceBar in Impostazioni di Sistema > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossibile aggiornare «Apri al login». Controlla Impostazioni di Sistema > %1$@ > %2$@ e riprova.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Impossibile leggere lo stato dell’elemento login";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Apri impostazioni";
 "dashboard.general.and.refresh.pages.startup" = "Avvio";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Avvia BalanceBar senza aprire la finestra principale";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Avvia con ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Se BalanceBar non è già in esecuzione, verrà avviato automaticamente all’avvio di ChatGPT";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Attiva BalanceBar in Impostazioni di Sistema > Generali > Elementi login > Attività in background delle app";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossibile aggiornare “Avvia con ChatGPT”. Controlla Impostazioni di Sistema > Generali > Elementi login e riprova.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Attiva BalanceBar in Impostazioni di Sistema > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossibile aggiornare «Avvia con ChatGPT». Controlla Impostazioni di Sistema > %1$@ > %2$@ e riprova.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Impossibile leggere lo stato del servizio di avvio con ChatGPT";
+"system_settings.term_general" = "Generali";
+"system_settings.term_login_items_and_extensions" = "Elementi login ed estensioni";
+"system_settings.term_login_items" = "Elementi login";
+"system_settings.term_background_app_activity" = "Attività delle app in background";
+"system_settings.term_app_background_activity" = "Attività in background delle app";
+"system_settings.term_always_allow" = "Sempre";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Provider attuale: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@: %2$@";
@@ -309,7 +315,7 @@
 "dashboard.menu.bar.page.icon_display_delay_two_minutes" = "2 minuti";
 "dashboard.menu.bar.page.icon_display_delay_three_minutes" = "3 minuti";
 "dashboard.menu.bar.page.quota_display_priority" = "Dai priorità alla quota";
-"dashboard.menu.bar.page.quota_display_priority_description" = "Scegli se la barra dei menu e il menu “Cambio rapido” devono dare priorità alla quota di 5 ore o di 7 giorni";
+"dashboard.menu.bar.page.quota_display_priority_description" = "Scegli se la barra dei menu e il menu «Cambio rapido» devono dare priorità alla quota di 5 ore o di 7 giorni";
 "dashboard.menu.bar.page.five_hour_quota" = "Quota di 5 ore";
 "dashboard.menu.bar.page.seven_day_quota" = "Quota di 7 giorni";
 "dashboard.menu.bar.page.quota_value_mode" = "Percentuale della quota";
@@ -422,8 +428,8 @@
 "dashboard.menu.page.quick_switch" = "Cambio rapido";
 "dashboard.menu.page.show_the_cc_switch_provider_submenu" = "Mostra nel menu il selettore di provider di CC Switch";
 "dashboard.menu.page.keep_open_after_refresh" = "Mantieni aperto il menu dopo l'aggiornamento";
-"dashboard.menu.page.reopen_the_menu_after_refresh_now" = "Riapri il menu dopo aver fatto clic su “Aggiorna ora”";
-"dashboard.menu.page.the_open_main_window_item_is_always_shown" = "La voce “Apri finestra principale” è sempre mostrata";
+"dashboard.menu.page.reopen_the_menu_after_refresh_now" = "Riapri il menu dopo aver fatto clic su «Aggiorna ora»";
+"dashboard.menu.page.the_open_main_window_item_is_always_shown" = "La voce «Apri finestra principale» è sempre mostrata";
 "dashboard.menu.page.open_main_window" = "Apri finestra principale";
 "dashboard.menu.page.show_the_balancebar_main_window" = "Mostra la finestra principale di BalanceBar";
 "dashboard.menu.page.open_chatgpt" = "Apri l’Agent attuale";
@@ -431,11 +437,11 @@
 "dashboard.menu.page.open_cc_switch" = "Apri CC Switch";
 "dashboard.menu.page.show_the_cc_switch_main_window" = "Mostra la finestra principale di CC Switch";
 "dashboard.menu.page.view_status" = "Visualizza stato";
-"dashboard.menu.page.show_customizable_service_status_links" = "Personalizza i link “Visualizza stato”";
+"dashboard.menu.page.show_customizable_service_status_links" = "Personalizza i link «Visualizza stato»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar" = "Mostra nella barra dei menu i link allo stato";
 "dashboard.menu.page.open_project" = "Link rapidi";
 "dashboard.menu.page.status_links" = "Collegamenti di stato";
-"dashboard.menu.page.show_customizable_service_status_links.2" = "Personalizza i link “Visualizza stato”";
+"dashboard.menu.page.show_customizable_service_status_links.2" = "Personalizza i link «Visualizza stato»";
 "dashboard.menu.page.show_status_links_in_the_menu_bar.2" = "Mostra nella barra dei menu i link allo stato";
 "dashboard.provider.pages.select_this_provider_to_display_detailed_reset_information" = "Seleziona questo provider per visualizzare informazioni dettagliate sugli orari di ripristino della quota";
 "dashboard.provider.pages.usage" = "Utilizzo";
@@ -520,6 +526,7 @@
 "codex.banked_reset.full_reset_window" = "5 ore + 7 giorni";
 "codex.banked_reset.expires_value" = "Scade il %1$@";
 "codex.banked_reset.nearest_expiry" = "Scadenza più vicina: %1$@";
+"codex.banked_reset.none_available" = "Nessuna carta di reimpostazione disponibile";
 "codex.banked_reset.remaining_hours" = "%1$@ ore";
 "codex.banked_reset.remaining_day" = "%1$@ giorno";
 "codex.banked_reset.remaining_days" = "%1$@ giorni";
@@ -528,9 +535,10 @@
 "codex.banked_reset.remaining_minutes" = "%1$@ minuti";
 "codex.banked_reset.probability_prefix" = "Probabilità di reset";
 "codex.banked_reset.probability_source" = "Origine dei dati";
-"codex.banked_reset.probability_hint" = "Probabilità di reset entro 24 ore\n\nPrevisione di un reset globale extra entro 24 / 48 ore.\n\nFonte: codex-reset.com · Aggiornato %1$@\n\nPrevisione di terze parti, non un orario di reset garantito per questo account né una promessa di carte di reset. L’affidabilità è una categoria del modello, solo a titolo informativo.";
+"codex.banked_reset.probability_hint" = "Probabilità di reset entro 24 ore\n\nPrevisione di un reset globale o di nuove carte di reset entro 24 / 48 ore.\n\nFonte: codex-reset.com · Aggiornato %1$@\n\nPrevisione di terze parti, non un orario di reset garantito per questo account né una promessa di carte di reset. L’affidabilità è una categoria del modello, solo a titolo informativo.";
 "codex.banked_reset.tooltip.title" = "Probabilità di reset entro 24 ore";
-"codex.banked_reset.tooltip.body" = "Previsione di un reset globale extra entro 24 / 48 ore.";
+"codex.banked_reset.tooltip.body" = "Previsione di un reset globale o di nuove carte di reset entro 24 / 48 ore.";
+"codex.banked_reset.tooltip.body_global_only" = "Previsione di un reset globale extra entro 24 / 48 ore.";
 "codex.banked_reset.tooltip.source" = "Fonte: codex-reset.com · Aggiornato %1$@";
 "codex.banked_reset.tooltip.disclaimer" = "Previsione di terze parti, non un orario di reset garantito per questo account né una promessa di carte di reset. L’affidabilità è una categoria del modello, solo a titolo informativo.";
 "codex.banked_reset.probability_24h" = "Entro 24 h";
@@ -693,7 +701,7 @@
 "claude.account.signed_out" = "Accesso scaduto";
 "claude.account.credentials_unreadable" = "Accesso non leggibile";
 "claude.account.no_subscription_account" = "Nessun account in abbonamento";
-"claude.refresh.credentials_unreadable" = "Impossibile leggere l'accesso di Claude Code dal portachiavi. Fai clic su Aggiorna ora, poi scegli «Consenti sempre» nella richiesta del portachiavi che compare.";
+"claude.refresh.credentials_unreadable" = "Impossibile leggere l'accesso di Claude Code dal portachiavi. Fai clic su Aggiorna ora, poi scegli «%1$@» nella richiesta del portachiavi che compare.";
 "claude.refresh.no_subscription_account" = "Nessun account Claude in abbonamento trovato. Claude Code con chiave API non ha quota di abbonamento; altrimenti esegui claude nel terminale per accedere.";
 "claude.login_prompt.title" = "Accesso a Claude scaduto; dati precedenti";
 "claude.login_prompt.title_live" = "Claude disconnesso; dati in pausa";
@@ -1029,3 +1037,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Questa versione richiede l’installazione manuale.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Installa ora";
+"status.item.controller.quota_reminders" = "Avvisi quota";
+"status.item.controller.quota_reminders_paused" = "Avvisi quota · in pausa fino alle %1$@";
+"status.item.controller.pause_for_one_hour" = "Pausa per 1 ora";
+"status.item.controller.pause_until_today_ends" = "Pausa fino a fine giornata";
+"status.item.controller.resume_reminders" = "Riprendi ora";
+"status.item.controller.notification_settings" = "Impostazioni avvisi…";
