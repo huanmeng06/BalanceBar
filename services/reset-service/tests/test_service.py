@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from main import run
 from runtime import Analyzer, GitHubState, HTTP, Retryable, atomic_json, empty_state, validate_state
 from service import (Invalid, candidates, checked_deadline, document, encode, evaluate,
-                     instant, interpret, iso, local_instant, normalize, validate_public)
+                     instant, interpret, iso, local_instant, normalize, summarizes, validate_public)
 
 FIXTURES = json.loads((Path(__file__).parent / 'fixtures/posts.json').read_text())
 NOW = instant('2026-10-25T05:50:00Z')
@@ -139,6 +139,7 @@ class ServiceTests(unittest.TestCase):
                  ('whitespace', ' '.join(body.split()), 'structured'),
                  ('edited', summary.replace('building', 'working', 1), 'source_text_conflict'),
                  ('short', body[:199], 'source_text_conflict'),
+                 ('blank', ' ' * 200, 'source_text_conflict'),
                  ('not text', 200, 'source_text_conflict')]
         for name, value, diagnostic in cases:
             with self.subTest(name):
@@ -149,6 +150,12 @@ class ServiceTests(unittest.TestCase):
                 self.assertEqual(result['observation']['diagnostic'], diagnostic)
                 self.assertEqual(result['status'], 'deadline' if diagnostic == 'structured' else 'uncertain')
                 self.assertEqual(result['signal']['text'], body)
+
+    def test_summary_matching_cases_shared_with_app(self):
+        # CodexResetAIDeadlineTests.swift reads the same file, so both sides keep one rule.
+        for case in json.loads((Path(__file__).parent / 'fixtures/summary_matching.json').read_text()):
+            with self.subTest(case['name']):
+                self.assertEqual(summarizes(case['summary'], case['text']), case['matches'])
 
     def test_nested_or_unknown_context_is_incomplete(self):
         for extra in [{'is_reply': True}, {'is_reply': None}]:

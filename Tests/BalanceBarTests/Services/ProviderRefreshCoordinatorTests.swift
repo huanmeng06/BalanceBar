@@ -6128,6 +6128,7 @@ extension ProviderRefreshCoordinatorTests {
 
     func testWithdrawnOrEditedPostDropsSavedDeadline() throws {
         for forecast in [AIFixture.forecast(signal: false),
+                         AIFixture.forecast(text: String(repeating: " ", count: 200)),
                          AIFixture.forecast(text: AIFixture.text.replacingOccurrences(of: "4pm", with: "6pm"))] {
             let store = makeAIDeadlineStore()
             try adoptAIDeadline(into: store)

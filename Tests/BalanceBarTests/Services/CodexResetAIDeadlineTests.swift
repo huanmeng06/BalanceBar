@@ -168,6 +168,22 @@ final class CodexResetAIDeadlineTests: XCTestCase {
         }
     }
 
+    /// The service's own tests read the same file, so both sides keep one rule.
+    func testSummaryMatchingCasesSharedWithService() throws {
+        struct Case: Decodable {
+            let name, text, summary: String
+            let matches: Bool
+        }
+        let url = try TestRepositoryRoot.locate(from: #filePath)
+            .appendingPathComponent("services/reset-service/tests/fixtures/summary_matching.json")
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let result = resolve(forecast: Fixture.forecast(text: item.summary), service: Fixture.service(text: item.text))
+            XCTAssertEqual(result.officialSignal?.targetAt, item.matches ? Fixture.deadline : nil, item.name)
+        }
+    }
+
     func testStructuredWebsiteTimeWinsOverAIDeadline() throws {
         let window = ["target_at": "2026-12-27T23:00:00Z", "target_kind": "deadline"]
         let result = resolve(forecast: Fixture.forecast(window: window), service: Fixture.service())

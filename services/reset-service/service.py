@@ -13,6 +13,8 @@ SOURCE = "https://codex-reset.com/"
 MAX_TEXT = 6000
 POLICY = "pacific-local-v1"
 TRUNCATED_SUMMARY = 200  # observed length of a cut `summary`; undocumented upstream
+# Unicode White_Space, as in the app. str.split() would also drop U+001C-U+001F.
+WHITE_SPACE = re.compile("[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+")
 
 
 class Invalid(ValueError):
@@ -58,8 +60,8 @@ def summarizes(summary, body):
     """Same text, or its cut-off start. The app applies the same rule (README, Contract)."""
     if not isinstance(summary, str):
         return False
-    short, full = " ".join(summary.split()), " ".join(body.split())
-    return short == full or (len(summary) >= TRUNCATED_SUMMARY and full.startswith(short))
+    short, full = (WHITE_SPACE.sub(" ", value).strip(" ") for value in (summary, body))
+    return short != "" and (short == full or (len(summary) >= TRUNCATED_SUMMARY and full.startswith(short)))
 
 
 def normalize(raw, posts, official=False):

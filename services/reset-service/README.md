@@ -41,9 +41,11 @@ above apply to both.
 
 **Matching `summary`:** the site may cut a long post's `summary` without marking it
 (observed: the first 200 characters, undocumented), while `signal.text` is the full
-post. Collapse whitespace runs and trim both, then they match when either:
+post. In both, collapse runs of code points with the Unicode `White_Space` property to
+one space and trim the ends. A `summary` that is then empty never matches. Otherwise
+they match when either:
 
-- they are equal; or
+- they are equal code point by code point, without Unicode normalization; or
 - the original `summary`, counted **before** collapsing, has at least 200 Unicode
   code points and the collapsed `summary` is a code-point prefix of the collapsed text.
 

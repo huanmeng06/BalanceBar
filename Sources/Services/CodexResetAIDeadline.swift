@@ -64,13 +64,15 @@ struct CodexResetAIDeadline: Codable, Equatable {
     /// Same text, or its cut-off start. The service applies the same rule (its README, Contract).
     /// Counts and compares Unicode scalars, because the cut may fall inside a composed character.
     private func isSummarized(by summary: String) -> Bool {
-        let text = Self.normalized(summary)
-        return text == postText || (summary.unicodeScalars.count >= Self.truncatedSummaryLength
-            && postText.unicodeScalars.starts(with: text.unicodeScalars))
+        let text = Self.normalized(summary).unicodeScalars
+        guard !text.isEmpty else { return false }
+        return text.elementsEqual(postText.unicodeScalars)
+            || (summary.unicodeScalars.count >= Self.truncatedSummaryLength && postText.unicodeScalars.starts(with: text))
     }
 
     private static func normalized(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // Per scalar: a combining mark after a space is part of the space's `Character`, not whitespace.
+        text.unicodeScalars.split(whereSeparator: \.properties.isWhitespace).map(String.init).joined(separator: " ")
     }
 }
 
