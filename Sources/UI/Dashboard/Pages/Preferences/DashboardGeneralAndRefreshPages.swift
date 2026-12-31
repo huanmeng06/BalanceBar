@@ -347,8 +347,7 @@ final class DashboardAdaptiveControlsStackView: NSStackView, SettingsRowAccessor
     private(set) var stacksControlsVertically = false
     var allowsTextDrivenDedicatedRow = false
     var minimumInlineLabelWidth: CGFloat = 0
-    /// Opt-in: also stack the controls once the row's label no longer fits beside them side by side.
-    var stacksWhenLabelCannotFitBeside = false
+    var alwaysStacksVertically = false
 
     func updateAvailableRowWidth(_ width: CGFloat) {
         let normalizedWidth = max(0, width)
@@ -387,11 +386,8 @@ final class DashboardAdaptiveControlsStackView: NSStackView, SettingsRowAccessor
 
     private func updateOrientationIfNeeded() {
         // Judged on the horizontal width, so stacking never feeds back into the decision.
-        var horizontalLimit = naturalHorizontalAccessoryWidth
-        if stacksWhenLabelCannotFitBeside {
-            horizontalLimit += SettingsRowView.contentSpacing + minimumInlineLabelWidth
-        }
-        let wantsVertical = availableRowWidth > 0 && availableRowWidth + 0.5 < horizontalLimit
+        let wantsVertical = alwaysStacksVertically
+            || (availableRowWidth > 0 && availableRowWidth + 0.5 < naturalHorizontalAccessoryWidth)
         let desiredOrientation: NSUserInterfaceLayoutOrientation = wantsVertical ? .vertical : .horizontal
         let orientationChanged = orientation != desiredOrientation
         let stackingChanged = stacksControlsVertically != wantsVertical
@@ -935,11 +931,12 @@ final class DashboardGeneralPage {
         systemTimeZoneCheckbox.identifier = NSUserInterfaceItemIdentifier(AppPreferences.displayTimeZoneKey + ".system")
         systemTimeZoneCheckbox.state = input.preferences.displayTimeZoneSelection == .system ? .on : .off
         let timeZoneControls = DashboardAdaptiveControlsStackView(views: [systemTimeZoneCheckbox, timeZoneComboBox])
-        timeZoneControls.orientation = .horizontal
-        timeZoneControls.alignment = .centerY
-        timeZoneControls.spacing = 12
+        // Checkbox above the pop-up, both flush right, like System Settings.
+        timeZoneControls.orientation = .vertical
+        timeZoneControls.alignment = .trailing
+        timeZoneControls.alwaysStacksVertically = true
+        timeZoneControls.spacing = 6
         timeZoneControls.minimumInlineLabelWidth = SettingsRowView.minimumInlineLabelWidth
-        timeZoneControls.stacksWhenLabelCannotFitBeside = true
         timeZoneControls.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         timeZoneControls.setContentHuggingPriority(.defaultLow, for: .horizontal)
         self.timeZoneComboBox = timeZoneComboBox
@@ -1725,19 +1722,14 @@ final class MenuHeaderView: NSView {
     }
 }
 
-private final class TimeZoneFallbackDisplayLabel: NSTextField {
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
 /// A native pop-up menu with custom, non-selectable continent headings.
 /// City entries are the only menu items with actions.
-final class DashboardTimeZoneComboBox: NSPopUpButton, SettingsRowAccessoryLayout, NSMenuDelegate {
+final class DashboardTimeZoneComboBox: HoverBezelPopUpButton, SettingsRowAccessoryLayout, NSMenuDelegate {
     private let preferences: AppPreferences
     private weak var relay: DashboardPreferencePageRelay?
     private var applying = false
     private var menuBuilt = false
     private var displayedTitle = ""
-    private let fallbackDisplayLabel = TimeZoneFallbackDisplayLabel(labelWithString: "")
 
     override var stringValue: String {
         get { displayedTitle }
@@ -1756,19 +1748,6 @@ final class DashboardTimeZoneComboBox: NSPopUpButton, SettingsRowAccessoryLayout
         preferredWidth.isActive = true
         setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setAccessibilityLabel(tr(.keyTimeZoneTitle))
-        fallbackDisplayLabel.translatesAutoresizingMaskIntoConstraints = false
-        fallbackDisplayLabel.alignment = .left
-        fallbackDisplayLabel.lineBreakMode = .byTruncatingTail
-        fallbackDisplayLabel.drawsBackground = true
-        fallbackDisplayLabel.backgroundColor = .controlBackgroundColor
-        fallbackDisplayLabel.isSelectable = false
-        fallbackDisplayLabel.isHidden = true
-        addSubview(fallbackDisplayLabel)
-        NSLayoutConstraint.activate([
-            fallbackDisplayLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            fallbackDisplayLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -28),
-            fallbackDisplayLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
         target = self
         action = #selector(selectTimeZone(_:))
         autoenablesItems = false
@@ -1807,10 +1786,11 @@ final class DashboardTimeZoneComboBox: NSPopUpButton, SettingsRowAccessoryLayout
         }
         // Never assign `title` to text absent from the menu: AppKit would
         // implicitly create a selectable menu item. For an internal fixed
-        // offset fallback, update only the popup cell's displayed text.
+        // offset fallback, the cell displays an item that is not in the menu.
+        let popUpCell = cell as? NSPopUpButtonCell
         let identifier = selection.resolved().identifier
         if let item = menu?.items.first(where: { ($0.representedObject as? String) == identifier }) {
-            fallbackDisplayLabel.isHidden = true
+            popUpCell?.usesItemFromMenu = true
             select(item)
             displayedTitle = item.title
         } else {
@@ -1818,8 +1798,8 @@ final class DashboardTimeZoneComboBox: NSPopUpButton, SettingsRowAccessoryLayout
             // selection so AppKit cannot report a stale selectedItem.
             select(nil)
             displayedTitle = TimeZoneCityCatalog.displayTitle(for: selection)
-            fallbackDisplayLabel.stringValue = displayedTitle
-            fallbackDisplayLabel.isHidden = false
+            popUpCell?.usesItemFromMenu = false
+            popUpCell?.menuItem = NSMenuItem(title: displayedTitle, action: nil, keyEquivalent: "")
         }
         // A fallback value only changes the presentation; the city menu must
         // remain usable so the user can choose a supported region immediately.
