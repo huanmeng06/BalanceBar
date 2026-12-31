@@ -157,6 +157,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let smallFont = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small))
         levelPicker.controlSize = .small
         levelPicker.font = smallFont
+        levelPicker.alignment = .left
         let toolbarLabelPriority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultHigh.rawValue + 1)
         levelPicker.setContentCompressionResistancePriority(toolbarLabelPriority, for: .horizontal)
         levelPicker.isEnabled = false

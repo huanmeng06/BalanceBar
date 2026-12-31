@@ -1637,6 +1637,8 @@ final class DashboardSettingsPageView: NSView {
 
 /// Pop-up button styled like System Settings: at rest only the title and a round
 /// arrow are visible; the full bezel appears while hovered, pressed or open.
+/// Layout still reserves room for the longest item, but everything visible or
+/// clickable hugs the selected title, so the menu opens right over that title.
 class HoverBezelPopUpButton: NSPopUpButton {
     private(set) var isHovered = false {
         didSet { if isHovered != oldValue { needsDisplay = true } }
@@ -1645,9 +1647,21 @@ class HoverBezelPopUpButton: NSPopUpButton {
         didSet { if isMenuOpen != oldValue { needsDisplay = true } }
     }
     private var hoverTrackingArea: NSTrackingArea?
+    private let titleMeasuringCell = NSPopUpButtonCell(textCell: "", pullsDown: false)
 
     var showsFullBezel: Bool {
         isEnabled && (isHovered || isMenuOpen || isHighlighted)
+    }
+
+    /// The area a pop-up button holding only the selected title would occupy.
+    var activeRect: NSRect {
+        titleMeasuringCell.controlSize = controlSize
+        titleMeasuringCell.font = font
+        titleMeasuringCell.removeAllItems()
+        titleMeasuringCell.addItem(withTitle: title)
+        let width = min(bounds.width, ceil(titleMeasuringCell.cellSize.width))
+        let x = alignment == .left ? bounds.minX : bounds.maxX - width
+        return NSRect(x: x, y: bounds.minY, width: width, height: bounds.height)
     }
 
     override class var cellClass: AnyClass? {
@@ -1657,8 +1671,6 @@ class HoverBezelPopUpButton: NSPopUpButton {
 
     override init(frame: NSRect, pullsDown: Bool) {
         super.init(frame: frame, pullsDown: pullsDown)
-        // Wide buttons would otherwise leave the title far from the arrow once
-        // the bezel is gone.
         alignment = .right
         // Menu notifications cover mouse, keyboard and VoiceOver alike, and
         // leave `menu.delegate` free for subclasses.
@@ -1671,6 +1683,10 @@ class HoverBezelPopUpButton: NSPopUpButton {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        activeRect.contains(convert(point, from: superview)) ? super.hitTest(point) : nil
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -1721,13 +1737,32 @@ class HoverBezelPopUpButton: NSPopUpButton {
     @objc private func menuTrackingChanged(_ notification: Notification) {
         guard let menu, notification.object as? NSMenu === menu else { return }
         isMenuOpen = notification.name == NSMenu.didBeginTrackingNotification
-        if !isMenuOpen { refreshHover() }
+        // The new selection, and with it `activeRect`, settles after tracking ends.
+        if !isMenuOpen { DispatchQueue.main.async { [weak self] in self?.refreshHover() } }
     }
 }
 
 /// At rest, reveals only the part of the system bezel around the arrow, so the
 /// arrow keeps the system's position, colors and disabled look in every state.
 private final class HoverBezelPopUpButtonCell: NSPopUpButtonCell {
+    private func activeRect(in controlView: NSView, fallback: NSRect) -> NSRect {
+        (controlView as? HoverBezelPopUpButton)?.activeRect ?? fallback
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        super.draw(withFrame: activeRect(in: controlView, fallback: cellFrame), in: controlView)
+    }
+
+    override func drawFocusRingMask(withFrame cellFrame: NSRect, in controlView: NSView) {
+        super.drawFocusRingMask(withFrame: activeRect(in: controlView, fallback: cellFrame), in: controlView)
+    }
+
+    /// Mouse, keyboard and accessibility clicks all pass through here, and the
+    /// menu is positioned from this frame.
+    override func trackMouse(with event: NSEvent, in cellFrame: NSRect, of controlView: NSView, untilMouseUp flag: Bool) -> Bool {
+        super.trackMouse(with: event, in: activeRect(in: controlView, fallback: cellFrame), of: controlView, untilMouseUp: flag)
+    }
+
     override func drawBezel(withFrame frame: NSRect, in controlView: NSView) {
         guard (controlView as? HoverBezelPopUpButton)?.showsFullBezel == false else {
             super.drawBezel(withFrame: frame, in: controlView)

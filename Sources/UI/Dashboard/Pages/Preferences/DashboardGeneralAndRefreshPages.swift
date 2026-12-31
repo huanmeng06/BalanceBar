@@ -347,8 +347,7 @@ final class DashboardAdaptiveControlsStackView: NSStackView, SettingsRowAccessor
     private(set) var stacksControlsVertically = false
     var allowsTextDrivenDedicatedRow = false
     var minimumInlineLabelWidth: CGFloat = 0
-    /// Opt-in: also stack the controls once the row's label no longer fits beside them side by side.
-    var stacksWhenLabelCannotFitBeside = false
+    var alwaysStacksVertically = false
 
     func updateAvailableRowWidth(_ width: CGFloat) {
         let normalizedWidth = max(0, width)
@@ -387,11 +386,8 @@ final class DashboardAdaptiveControlsStackView: NSStackView, SettingsRowAccessor
 
     private func updateOrientationIfNeeded() {
         // Judged on the horizontal width, so stacking never feeds back into the decision.
-        var horizontalLimit = naturalHorizontalAccessoryWidth
-        if stacksWhenLabelCannotFitBeside {
-            horizontalLimit += SettingsRowView.contentSpacing + minimumInlineLabelWidth
-        }
-        let wantsVertical = availableRowWidth > 0 && availableRowWidth + 0.5 < horizontalLimit
+        let wantsVertical = alwaysStacksVertically
+            || (availableRowWidth > 0 && availableRowWidth + 0.5 < naturalHorizontalAccessoryWidth)
         let desiredOrientation: NSUserInterfaceLayoutOrientation = wantsVertical ? .vertical : .horizontal
         let orientationChanged = orientation != desiredOrientation
         let stackingChanged = stacksControlsVertically != wantsVertical
@@ -935,11 +931,12 @@ final class DashboardGeneralPage {
         systemTimeZoneCheckbox.identifier = NSUserInterfaceItemIdentifier(AppPreferences.displayTimeZoneKey + ".system")
         systemTimeZoneCheckbox.state = input.preferences.displayTimeZoneSelection == .system ? .on : .off
         let timeZoneControls = DashboardAdaptiveControlsStackView(views: [systemTimeZoneCheckbox, timeZoneComboBox])
-        timeZoneControls.orientation = .horizontal
-        timeZoneControls.alignment = .centerY
-        timeZoneControls.spacing = 12
+        // Checkbox above the pop-up, both flush right, like System Settings.
+        timeZoneControls.orientation = .vertical
+        timeZoneControls.alignment = .trailing
+        timeZoneControls.alwaysStacksVertically = true
+        timeZoneControls.spacing = 6
         timeZoneControls.minimumInlineLabelWidth = SettingsRowView.minimumInlineLabelWidth
-        timeZoneControls.stacksWhenLabelCannotFitBeside = true
         timeZoneControls.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         timeZoneControls.setContentHuggingPriority(.defaultLow, for: .horizontal)
         self.timeZoneComboBox = timeZoneComboBox

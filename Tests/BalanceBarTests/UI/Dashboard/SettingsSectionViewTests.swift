@@ -876,14 +876,16 @@ final class SettingsSectionViewTests: XCTestCase {
         for controlSize in [NSControl.ControlSize.regular, .small] {
             let popup = HoverBezelPopUpButton(frame: .zero, pullsDown: false)
             popup.controlSize = controlSize
-            popup.addItems(withTitles: ["A", "B"])
+            popup.addItems(withTitles: ["Short", "A much longer option"])
             popup.frame = NSRect(x: 40, y: 40, width: 200, height: popup.fittingSize.height)
+            let active = popup.activeRect
             let window = makeTestWindow(width: 320)
             window.contentView?.addSubview(popup)
             defer { window.orderOut(nil) }
-            let inside = NSPoint(x: popup.frame.midX, y: popup.frame.midY)
-            let outside = NSPoint(x: 5, y: 5)
-            let titleRect = try XCTUnwrap(popup.cell as? NSPopUpButtonCell).titleRect(forBounds: popup.bounds)
+            let inside = NSPoint(x: popup.frame.minX + active.midX, y: popup.frame.midY)
+            // Inside the frame, but left of the title.
+            let outside = NSPoint(x: popup.frame.minX + active.minX - 10, y: popup.frame.midY)
+            XCTAssertNil(popup.hitTest(outside))
 
             func assertBezel(_ visible: Bool, _ state: String) throws {
                 XCTAssertEqual(popup.showsFullBezel, visible, state)
@@ -893,9 +895,9 @@ final class SettingsSectionViewTests: XCTestCase {
                 func alpha(_ x: CGFloat) throws -> CGFloat {
                     try XCTUnwrap(image.colorAt(x: Int(x * scale), y: image.pixelsHigh / 2)).alphaComponent
                 }
-                XCTAssertEqual(try alpha(20) > 0, visible, "\(state): bezel far from the arrow")
+                XCTAssertEqual(try alpha(active.minX + 4) > 0, visible, "\(state): bezel left of the title")
+                XCTAssertEqual(try alpha(active.minX - 6), 0, "\(state): bezel wider than the title")
                 XCTAssertGreaterThan(try alpha(popup.bounds.maxX - 13), 0, "\(state): arrow")
-                XCTAssertEqual((popup.cell as? NSPopUpButtonCell)?.titleRect(forBounds: popup.bounds), titleRect, state)
             }
 
             try assertBezel(false, "idle")
@@ -924,6 +926,23 @@ final class SettingsSectionViewTests: XCTestCase {
             popup.updateHover(at: inside)
             try assertBezel(false, "disabled")
         }
+    }
+
+    func testPopUpButtonActiveAreaHugsTheSelectedTitle() {
+        let popup = HoverBezelPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 24), pullsDown: false)
+        popup.addItems(withTitles: ["Short", "A much longer option"])
+        for title in ["Short", "A much longer option"] {
+            popup.selectItem(withTitle: title)
+            let system = NSPopUpButton(frame: .zero, pullsDown: false)
+            system.addItem(withTitle: title)
+            popup.alignment = .right
+            XCTAssertEqual(popup.activeRect.width, system.fittingSize.width, accuracy: 1, title)
+            XCTAssertEqual(popup.activeRect.maxX, 260, title)
+            popup.alignment = .left
+            XCTAssertEqual(popup.activeRect.minX, 0, title)
+        }
+        popup.frame.size.width = 80
+        XCTAssertEqual(popup.activeRect, popup.bounds, "a compressed button never draws outside itself")
     }
 
     func testEveryPopUpEntryPointUsesTheHoverBezelStyle() throws {
