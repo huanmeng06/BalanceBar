@@ -408,6 +408,27 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         }
     }
 
+    func testKnobReleasedAgainWhileLandingGetsItsFullLandingTime() throws {
+        let (window, slider) = makeVisibleSlider()
+        defer { window.close() }
+        var removedAt: [TimeInterval] = []
+        slider.onRemoveColor = { [weak slider] in
+            removedAt.append(ProcessInfo.processInfo.systemUptime)
+            slider?.configuration = $1
+        }
+        slider.beginTrackingForTesting(.red)
+        slider.applyRawThumbValueForTesting(0, after: .red)
+        slider.finishTrackingForTesting(.red)
+        spinEvents(for: QuotaColorThresholdSlider.landingTime / 2)
+        slider.beginTrackingForTesting(.red)
+        let secondRelease = ProcessInfo.processInfo.systemUptime
+        slider.finishTrackingForTesting(.red)
+        spinEvents(for: afterLanding)
+        XCTAssertEqual(removedAt.count, 1)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(removedAt.first) - secondRelease, QuotaColorThresholdSlider.landingTime)
+        slider.teardown()
+    }
+
     func testContinuousColorTrackRemainsUnderEveryNativeKnob() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 100),

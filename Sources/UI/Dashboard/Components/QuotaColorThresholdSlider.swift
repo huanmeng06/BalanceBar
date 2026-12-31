@@ -426,6 +426,7 @@ final class QuotaColorThresholdSlider: NSControl {
     static let fadeOutTime: TimeInterval = 0.25
     /// A released knob still lands on its stop and turns from glass back to white before it may fade.
     static let landingTime: TimeInterval = 0.3
+    private var landing: DispatchWorkItem?
     private var departure: Departure?
     private var departureLink: CADisplayLink?
     private var lastDepartureFrame: CFTimeInterval?
@@ -893,6 +894,8 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     private func beginTracking(color: QuotaProgressColor) {
+        // The next release starts its own landing.
+        landing?.cancel()
         nativeBarHidingView.needsLayout = true
         supersededTrackedStop = nil
         activeBoundaryColor = color
@@ -969,7 +972,9 @@ final class QuotaColorThresholdSlider: NSControl {
         invalidateVisuals()
         guard squeeze != nil else { return }
         // Until the knob has landed it can still be grabbed again and pulled back.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.landingTime) { [weak self] in self?.removeSqueezedColor() }
+        let landing = DispatchWorkItem { [weak self] in self?.removeSqueezedColor() }
+        self.landing = landing
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.landingTime, execute: landing)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
