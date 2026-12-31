@@ -5204,7 +5204,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             slider.applyRawThumbValueForTesting(end, after: .red)
             XCTAssertEqual(try checkbox(.red).state, .on)
             slider.finishTrackingForTesting(.red)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            RunLoop.main.run(until: Date().addingTimeInterval(QuotaColorThresholdSlider.landingTime + 0.1))
             try assertRemoved("\(mode) drag")
             try toggle(.red)
             XCTAssertEqual(saved().redUpperBound, 5)
@@ -5240,7 +5240,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
             slider.beginTrackingForTesting(.red)
             slider.applyRawThumbValueForTesting(end, after: .red)
             slider.finishTrackingForTesting(.red)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            RunLoop.main.run(until: Date().addingTimeInterval(QuotaColorThresholdSlider.landingTime + 0.1))
             XCTAssertEqual(saved().enabledColors, [.red, .green], "\(mode): two colors always stay")
             XCTAssertEqual(saved().redUpperBound, 5)
         }

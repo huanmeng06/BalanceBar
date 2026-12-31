@@ -424,6 +424,8 @@ final class QuotaColorThresholdSlider: NSControl {
     }
 
     static let fadeOutTime: TimeInterval = 0.25
+    /// A released knob still lands on its stop and turns from glass back to white before it may fade.
+    static let landingTime: TimeInterval = 0.3
     private var departure: Departure?
     private var departureLink: CADisplayLink?
     private var lastDepartureFrame: CFTimeInterval?
@@ -625,11 +627,16 @@ final class QuotaColorThresholdSlider: NSControl {
             }
             return
         }
-        guard let window, event.window === window, let contentView = window.contentView else { return }
-        let root = contentView.superview ?? contentView
-        guard let hitView = root.hitTest(event.locationInWindow),
-              let color = boundarySliders.first(where: { hitView.isDescendant(of: $0.value) })?.key else { return }
-        beginTracking(color: color)
+        guard event.window === window else { return }
+        // Pressing anything but the landing knob would otherwise bring its color back.
+        if let squeeze, pressedKnob(event) != squeeze.knob { removeSqueezedColor() }
+        if let color = pressedKnob(event) { beginTracking(color: color) }
+    }
+
+    private func pressedKnob(_ event: NSEvent) -> QuotaProgressColor? {
+        guard let contentView = window?.contentView,
+              let hitView = (contentView.superview ?? contentView).hitTest(event.locationInWindow) else { return nil }
+        return boundarySliders.first { hitView.isDescendant(of: $0.value) }?.key
     }
 
     /// Runs just before Core Animation's own commit observer (order 2,000,000),
@@ -783,6 +790,10 @@ final class QuotaColorThresholdSlider: NSControl {
 
     private func startDeparture(of sliders: [QuotaProgressColor: ThresholdInteractionSlider], from colors: [QuotaProgressColor]) {
         guard !sliders.isEmpty else { return }
+        // For a moment after a release AppKit draws the knob in a glass layer that ignores any
+        // opacity set on the slider, so a slider that was never pressed fades in its place.
+        let wasJustReleased = ProcessInfo.processInfo.systemUptime < hidesNativeBarsInLayoutUntil
+        let sliders = wasJustReleased ? sliders.mapValues(replacement) : sliders
         for slider in sliders.values {
             slider.onTrackingChanged = nil
             slider.onTrackingEnded = nil
@@ -796,6 +807,16 @@ final class QuotaColorThresholdSlider: NSControl {
         let link = displayLink(target: self, selector: #selector(departureLinkFired(_:)))
         link.add(to: .main, forMode: .common)
         departureLink = link
+    }
+
+    private func replacement(for slider: ThresholdInteractionSlider) -> ThresholdInteractionSlider {
+        let replacement = ThresholdInteractionSlider(boundaryColor: slider.boundaryColor)
+        replacement.frame = slider.frame
+        replacement.doubleValue = slider.doubleValue
+        replacement.isEnabled = slider.isEnabled
+        addSubview(replacement)
+        slider.removeFromSuperview()
+        return replacement
     }
 
     @objc private func departureLinkFired(_ link: CADisplayLink) {
@@ -946,8 +967,9 @@ final class QuotaColorThresholdSlider: NSControl {
         hidesNativeBarsInLayoutUntil = ProcessInfo.processInfo.systemUptime + 1
         synchronizeBoundarySliders()
         invalidateVisuals()
-        // This can run inside the native slider's own mouse tracking, which must end before the slider goes away.
-        if squeeze != nil { DispatchQueue.main.async { [weak self] in self?.removeSqueezedColor() } }
+        guard squeeze != nil else { return }
+        // Until the knob has landed it can still be grabbed again and pulled back.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.landingTime) { [weak self] in self?.removeSqueezedColor() }
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

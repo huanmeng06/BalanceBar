@@ -224,7 +224,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             XCTAssertEqual(stored, [5], "a color never gets an empty range")
             slider.applyRawThumbValueForTesting(Double(back), after: .red)
             slider.finishTrackingForTesting(.red)
-            spinEvents(for: 0.05)
+            spinEvents(for: afterLanding)
             XCTAssertEqual(shown[.red], back)
             XCTAssertEqual(removals, 0, "the knob came back before the release")
 
@@ -234,6 +234,8 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             slider.finishTrackingForTesting(.red)
             XCTAssertEqual(shown[.red], end, "the knob does not jump back first")
             spinEvents(for: 0.05)
+            XCTAssertEqual(removals, 0, "the knob lands first")
+            spinEvents(for: afterLanding)
             XCTAssertEqual(removals, 1)
 
             // A new configuration from elsewhere wins over the held knob.
@@ -242,7 +244,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
             slider.applyRawThumbValueForTesting(Double(end), after: .red)
             slider.configuration = .default.settingBoundary(after: .red, to: 20)
             slider.finishTrackingForTesting(.red)
-            spinEvents(for: 0.05)
+            spinEvents(for: afterLanding)
             XCTAssertEqual(removals, 1)
             XCTAssertEqual(shown[.red], axis == .used ? 80 : 20)
             slider.teardown()
@@ -258,7 +260,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         spinEvents(for: 0.1)
         XCTAssertEqual(slider.nativeSliderBoundaryColors, [.red, .orange, .yellow])
         try sendMouse(.leftMouseUp, at: point, in: window)
-        spinEvents(for: 0.35)
+        spinEvents(for: afterLanding)
         XCTAssertEqual(slider.nativeSliderBoundaryColors, [.orange, .yellow])
         XCTAssertEqual(slider.configuration.settingEnabled(.red, to: true).redUpperBound, 5)
         slider.teardown()
@@ -294,7 +296,7 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
                 XCTAssertEqual(slider.configuration.enabledColors.count, 4, message)
                 XCTAssertTrue(removals.isEmpty, message)
                 slider.finishTrackingForTesting(knob)
-                spinEvents(for: 0.02)
+                spinEvents(for: afterLanding)
                 XCTAssertEqual(removals, [removed], message)
                 XCTAssertEqual(shown, left.mapValues(shownStop), message)
 
@@ -352,6 +354,58 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         let yellow = slider.nativeThumbSliders[2]
         slider.configuration = .default.settingEnabled(.yellow, to: false)
         XCTAssertNil(yellow.superview, "reduced motion removes it at once")
+    }
+
+    /// AppKit's glass layer around a knob that was just released ignores the slider's opacity.
+    func testKnobReleasedAtTheEndLandsAndThenASliderThatWasNeverPressedFades() throws {
+        let (window, slider) = makeVisibleSlider()
+        defer { window.close() }
+        slider.animatesForTesting = true
+        slider.onRemoveColor = { [weak slider] in slider?.configuration = $1 }
+        let red = slider.nativeThumbSliders[0]
+        slider.beginTrackingForTesting(.red)
+        slider.applyRawThumbValueForTesting(0, after: .red)
+        slider.finishTrackingForTesting(.red)
+        spinEvents(for: 0.05)
+        XCTAssertTrue(slider.nativeThumbSliders[0] === red)
+        XCTAssertEqual(red.alphaValue, 1)
+
+        spinEvents(for: afterLanding)
+        XCTAssertNil(red.superview)
+        let fading = try XCTUnwrap(slider.debugDepartingSliders.first)
+        XCTAssertEqual(fading.frame, red.frame)
+        XCTAssertEqual(fading.doubleValue, 0)
+        XCTAssertFalse(fading.isAccessibilityElement())
+        slider.advanceDeparture(by: QuotaColorThresholdSlider.fadeOutTime / 2)
+        XCTAssertEqual(fading.alphaValue, 0.5, accuracy: 0.01)
+        slider.advanceDeparture(by: QuotaColorThresholdSlider.fadeOutTime)
+        XCTAssertNil(fading.superview)
+        slider.teardown()
+    }
+
+    func testLandingKnobCanBeGrabbedAgainButAnotherPressRemovesItsColorAtOnce() throws {
+        for percent in [0.5, 50] {
+            let (window, slider) = makeVisibleSlider()
+            defer { window.close() }
+            var removals: [QuotaProgressColor] = []
+            slider.onRemoveColor = { [weak slider] in
+                removals.append($0)
+                slider?.configuration = $1
+            }
+            slider.beginTrackingForTesting(.red)
+            slider.applyRawThumbValueForTesting(0, after: .red)
+            slider.finishTrackingForTesting(.red)
+            let point = try trackPoint(at: percent, in: slider)
+            try sendMouse(.leftMouseDown, at: point, in: window)
+            spinEvents(for: 0.05)
+            XCTAssertEqual(removals, percent == 50 ? [.red] : [], "pressed at \(percent)%")
+            spinEvents(for: afterLanding)
+            XCTAssertEqual(removals, percent == 50 ? [.red] : [], "held at \(percent)%")
+            slider.applyRawThumbValueForTesting(percent == 50 ? 50 : 10, after: percent == 50 ? .yellow : .red)
+            try sendMouse(.leftMouseUp, at: point, in: window)
+            spinEvents(for: 0.05)
+            slider.teardown()
+        }
     }
 
     func testContinuousColorTrackRemainsUnderEveryNativeKnob() throws {
@@ -826,6 +880,8 @@ final class QuotaProgressColorConfigurationTests: XCTestCase {
         XCTAssertEqual(slider.configuration.redUpperBound, 15)
         slider.teardown()
     }
+
+    private let afterLanding = QuotaColorThresholdSlider.landingTime + 0.1
 
     private func makeVisibleSlider() -> (NSWindow, QuotaColorThresholdSlider) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 100), styleMask: .borderless, backing: .buffered, defer: false)
