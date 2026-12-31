@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Открывать при входе";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Автоматически запускать BalanceBar после входа на Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Разрешите BalanceBar в разделе Системные настройки > Основные > Объекты входа";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Не удалось обновить настройку «Открывать при входе». Проверьте раздел «Системные настройки» > «Основные» > «Объекты входа» и повторите попытку.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Разрешите BalanceBar в разделе Системные настройки > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Не удалось обновить настройку «Открывать при входе». Проверьте раздел «Системные настройки» > «%1$@» > «%2$@» и повторите попытку.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Не удалось прочитать состояние объекта входа";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Открыть настройки";
 "dashboard.general.and.refresh.pages.startup" = "Запуск";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Запускать BalanceBar без открытия главного окна";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Запускать вместе с ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Если BalanceBar ещё не запущен, он автоматически запустится при запуске ChatGPT";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Включите BalanceBar в Системных настройках > Основные > Объекты входа > Фоновая активность приложений";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Не удалось обновить настройку запуска вместе с ChatGPT. Проверьте Системные настройки > Основные > Объекты входа и повторите попытку.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Включите BalanceBar в Системных настройках > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Не удалось обновить настройку запуска вместе с ChatGPT. Проверьте Системные настройки > %1$@ > %2$@ и повторите попытку.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Не удалось прочитать состояние службы запуска ChatGPT";
+"system_settings.term_general" = "Основные";
+"system_settings.term_login_items_and_extensions" = "Объекты входа и расширения";
+"system_settings.term_login_items" = "Объекты входа";
+"system_settings.term_background_app_activity" = "Активность фоновых приложений";
+"system_settings.term_app_background_activity" = "Фоновая активность приложений";
+"system_settings.term_always_allow" = "Разрешать всегда";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Текущий провайдер: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@: %2$@";
@@ -695,7 +701,7 @@
 "claude.account.signed_out" = "Срок входа истёк";
 "claude.account.credentials_unreadable" = "Вход не читается";
 "claude.account.no_subscription_account" = "Нет аккаунта с подпиской";
-"claude.refresh.credentials_unreadable" = "Не удаётся прочитать вход Claude Code из связки ключей. Нажмите «Обновить сейчас», затем выберите «Разрешать всегда» в появившемся окне связки ключей.";
+"claude.refresh.credentials_unreadable" = "Не удаётся прочитать вход Claude Code из связки ключей. Нажмите «Обновить сейчас», затем выберите «%1$@» в появившемся окне связки ключей.";
 "claude.refresh.no_subscription_account" = "Аккаунт с подпиской Claude не найден. У Claude Code, вошедшего по API-ключу, нет лимитов подписки; иначе запустите claude в терминале и войдите.";
 "claude.login_prompt.title" = "Вход в Claude истёк; старые данные";
 "claude.login_prompt.title_live" = "Вход в Claude истёк; пауза";
@@ -1031,3 +1037,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Эта версия требует ручной установки.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Установить сейчас";
+"status.item.controller.quota_reminders" = "Уведомления о квотах";
+"status.item.controller.quota_reminders_paused" = "Уведомления о квотах · пауза до %1$@";
+"status.item.controller.pause_for_one_hour" = "Приостановить на 1 час";
+"status.item.controller.pause_until_today_ends" = "Приостановить до конца дня";
+"status.item.controller.resume_reminders" = "Возобновить сейчас";
+"status.item.controller.notification_settings" = "Настройки уведомлений…";

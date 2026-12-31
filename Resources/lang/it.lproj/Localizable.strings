@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Apri al login";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Avvia automaticamente BalanceBar dopo l’accesso al Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Consenti BalanceBar in Impostazioni di Sistema > Generali > Elementi login";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossibile aggiornare «Apri al login». Controlla Impostazioni di Sistema > Generali > Elementi login e riprova.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Consenti BalanceBar in Impostazioni di Sistema > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossibile aggiornare «Apri al login». Controlla Impostazioni di Sistema > %1$@ > %2$@ e riprova.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Impossibile leggere lo stato dell’elemento login";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Apri impostazioni";
 "dashboard.general.and.refresh.pages.startup" = "Avvio";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Avvia BalanceBar senza aprire la finestra principale";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Avvia con ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Se BalanceBar non è già in esecuzione, verrà avviato automaticamente all’avvio di ChatGPT";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Attiva BalanceBar in Impostazioni di Sistema > Generali > Elementi login > Attività in background delle app";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossibile aggiornare «Avvia con ChatGPT». Controlla Impostazioni di Sistema > Generali > Elementi login e riprova.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Attiva BalanceBar in Impostazioni di Sistema > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossibile aggiornare «Avvia con ChatGPT». Controlla Impostazioni di Sistema > %1$@ > %2$@ e riprova.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Impossibile leggere lo stato del servizio di avvio con ChatGPT";
+"system_settings.term_general" = "Generali";
+"system_settings.term_login_items_and_extensions" = "Elementi login ed estensioni";
+"system_settings.term_login_items" = "Elementi login";
+"system_settings.term_background_app_activity" = "Attività delle app in background";
+"system_settings.term_app_background_activity" = "Attività in background delle app";
+"system_settings.term_always_allow" = "Sempre";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Provider attuale: %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@: %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@: %2$@";
@@ -695,7 +701,7 @@
 "claude.account.signed_out" = "Accesso scaduto";
 "claude.account.credentials_unreadable" = "Accesso non leggibile";
 "claude.account.no_subscription_account" = "Nessun account in abbonamento";
-"claude.refresh.credentials_unreadable" = "Impossibile leggere l'accesso di Claude Code dal portachiavi. Fai clic su Aggiorna ora, poi scegli «Consenti sempre» nella richiesta del portachiavi che compare.";
+"claude.refresh.credentials_unreadable" = "Impossibile leggere l'accesso di Claude Code dal portachiavi. Fai clic su Aggiorna ora, poi scegli «%1$@» nella richiesta del portachiavi che compare.";
 "claude.refresh.no_subscription_account" = "Nessun account Claude in abbonamento trovato. Claude Code con chiave API non ha quota di abbonamento; altrimenti esegui claude nel terminale per accedere.";
 "claude.login_prompt.title" = "Accesso a Claude scaduto; dati precedenti";
 "claude.login_prompt.title_live" = "Claude disconnesso; dati in pausa";
@@ -1031,3 +1037,9 @@
 "dashboard.general.and.refresh.pages.automatic_update_manual" = "Questa versione richiede l’installazione manuale.";
 
 "dashboard.general.and.refresh.pages.install_now" = "Installa ora";
+"status.item.controller.quota_reminders" = "Avvisi quota";
+"status.item.controller.quota_reminders_paused" = "Avvisi quota · in pausa fino alle %1$@";
+"status.item.controller.pause_for_one_hour" = "Pausa per 1 ora";
+"status.item.controller.pause_until_today_ends" = "Pausa fino a fine giornata";
+"status.item.controller.resume_reminders" = "Riprendi ora";
+"status.item.controller.notification_settings" = "Impostazioni avvisi…";

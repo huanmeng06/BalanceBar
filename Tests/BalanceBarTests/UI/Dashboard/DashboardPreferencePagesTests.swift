@@ -7,8 +7,10 @@ private final class NumericTextFieldTestTarget: NSObject {
 }
 
 final class DashboardNotificationTestClient: BalanceNotificationClient {
-    var onResponse: (([AnyHashable: Any]) -> Void)?
+    var onResponse: (([AnyHashable: Any], String) -> Void)?
     let status: BalanceNotificationPermissionState
+    var style = BalanceNotificationAlertStyle.persistent
+    private(set) var openedSettings = 0
 
     init(status: BalanceNotificationPermissionState = .authorized) {
         self.status = status
@@ -18,12 +20,17 @@ final class DashboardNotificationTestClient: BalanceNotificationClient {
         completion(status)
     }
 
+    func alertStyle(completion: @escaping (BalanceNotificationAlertStyle?) -> Void) {
+        completion(status == .authorized ? style : nil)
+    }
+
     func requestAuthorization(completion: @escaping (Bool) -> Void) {
         completion(status == .authorized)
     }
 
-    func deliver(title _: String, body _: String, userInfo _: [AnyHashable: Any]) {}
-    func openSettings() {}
+    func deliver(title _: String, body _: String, identifier _: String, threadIdentifier _: String,
+                 categoryIdentifier _: String?, userInfo _: [AnyHashable: Any]) {}
+    func openSettings() { openedSettings += 1 }
 }
 
 @MainActor
@@ -94,11 +101,13 @@ final class DashboardPreferencePagesTests: XCTestCase {
             window.layoutIfNeeded()
             SettingsRowView.flushPendingWrappingHeightCommits(in: content)
             content.layoutSubtreeIfNeeded()
-            let sliders = descendants(of: page).compactMap { $0 as? NSSlider }
-            XCTAssertEqual(sliders.count, agent == nil ? 4 : 2)
-            for slider in sliders {
-                let center = slider.convert(NSPoint(x: slider.bounds.midX, y: slider.bounds.midY), to: content.superview)
-                XCTAssertTrue(content.hitTest(center) === slider)
+            let tracks = descendants(of: page).compactMap { $0 as? QuotaThresholdSliders }
+            XCTAssertEqual(tracks.count, agent == nil ? 2 : 1)
+            for thumb in tracks.flatMap({ [$0.firstSlider, $0.secondSlider] }) {
+                let cell = try XCTUnwrap(thumb.cell as? NSSliderCell)
+                let knob = cell.knobRect(flipped: thumb.isFlipped)
+                let center = thumb.convert(NSPoint(x: knob.midX, y: knob.midY), to: content.superview)
+                XCTAssertEqual(content.hitTest(center)?.isDescendant(of: thumb), true)
             }
             XCTAssertFalse(descendants(of: page).compactMap { $0 as? NSTextField }.contains {
                 !$0.isEditable && $0.isSelectable
@@ -157,6 +166,13 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(rules.allSatisfy { $0.restoreButton.isHidden && !$0.restoreButton.isEnabled })
         let pause = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationPause.rawValue))
         XCTAssertFalse(pause.isHiddenOrHasHiddenAncestor)
+        let testNotification = try XCTUnwrap(
+            page.settingsSearchTarget(LocalizationKey.notificationSendTest.rawValue) as? SettingsRowView
+        )
+        XCTAssertEqual(testNotification.titleLabel.stringValue, tr(.notificationSendTest))
+        XCTAssertEqual(testNotification.detailLabel.stringValue, tr("notifications.send_test_detail"))
+        let sendTest = try XCTUnwrap(descendants(of: testNotification).compactMap { $0 as? NSButton }.first)
+        XCTAssertFalse(sendTest.isEnabled, "system notification permission is denied")
 
         master.state = .off
         XCTAssertTrue(master.sendAction(master.action, to: master.target))
@@ -169,9 +185,145 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let disabledAgents = descendants(of: page).compactMap { $0 as? NotificationAgentNavigationRow }
         XCTAssertEqual(disabledAgents.count, 3)
         XCTAssertTrue(disabledAgents.allSatisfy { !$0.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertFalse(sendTest.isEnabled)
         let disabledRules = descendants(of: page).compactMap { $0 as? ResourceRuleRow }
         XCTAssertEqual(disabledRules.count, 3)
         XCTAssertTrue(disabledRules.compactMap(\.quotaSliders).allSatisfy { !$0.firstSlider.isEnabled && !$0.isHiddenOrHasHiddenAncestor })
+    }
+
+    func testPersistentRowReportsTheSystemStyleAndLeadsToSystemSettings() throws {
+        let client = DashboardNotificationTestClient()
+        client.style = .banner
+        let (coordinator, pages) = try notificationPages(client: client)
+        let page = pages.make()
+        let row = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationPersistent.rawValue) as? SettingsRowView)
+        XCTAssertFalse(row.isHidden)
+        let names = [SystemSettingsWording.current.name(.alertStyle), SystemSettingsWording.current.name(.persistentStyle)]
+        XCTAssertEqual(row.detailLabel.stringValue, tr(.notificationPersistentBanner, arguments: names))
+        let button = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSButton }.first)
+        XCTAssertTrue(button.sendAction(button.action, to: button.target))
+        XCTAssertEqual(client.openedSettings, 1)
+
+        for (style, key) in [(BalanceNotificationAlertStyle.persistent, LocalizationKey.notificationPersistentOn), (.off, .notificationPersistentNone)] {
+            client.style = style
+            coordinator.refreshPermission()
+            pages.refresh()
+            waitForNotificationUpdates(coordinator)
+            XCTAssertEqual(row.detailLabel.stringValue, tr(key, arguments: style == .off ? names : []))
+        }
+        let (_, denied) = try notificationPages(permission: .denied)
+        let hidden = denied.make().settingsSearchTarget(LocalizationKey.notificationPersistent.rawValue)
+        XCTAssertTrue(hidden?.isHidden ?? true, "the permission banner already covers this")
+    }
+
+    func testFocusHintShowsOnTopUntilItIsClosedOrFollowed() throws {
+        func banner(_ page: NSView) throws -> NotificationFocusBanner {
+            try XCTUnwrap(descendants(of: page).compactMap { $0 as? NotificationFocusBanner }.first)
+        }
+        var opened = 0
+        for follows in [false, true] {
+            let (coordinator, pages) = try notificationPages(openFocusSettings: { opened += 1; return true })
+            let page = pages.make()
+            let hint = try banner(page)
+            XCTAssertFalse(hint.isHidden)
+            let master = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSSwitch }.first)
+            for on in [false, true] {
+                master.state = on ? .on : .off
+                XCTAssertTrue(master.sendAction(master.action, to: master.target))
+                waitForNotificationUpdates(coordinator)
+                XCTAssertEqual(hint.isHidden, !on, "nothing to hide while reminders are off")
+            }
+            // Sending a test must not change the page.
+            let test = try XCTUnwrap(page.settingsSearchTarget(LocalizationKey.notificationSendTest.rawValue))
+            let send = try XCTUnwrap(descendants(of: test).compactMap { $0 as? NSButton }.first)
+            let visible = descendants(of: page).filter { !$0.isHiddenOrHasHiddenAncestor }.count
+            XCTAssertTrue(send.sendAction(send.action, to: send.target))
+            waitForNotificationUpdates(coordinator)
+            XCTAssertEqual(descendants(of: page).filter { !$0.isHiddenOrHasHiddenAncestor }.count, visible)
+
+            let button = try XCTUnwrap(follows ? hint.actionButton : hint.closeButton)
+            XCTAssertTrue(button.sendAction(button.action, to: button.target))
+            waitForNotificationUpdates(coordinator)
+            XCTAssertEqual(hint.isHidden, !follows, "its instructions stay readable while System Settings is open")
+            pages.refresh()
+            waitForNotificationUpdates(coordinator)
+            XCTAssertTrue(hint.isHidden)
+            XCTAssertTrue(coordinator.settings.focusHintDismissed)
+            pages.showRoot()
+            XCTAssertTrue(try banner(page).isHidden, "it is shown only once")
+        }
+        XCTAssertEqual(opened, 1)
+
+        // Two banners never stack.
+        let (_, denied) = try notificationPages(permission: .denied)
+        let page = denied.make()
+        XCTAssertTrue(try banner(page).isHidden)
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationPermissionBanner }.map(\.isHidden), [false])
+
+        // It stays put when System Settings cannot open.
+        let (failing, pages) = try notificationPages(openFocusSettings: { false })
+        let hint = try banner(pages.make())
+        XCTAssertTrue(hint.actionButton.sendAction(hint.actionButton.action, to: hint.actionButton.target))
+        waitForNotificationUpdates(failing)
+        XCTAssertFalse(failing.settings.focusHintDismissed)
+    }
+
+    func testPauseSubtitleStaysDimmedWhileRemindersAreOff() throws {
+        let (coordinator, pages) = try notificationPages()
+        let page = pages.make()
+        let master = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSSwitch }.first)
+        let pause = try XCTUnwrap(
+            page.settingsSearchTarget(LocalizationKey.notificationPause.rawValue) as? SettingsRowView)
+        XCTAssertEqual(pause.detailLabel.textColor, .secondaryLabelColor)
+
+        master.state = .off
+        XCTAssertTrue(master.sendAction(master.action, to: master.target))
+        waitForNotificationUpdates(coordinator)
+        pages.refresh()
+        XCTAssertEqual(pause.detailLabel.textColor, .disabledControlTextColor)
+
+        master.state = .on
+        XCTAssertTrue(master.sendAction(master.action, to: master.target))
+        waitForNotificationUpdates(coordinator)
+        XCTAssertEqual(pause.detailLabel.textColor, .secondaryLabelColor)
+    }
+
+    func testReminderContentSettingsPersistAndFollowTheMasterSwitch() throws {
+        let (coordinator, pages) = try notificationPages()
+        let page = pages.make()
+        let switches = descendants(of: page).compactMap { $0 as? NSSwitch }
+        let email = try XCTUnwrap(switches.first { $0.identifier?.rawValue == "notification-account-email" })
+        let click = try XCTUnwrap(
+            page.settingsSearchTarget(LocalizationKey.notificationBalanceClick.rawValue) as? SettingsRowView)
+        let menu = try XCTUnwrap(descendants(of: click).compactMap { $0 as? NSPopUpButton }.first)
+        XCTAssertEqual(email.state, .off)
+        XCTAssertEqual(menu.indexOfSelectedItem, 0)
+
+        email.state = .on
+        XCTAssertTrue(email.sendAction(email.action, to: email.target))
+        menu.selectItem(at: 1)
+        XCTAssertTrue(menu.sendAction(menu.action, to: menu.target))
+        waitForNotificationUpdates(coordinator)
+        XCTAssertTrue(coordinator.settings.showsAccountEmail)
+        XCTAssertEqual(coordinator.settings.balanceClickTarget, .website)
+
+        switches[0].state = .off
+        XCTAssertTrue(switches[0].sendAction(switches[0].action, to: switches[0].target))
+        XCTAssertFalse(email.isEnabled)
+        XCTAssertFalse(menu.isEnabled)
+    }
+
+    func testProviderWithRemindersOffStillShowsItsLastBalance() throws {
+        let (coordinator, pages) = try notificationPages(providers: [
+            ProviderChoice(id: "known", name: "Known", isCurrent: true),
+            ProviderChoice(id: "unknown", name: "Unknown", isCurrent: false)
+        ])
+        coordinator.setProvidersEnabled(false, agent: .claude, providerIDs: ["known", "unknown"])
+        coordinator.process(snapshot: .balance("Known", 3.2, "USD", nil, Date()), agent: .claude, providerID: "known")
+        let page = pages.make()
+        pages.showAgent(.claude)
+        let subtitles = descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.map(\.subtitle)
+        XCTAssertEqual(subtitles, ["\(tr(.notificationBalance)) $3.20", tr("notifications.provider_no_data")])
     }
 
     func testNotificationAgentRowHeightFollowsSubtitleWrapping() throws {
@@ -384,8 +536,8 @@ final class DashboardPreferencePagesTests: XCTestCase {
         pages.showAgent(.claude)
         let key = BalanceNotificationResourceKey(agent: .claude, providerID: "cloud", resourceID: "five-hour")
         let row = try XCTUnwrap(pages.resourceRowForTesting(key))
-        let sliders = descendants(of: row).compactMap { $0 as? NSSlider }.sorted { $0.tag < $1.tag }
-        XCTAssertEqual(sliders.count, 2)
+        let track = try XCTUnwrap(row.quotaSliders)
+        let sliders = [track.firstSlider, track.secondSlider]
         func drag(_ index: Int, to value: Double) {
             sliders[index].doubleValue = value
             XCTAssertTrue(sliders[index].sendAction(sliders[index].action, to: sliders[index].target))
@@ -495,15 +647,58 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let page = pages.make()
         XCTAssertTrue(pages.showNavigationRoute("notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25/missing"))
         XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, false)
+        XCTAssertTrue(pages.showNavigationRoute("notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25"))
+        XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
         XCTAssertTrue(pages.showNavigationRoute("notifications/provider/claude/cloud%20%2F%20%E7%99%BE%25"))
         XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
         let key = BalanceNotificationResourceKey(agent: .claude, providerID: providerID, resourceID: "five-hour")
         let route = DashboardNotificationPages.resourceRoute(for: key)
         XCTAssertEqual(route, "notifications/agent/claude/cloud%20%2F%20%E7%99%BE%25/five-hour")
         XCTAssertTrue(pages.showNavigationRoute(route))
-        let row = try XCTUnwrap(pages.resourceRowForTesting(key))
-        XCTAssertEqual(row.layer?.backgroundColor?.alpha ?? -1, 0.18, accuracy: 0.01)
         XCTAssertEqual(descendants(of: page).compactMap { $0 as? NotificationProviderDisclosureRow }.first?.isExpanded, true)
+    }
+
+    func testReminderSettingsRouteMarksItsTargetAcrossTheWholeCard() throws {
+        let (coordinator, pages) = try notificationPages(providers: [
+            ProviderChoice(id: "one", name: "ModCon", isCurrent: true), ProviderChoice(id: "two", name: "Claude", isCurrent: false)
+        ])
+        coordinator.process(snapshot: .balance("ModCon", 0.39, "USD", nil, Date()), agent: .claude, providerID: "one")
+        coordinator.process(snapshot: .official("Claude", 42, "5h", nil, Date(), windows: [
+            .init(kind: .fiveHour, remaining: 42, label: "5h", daysText: "5h", reset: nil, durationSeconds: nil),
+            .init(kind: .sevenDay, remaining: 80, label: "7d", daysText: "7d", reset: nil, durationSeconds: nil)
+        ]), agent: .claude, providerID: "two")
+        let page = DashboardScrollablePageViewController(wrapping: pages.make())
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 700), styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = page
+        window.setContentSize(NSSize(width: 620, height: 700))
+        defer { window.close() }
+        page.settleInitialLayout()
+        for (providerID, resourceID) in [("one", "balance"), ("two", "five-hour"), ("two", "weekly")] {
+            let key = BalanceNotificationResourceKey(agent: .claude, providerID: providerID, resourceID: resourceID)
+            XCTAssertTrue(pages.showNavigationRoute(DashboardNotificationPages.resourceRoute(for: key)))
+            let shown = expectation(description: "highlight")
+            DispatchQueue.main.async { shown.fulfill() }
+            wait(for: [shown], timeout: 2)
+            let resource = try XCTUnwrap(pages.resourceRowForTesting(key))
+            let provider = try XCTUnwrap(sequence(first: resource as NSView, next: \.superview).first { $0 is NotificationProviderDisclosureRow })
+            let marks = provider.layer?.sublayers?.filter { $0.name == DashboardSettingsComponents.revealHighlightAnimationKey } ?? []
+            let mark = try XCTUnwrap(marks.first).frame
+            XCTAssertEqual(marks.count, 1)
+            let card = try XCTUnwrap(provider.superview)
+            XCTAssertEqual(provider.frame.width, card.bounds.width, accuracy: 0.5)
+            XCTAssertEqual(mark.minX, SettingsSectionView.borderWidth, accuracy: 0.5, resourceID)
+            XCTAssertEqual(mark.maxX, provider.bounds.width - SettingsSectionView.borderWidth, accuracy: 0.5, resourceID)
+            let part = resource.convert(resource.bounds, to: provider)
+            // The last resource reaches the card's lower edge, and only card corners are round.
+            let isLast = resourceID != "five-hour"
+            XCTAssertEqual(mark.minY, isLast ? provider.bounds.minY : part.minY, accuracy: 1, resourceID)
+            XCTAssertEqual(mark.maxY, providerID == "one" ? provider.bounds.maxY : part.maxY - 5, accuracy: 1, resourceID)
+            let corners: [String: CACornerMask] = [
+                "balance": [.layerMinXMaxYCorner, .layerMaxXMaxYCorner], "weekly": [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            ]
+            XCTAssertEqual(marks[0].cornerRadius > 0 ? marks[0].maskedCorners : [], corners[resourceID] ?? [], resourceID)
+        }
     }
 
     func testNotificationAgentPageSettlesWithEveryProviderStateExpanded() throws {
@@ -611,7 +806,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         let slider = try XCTUnwrap(row.quotaSliders?.firstSlider)
         slider.doubleValue = 0
         XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
-        XCTAssertEqual(provider.notice, tr("notifications.component.firstMustExceedPercent", arguments: ["5%"]))
+        XCTAssertEqual(slider.doubleValue, 10, "the reminder line stops above the second one")
         coordinator.invalidateCurrentSamples(agent: .claude, providerIDs: ["cloud"], reason: "Offline")
         waitForNotificationUpdates(coordinator)
         XCTAssertEqual(provider.subtitle, "\(name) · Offline")
@@ -624,18 +819,21 @@ final class DashboardPreferencePagesTests: XCTestCase {
 
     private func notificationPages(
         permission: BalanceNotificationPermissionState = .authorized,
+        client: DashboardNotificationTestClient? = nil,
         providers: [ProviderChoice] = [],
-        openCCSwitch: @escaping () -> Void = {}
+        openCCSwitch: @escaping () -> Void = {},
+        openFocusSettings: @escaping () -> Bool = { true }
     ) throws -> (BalanceNotificationCoordinator, DashboardNotificationPages) {
         let suite = "DashboardPreferencePagesTests.Notification.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: DashboardNotificationTestClient(status: permission))
+        let coordinator = BalanceNotificationCoordinator(defaults: defaults, client: client ?? DashboardNotificationTestClient(status: permission))
         coordinator.setGlobalEnabled(true)
         let pages = DashboardNotificationPages(configuration: .init(
             coordinator: coordinator,
             providerChoices: { $0 == .claude ? providers : [] },
-            openCCSwitch: openCCSwitch
+            openCCSwitch: openCCSwitch,
+            openFocusSettings: openFocusSettings
         ))
         return (coordinator, pages)
     }
@@ -710,6 +908,43 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(alert.buttons[0].title, tr("notifications.restore_default_rules_confirm"))
         XCTAssertEqual(alert.buttons[1].title, tr("notifications.restore_default_rules_cancel"))
         window.endSheet(alert.window, returnCode: .alertSecondButtonReturn)
+    }
+
+    func testNotificationRootRefreshesPauseWithoutRebuilding() throws {
+        let (coordinator, pages) = try notificationPages()
+        let page = pages.make()
+        let menu = try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSPopUpButton }.first)
+        let row = try XCTUnwrap(descendants(of: page).compactMap { $0 as? SettingsRowView }.first {
+            $0.titleLabel.stringValue == tr(.notificationPause)
+        })
+        XCTAssertEqual(menu.indexOfSelectedItem, 0)
+
+        coordinator.pause(for: 3_600)
+        pages.refresh()
+        XCTAssertEqual(menu.indexOfSelectedItem, 1)
+
+        let timeZone = TimeZone.autoupdatingCurrent
+        let midnight = try XCTUnwrap(BalanceNotificationPauseDeadline.todayEnd(timeZone: timeZone))
+        coordinator.pause(until: midnight)
+        pages.refresh()
+        XCTAssertEqual(menu.indexOfSelectedItem, 2)
+        let date = AppDisplayTime.formatter(timeZone: timeZone, dateFormat: "M/d HH:mm").string(from: midnight)
+        XCTAssertTrue(row.detailLabel.stringValue.hasSuffix(tr("notifications.pause_status", arguments: [date])))
+
+        coordinator.resume()
+        pages.refresh()
+        XCTAssertEqual(menu.indexOfSelectedItem, 0)
+        XCTAssertEqual(row.detailLabel.stringValue, tr(.notificationPauseDuration))
+    }
+
+    func testMountedNotificationRootDoesNotRetainItsController() throws {
+        var pages: DashboardNotificationPages? = try notificationPages().1
+        weak var weakPages = pages
+        let page = try XCTUnwrap(pages?.make())
+        pages = nil
+        withExtendedLifetime(page) {
+            XCTAssertNil(weakPages)
+        }
     }
 
     func testNotificationPauseMenuPersistsAndResumesWithoutASeparateButton() throws {
@@ -1630,8 +1865,10 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(launchSwitch.state, .on)
         XCTAssertTrue(launchSwitch.isEnabled)
         XCTAssertTrue(launchAtLoginButtons().isEmpty)
+        // The system running the tests decides these names.
+        let systemPath = "System Settings > \(SystemSettingsWording.current.name(.general)) > \(SystemSettingsWording.current.name(.loginItems))"
         XCTAssertTrue(labels.contains {
-            $0.stringValue == "Allow BalanceBar in System Settings > General > Login Items"
+            $0.stringValue == "Allow BalanceBar in \(systemPath)"
         })
 
         controller.refreshLaunchAtLogin(
@@ -1641,7 +1878,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(launchSwitch.isEnabled)
         XCTAssertTrue(launchAtLoginButtons().isEmpty)
         XCTAssertTrue(labels.contains {
-            $0.stringValue == "Couldn't update Open at Login. Check System Settings > General > Login Items and try again."
+            $0.stringValue == "Couldn't update Open at Login. Check \(systemPath) and try again."
         })
 
         controller.refreshLaunchAtLogin(LaunchAtLoginState(status: .unknown))
@@ -1771,7 +2008,10 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(sectionIndexes, sectionIndexes.sorted())
         XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesSilentLaunch)))
         XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT)))
-        XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval)))
+        XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval, arguments: [
+            SystemSettingsWording.current.name(.general), SystemSettingsWording.current.name(.loginItems),
+            SystemSettingsWording.current.name(.backgroundAppActivity)
+        ])))
 
         silentLaunchSwitch.state = .on
         relay.toggle(silentLaunchSwitch)
@@ -4751,7 +4991,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(editedModes, [.used, .used, .used])
     }
 
-    func testQuotaColorEditControlsFitNarrowGermanAndRussianLayouts() throws {
+    func testQuotaColorEditControlsMoveBelowTheTextInNarrowGermanAndRussianLayouts() throws {
         let previousLanguage = AppLanguage.selected
         defer { AppLanguage.selected = previousLanguage }
         let suite = "DashboardPreferencePagesTests.QuotaColorWidth.\(UUID().uuidString)"
@@ -4789,7 +5029,14 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 let detailFrame = detail.convert(detail.bounds, to: row)
                 let pickerFrame = picker.convert(picker.bounds, to: row)
                 let resetFrame = reset.convert(reset.bounds, to: row)
-                XCTAssertLessThan(detailFrame.maxX, pickerFrame.minX)
+                let sliderFrame = slider.convert(slider.bounds, to: row)
+                if window.frame.width == 516 {
+                    XCTAssertGreaterThan(detailFrame.minY, pickerFrame.maxY)
+                    XCTAssertGreaterThan(detailFrame.width, 400)
+                } else {
+                    XCTAssertLessThan(detailFrame.maxX, pickerFrame.minX)
+                }
+                XCTAssertGreaterThan(pickerFrame.minY, sliderFrame.maxY)
                 XCTAssertEqual(resetFrame.minX - pickerFrame.maxX, 8, accuracy: 1)
                 XCTAssertEqual(resetFrame.maxX, row.bounds.maxX - SettingsRowView.horizontalPadding, accuracy: 1)
                 XCTAssertEqual(controls.bounds.width, initialControlsWidth, accuracy: 1)
@@ -4808,6 +5055,199 @@ final class DashboardPreferencePagesTests: XCTestCase {
                 XCTAssertEqual(detail.convert(detail.bounds, to: row), detailFrame)
                 assertLayout()
             }
+        }
+    }
+
+    private func makeQuotaColorPage(
+        _ controller: DashboardMenuPage, preferences: AppPreferences
+    ) -> NSView {
+        controller.make(.init(
+            preferences: preferences, relay: DashboardPreferencePageRelay(),
+            makeStatusLinksEditor: {
+                StatusLinksEditorHostingView(links: [], onChange: { _, _, _ in }, onAdd: { _ in }, onRemove: { _ in }, onReset: {})
+            },
+            onBalanceDisplayThresholdChanged: { _ in },
+            onQuotaProgressColorConfigurationChanged: { mode, configuration in
+                preferences.setQuotaProgressColorConfiguration(configuration, for: mode)
+            }
+        ))
+    }
+
+    func testQuotaColorRangesRowNeverSqueezesItsTitleInAnyLanguage() throws {
+        let previousLanguage = AppLanguage.selected
+        defer { AppLanguage.selected = previousLanguage }
+        let suite = "DashboardPreferencePagesTests.QuotaColorRow.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AppPreferences(defaults: defaults)
+        for language in AppLanguage.allCases where language != .system {
+            AppLanguage.selected = language
+            let controller = DashboardMenuPage()
+            defer { controller.teardown() }
+            let page = makeQuotaColorPage(controller, preferences: preferences)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 516, height: 1400),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            defer { window.contentView = nil }
+            let row = try XCTUnwrap(descendants(of: page).compactMap { $0 as? MenuDedicatedControlRow }.first)
+            let ranges = try XCTUnwrap(descendants(of: row).compactMap { $0 as? QuotaColorRangesControl }.first)
+            let picker = try XCTUnwrap(descendants(of: row).compactMap { $0 as? NSPopUpButton }.first)
+            let controls = try XCTUnwrap(picker.superview)
+            let lineHeight = try XCTUnwrap(row.titleLabel.cell).cellSize(forBounds: .infinite).height
+            var heights: [CGFloat: CGFloat] = [:]
+            for width: CGFloat in [516, 574, 1100, 516, 574] {
+                pinMenuPage(page, in: window, width: width)
+                let message = "\(language) at \(width)"
+                func frame(_ view: NSView) -> NSRect { view.convert(view.bounds, to: row) }
+                let title = frame(row.titleLabel), detail = frame(row.detailLabel)
+                XCTAssertEqual(title.height, lineHeight, accuracy: 1, "\(message): the title wraps")
+                if row.stacksTrailingControl {
+                    XCTAssertGreaterThanOrEqual(detail.minY, frame(controls).maxY, message)
+                } else {
+                    XCTAssertLessThanOrEqual(max(title.maxX, detail.maxX), frame(controls).minX, message)
+                }
+                XCTAssertGreaterThanOrEqual(frame(controls).minY, frame(ranges).maxY, message)
+                XCTAssertEqual(frame(controls).maxX, row.bounds.maxX - SettingsRowView.horizontalPadding, accuracy: 1, message)
+                XCTAssertGreaterThanOrEqual(frame(ranges).minY, 0, message)
+                XCTAssertLessThanOrEqual(title.maxY, row.bounds.maxY, message)
+                XCTAssertEqual(row.bounds.height, heights[width] ?? row.bounds.height, accuracy: 0.5, "\(message): resizing back")
+                heights[width] = row.bounds.height
+                if width == 1100 { XCTAssertFalse(row.stacksTrailingControl, message) }
+                if language == .simplifiedChinese { XCTAssertFalse(row.stacksTrailingControl, message) }
+                if language == .russian || language == .german, width < 1000 { XCTAssertTrue(row.stacksTrailingControl, message) }
+                let stacked = row.stacksTrailingControl
+                for index in [1, 0] {
+                    picker.selectItem(at: index)
+                    XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(picker.action), to: picker.target, from: picker))
+                    window.layoutIfNeeded()
+                    XCTAssertEqual(row.stacksTrailingControl, stacked, "\(message): the display mode moves the controls")
+                }
+            }
+        }
+    }
+
+    func testQuotaColorPercentagesStayAboveTheirKnobsWithoutTouching() throws {
+        let suite = "DashboardPreferencePagesTests.QuotaColorCaptions.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = DashboardMenuPage()
+        defer { controller.teardown() }
+        let page = makeQuotaColorPage(controller, preferences: AppPreferences(defaults: defaults))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 516, height: 1400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        let ranges = try XCTUnwrap(descendants(of: page).compactMap { $0 as? QuotaColorRangesControl }.first)
+        ranges.captions.animatesForTesting = false
+        let all = Set(QuotaProgressColor.allCases)
+        let configurations = [all, all.subtracting([.red]), all.subtracting([.orange]), [.red, .green], [.yellow, .green]].flatMap { colors in
+            [(5, 10, 15), (10, 25, 50), (45, 50, 55), (85, 90, 95)].map {
+                QuotaProgressColorConfiguration(enabledColors: colors, redUpperBound: $0.0, orangeUpperBound: $0.1, yellowUpperBound: $0.2)
+            }
+        }
+        for width: CGFloat in [516, 960] {
+            pinMenuPage(page, in: window, width: width)
+            for axis in MenuBarQuotaValueMode.allCases {
+                ranges.slider.axis = axis
+                for configuration in configurations.map({ $0.normalized() }) {
+                    ranges.slider.configuration = configuration
+                    window.layoutIfNeeded()
+                    let message = "\(width) \(axis) \(configuration)"
+                    let colors = configuration.enabledColorsInOrder.dropLast()
+                    var frames: [NSRect] = []
+                    for color in axis == .used ? colors.reversed() : Array(colors) {
+                        let value = try XCTUnwrap(configuration.boundary(after: color))
+                        XCTAssertEqual(ranges.captions.text(for: color), "\(axis == .used ? 100 - value : value)%", message)
+                        frames.append(try XCTUnwrap(ranges.captions.captionFrame(for: color), message))
+                        XCTAssertGreaterThanOrEqual(ranges.captions.visibleFrame(for: color).width, frames[frames.count - 1].width, message)
+                    }
+                    for (left, right) in zip(frames, frames.dropFirst()) {
+                        XCTAssertGreaterThanOrEqual(right.minX - left.maxX, 11, message)
+                    }
+                    XCTAssertGreaterThanOrEqual(try XCTUnwrap(frames.first).minX, 0, message)
+                    XCTAssertLessThanOrEqual(try XCTUnwrap(frames.last).maxX, ranges.captions.bounds.maxX, message)
+                    for color in QuotaProgressColor.allCases where !colors.contains(color) {
+                        XCTAssertNil(ranges.captions.captionFrame(for: color), message)
+                    }
+                }
+            }
+        }
+    }
+
+    func testSqueezingAColorOutUnchecksItLikeItsCheckbox() throws {
+        let suite = "DashboardPreferencePagesTests.QuotaColorRemoval.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for mode in MenuBarQuotaValueMode.allCases {
+            let preferences = AppPreferences(defaults: defaults)
+            preferences.menuBarQuotaValueMode = mode
+            let controller = DashboardMenuPage()
+            defer { controller.teardown() }
+            let page = makeQuotaColorPage(controller, preferences: preferences)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 574, height: 1400),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            defer { window.contentView = nil }
+            pinMenuPage(page, in: window, width: 574)
+            let slider = try XCTUnwrap(descendants(of: page).compactMap { $0 as? QuotaColorThresholdSlider }.first)
+            func checkbox(_ color: QuotaProgressColor) throws -> NSButton {
+                try XCTUnwrap(descendants(of: page).compactMap { $0 as? NSButton }
+                    .first { $0.identifier?.rawValue == "quotaProgressColor.\(color.rawValue)" })
+            }
+            func toggle(_ color: QuotaProgressColor) throws {
+                let button = try checkbox(color)
+                button.state = button.state == .on ? .off : .on
+                XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+            }
+            func saved() -> QuotaProgressColorConfiguration { AppPreferences(defaults: defaults).quotaProgressColorConfiguration(for: mode) }
+            func assertRemoved(_ message: String) throws {
+                XCTAssertEqual(try checkbox(.red).state, .off, message)
+                XCTAssertEqual(slider.nativeSliderBoundaryColors, [.orange, .yellow], message)
+                XCTAssertEqual(saved(), slider.configuration, message)
+                XCTAssertFalse(saved().enabledColors.contains(.red), message)
+            }
+            let end: Double = mode == .used ? 100 : 0
+
+            slider.beginTrackingForTesting(.red)
+            slider.applyRawThumbValueForTesting(end, after: .red)
+            XCTAssertEqual(try checkbox(.red).state, .on)
+            slider.finishTrackingForTesting(.red)
+            RunLoop.main.run(until: Date().addingTimeInterval(QuotaColorThresholdSlider.landingTime + 0.1))
+            try assertRemoved("\(mode) drag")
+            try toggle(.red)
+            XCTAssertEqual(saved().redUpperBound, 5)
+
+            // The arrow key pointing to red's end of the track.
+            let knob = try XCTUnwrap(slider.nativeThumbSliders.first)
+            XCTAssertTrue(window.makeFirstResponder(knob))
+            let arrow = mode == .used ? "\u{F703}" : "\u{F702}"
+            func press(_ knob: NSSlider, _ arrow: String, isRepeat: Bool = false) throws {
+                knob.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: isRepeat, keyCode: arrow == "\u{F703}" ? 124 : 123)))
+            }
+            try press(knob, arrow, isRepeat: true)
+            XCTAssertEqual(try checkbox(.red).state, .on, "\(mode): a held key stops before it removes a color")
+            try press(knob, arrow)
+            try assertRemoved("\(mode) keyboard")
+            XCTAssertTrue(window.firstResponder === (try checkbox(.red)))
+
+            // Orange's knob takes yellow's place, so it keeps the focus.
+            try toggle(.red)
+            slider.configuration = slider.configuration.settingBoundary(after: .orange, to: 45)
+            let orange = slider.nativeThumbSliders[1]
+            XCTAssertTrue(window.makeFirstResponder(orange))
+            try press(orange, mode == .used ? "\u{F702}" : "\u{F703}")
+            XCTAssertEqual(try checkbox(.yellow).state, .off, "\(mode)")
+            XCTAssertEqual(saved().orangeUpperBound, 50, "\(mode)")
+            XCTAssertTrue(window.firstResponder === orange, "\(mode)")
+            try toggle(.yellow)
+
+            try toggle(.orange)
+            try toggle(.yellow)
+            slider.beginTrackingForTesting(.red)
+            slider.applyRawThumbValueForTesting(end, after: .red)
+            slider.finishTrackingForTesting(.red)
+            RunLoop.main.run(until: Date().addingTimeInterval(QuotaColorThresholdSlider.landingTime + 0.1))
+            XCTAssertEqual(saved().enabledColors, [.red, .green], "\(mode): two colors always stay")
+            XCTAssertEqual(saved().redUpperBound, 5)
         }
     }
 

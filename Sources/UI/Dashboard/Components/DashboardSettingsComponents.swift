@@ -419,8 +419,9 @@ enum DashboardSettingsComponents {
         return nil
     }
 
+    /// `part` is the area of `row` to mark instead of the whole row. The mark still spans the card's width.
     static func flashRevealHighlight(
-        on row: NSView, startingAt start: CFTimeInterval? = nil,
+        on row: NSView, part: NSRect? = nil, startingAt start: CFTimeInterval? = nil,
         reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     ) {
         let card = row as? SettingsSectionCardView ?? row.superview as? SettingsSectionCardView
@@ -433,8 +434,11 @@ enum DashboardSettingsComponents {
         removeRevealHighlight(from: row)
 
         let border = SettingsSectionView.borderWidth
-        let first = row === card || card == nil || row === visibleRows.first
-        let last = row === card || card == nil || row === visibleRows.last
+        let band = part?.intersection(row.bounds) ?? row.bounds
+        let touchesTop = row.isFlipped ? band.minY <= row.bounds.minY + 1 : band.maxY >= row.bounds.maxY - 1
+        let touchesBottom = row.isFlipped ? band.maxY >= row.bounds.maxY - 1 : band.minY <= row.bounds.minY + 1
+        let first = touchesTop && (row === card || card == nil || row === visibleRows.first)
+        let last = touchesBottom && (row === card || card == nil || row === visibleRows.last)
         // The parent layer's geometry determines which edge of its sublayer is up.
         let minYIsTop = layer.isGeometryFlipped
         let insetMinY = (minYIsTop ? first : last) ? border : 0
@@ -446,11 +450,12 @@ enum DashboardSettingsComponents {
         let highlight = CALayer()
         highlight.name = revealHighlightAnimationKey
         highlight.frame = CGRect(
-            x: layer.bounds.minX + border, y: layer.bounds.minY + insetMinY,
+            x: layer.bounds.minX + border,
+            y: layer.bounds.minY + insetMinY + (part == nil ? 0 : band.minY - row.bounds.minY),
             width: max(0, layer.bounds.width - 2 * border),
-            height: max(0, layer.bounds.height - insetMinY - insetMaxY)
+            height: max(0, (part == nil ? layer.bounds.height : band.height) - insetMinY - insetMaxY)
         )
-        highlight.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        highlight.autoresizingMask = part == nil ? [.layerWidthSizable, .layerHeightSizable] : .layerWidthSizable
         if layer.cornerRadius > 0 {
             highlight.cornerRadius = max(layer.cornerRadius, corners.isEmpty ? 0 : SettingsSectionView.cornerRadius - border)
             highlight.maskedCorners = layer.maskedCorners

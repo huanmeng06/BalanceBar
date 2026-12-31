@@ -4,6 +4,84 @@ import XCTest
 
 final class StatusItemControllerTests: XCTestCase {
     @MainActor
+    func testNotificationReminderMenuReflectsEnabledAndPauseStates() throws {
+        var oneHourCount = 0
+        var todayCount = 0
+        var resumeCount = 0
+        var settingsCount = 0
+        let controller = StatusItemController(
+            actions: StatusItemController.Actions(
+                manualRefresh: {}, openDashboard: {},
+                openNotificationSettings: { settingsCount += 1 },
+                pauseNotificationsForOneHour: { oneHourCount += 1 },
+                pauseNotificationsUntilTodayEnds: { todayCount += 1 },
+                resumeNotificationReminders: { resumeCount += 1 },
+                openChatGPT: {}, openCCSwitch: {}, quit: {}, switchProvider: { _ in },
+                openProviderWebsite: {}, openStatusLink: { _ in }, iconChanged: { _ in }
+            )
+        )
+        defer { controller.teardown() }
+
+        func reminderItem() throws -> NSMenuItem {
+            try XCTUnwrap(controller.menuItemsForTesting.first {
+                $0.identifier?.rawValue == "notifications.parent"
+            })
+        }
+        func itemTitles(_ item: NSMenuItem) -> [String] {
+            item.submenu?.items.map { $0.isSeparatorItem ? "|" : $0.title } ?? []
+        }
+        func input(enabled: Bool, pauseTime: String? = nil,
+                   mode: BalanceNotificationPauseMode? = nil) -> StatusItemController.MenuInput {
+            makeMenuInput(notificationRemindersEnabled: enabled,
+                          notificationPauseTime: pauseTime,
+                          notificationPauseMode: mode)
+        }
+
+        controller.start(snapshot: .placeholder, refreshDate: nil,
+                         menuInput: input(enabled: false), settings: makeSettings())
+        let disabled = try reminderItem()
+        XCTAssertEqual(disabled.title, tr(.keyStatusItemControllerQuotaReminders))
+        XCTAssertEqual(itemTitles(disabled), [tr(.keyStatusItemControllerNotificationSettings)])
+
+        controller.updateMenu(input: input(enabled: true))
+        let active = try reminderItem()
+        XCTAssertEqual(itemTitles(active), [
+            tr(.keyStatusItemControllerPauseForOneHour),
+            tr(.keyStatusItemControllerPauseUntilTodayEnds),
+            "|",
+            tr(.keyStatusItemControllerNotificationSettings)
+        ])
+
+        controller.updateMenu(input: input(enabled: true, pauseTime: "18:00", mode: .today))
+        let paused = try reminderItem()
+        XCTAssertEqual(paused.title, tr(.keyStatusItemControllerQuotaRemindersPaused, arguments: ["18:00"]))
+        XCTAssertEqual(itemTitles(paused), [
+            tr(.keyStatusItemControllerResumeNotificationReminders), "|",
+            tr(.keyStatusItemControllerPauseForOneHour),
+            tr(.keyStatusItemControllerPauseUntilTodayEnds), "|",
+            tr(.keyStatusItemControllerNotificationSettings)
+        ])
+        XCTAssertEqual(paused.submenu?.items[3].state, .on)
+        XCTAssertTrue(paused.submenu?.items.allSatisfy { $0.isSeparatorItem || $0.image == nil } == true)
+        let resume = try XCTUnwrap(paused.submenu?.items.first)
+        XCTAssertTrue(NSApp.sendAction(resume.action!, to: resume.target, from: resume))
+        XCTAssertEqual(resumeCount, 1)
+
+        controller.updateMenu(input: input(enabled: false, pauseTime: "18:00", mode: .today))
+        let disabledWhilePaused = try reminderItem()
+        XCTAssertEqual(disabledWhilePaused.title, tr(.keyStatusItemControllerQuotaReminders))
+        XCTAssertEqual(itemTitles(disabledWhilePaused), [tr(.keyStatusItemControllerNotificationSettings)])
+
+        let topLevel = controller.menuItemsForTesting
+        let index = try XCTUnwrap(topLevel.firstIndex { $0.identifier?.rawValue == "notifications.parent" })
+        XCTAssertTrue(topLevel[index - 1].isSeparatorItem)
+        XCTAssertTrue(topLevel[index + 1].isSeparatorItem)
+        XCTAssertEqual(oneHourCount, 0)
+        XCTAssertEqual(todayCount, 0)
+        XCTAssertEqual(settingsCount, 0)
+    }
+
+    @MainActor
     func testClaudeLoginPromptUpdatesItsDetailWhenAutoRefreshNeedsRelogin() throws {
         var copied: String?
         let controller = makeController(copyText: { copied = $0 })
@@ -1172,7 +1250,7 @@ final class StatusItemControllerTests: XCTestCase {
         let rebuildBefore = controller.statusMenuRebuildCountForTesting
         let menuIdentities = controller.menuItemsForTesting.map { ObjectIdentifier($0) }
         XCTAssertFalse(
-            controller.menuItemsForTesting.contains { $0.submenu != nil },
+            controller.menuItemsForTesting.contains { $0.identifier?.rawValue == "quickSwitch.parent" },
             "the grok dropdown should not include quick switch before the deferred rebuild"
         )
 
@@ -1242,7 +1320,7 @@ final class StatusItemControllerTests: XCTestCase {
             "opening must not rebuild mounted menu content")
         XCTAssertFalse(controller.statusMenuNeedsRebuildForTesting)
         XCTAssertTrue(
-            controller.menuItemsForTesting.contains { $0.submenu != nil },
+            controller.menuItemsForTesting.contains { $0.identifier?.rawValue == "quickSwitch.parent" },
             "the deferred rebuild must present the new client's menu items"
         )
 
@@ -3601,7 +3679,10 @@ final class StatusItemControllerTests: XCTestCase {
         showStatusMenu: Bool = false,
         isCCSwitchInstalled: Bool = true,
         quickSwitchAvailable: Bool = true,
-        showsAvailableUpdateBadge: Bool = false
+        showsAvailableUpdateBadge: Bool = false,
+        notificationRemindersEnabled: Bool = false,
+        notificationPauseTime: String? = nil,
+        notificationPauseMode: BalanceNotificationPauseMode? = nil
     ) -> StatusItemController.MenuInput {
         StatusItemController.MenuInput(
             choices: showQuickSwitchMenu
@@ -3617,7 +3698,10 @@ final class StatusItemControllerTests: XCTestCase {
             isCCSwitchInstalled: isCCSwitchInstalled,
             quickSwitchAvailable: quickSwitchAvailable,
             showStatusMenu: showStatusMenu,
-            showsAvailableUpdateBadge: showsAvailableUpdateBadge
+            showsAvailableUpdateBadge: showsAvailableUpdateBadge,
+            notificationRemindersEnabled: notificationRemindersEnabled,
+            notificationPauseTime: notificationPauseTime,
+            notificationPauseMode: notificationPauseMode
         )
     }
 

@@ -1,8 +1,7 @@
 import AppKit
-import QuartzCore
 
 final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
-    /// How far "Remind" and "Remind again" sit inside the title above them, for sliders and amounts alike.
+    /// How far "Remind" and "Remind again" amounts sit inside the title above them.
     static let indent: CGFloat = 18
 
     let heading: SettingsRowView
@@ -10,13 +9,10 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     let balanceFields: BalanceThresholdFields?
     let restoreButton: NSButton
     private let current = notificationLabel("", wraps: true)
-    private let limitSamples: [NSTextField]
     private let minimumTitleHeight: NSLayoutConstraint
     private var measuredWidth: CGFloat = 0
     private let unit: String?
     private var currentText = ""
-    private var limitTimer: Timer?
-    private var showLimitElsewhere: ((String?) -> Void)?
     private var editingEnabled = true
     private let body: NSStackView
     var pendingEdits = 0
@@ -45,14 +41,6 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         heading = SettingsRowView(title: title, titleAccessory: current, accessoryView: slot,
                                   minimumHeight: 25, allowsCompactHeight: true,
                                   bottomPadding: kind == .balance ? 7 : 4, alignAccessoryWithTitle: true)
-        // Balance rows explain their limits in place, beside the amount.
-        let keys = kind == .quotaPercent
-            ? ["notifications.component.firstMustExceedPercent", "notifications.component.secondMustBeLowerPercent"] : []
-        limitSamples = keys.map { key in
-            let label = notificationLabel(tr(key, arguments: ["100%"]), wraps: true)
-            label.font = .systemFont(ofSize: 12)
-            return label
-        }
         minimumTitleHeight = heading.titleHeaderStack.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
         minimumTitleHeight.isActive = true
         let editor: NSView
@@ -78,14 +66,13 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         heading.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         let inset = SettingsRowView.horizontalPadding
         body.orientation = .vertical
-        body.edgeInsets = NSEdgeInsets(top: 0, left: inset, bottom: kind == .balance ? 4 : SettingsRowView.verticalPadding, right: inset)
+        body.edgeInsets = NSEdgeInsets(top: 0, left: inset, bottom: 4, right: inset)
         addArrangedSubview(body)
         body.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         editor.widthAnchor.constraint(equalTo: widthAnchor, constant: -2 * inset).isActive = true
         let change: (Double, Double) -> Void = { [weak self] first, second in self?.onChange?(first, second) }
         quotaSliders?.onChange = change
         balanceFields?.onChange = change
-        quotaSliders?.onLimit = { [weak self] message in self?.showLimit(message) }
         restoreButton.target = self
         restoreButton.action = #selector(restore)
         restoreButton.setAccessibilityLabel("\(title), \(restoreButton.title)")
@@ -95,17 +82,16 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// For a provider whose own summary already names its only resource. Its header takes the restore
-    /// button and shows the limits. An empty heading left in place would keep remeasuring itself.
-    func removeHeading(showingLimitsWith show: @escaping (String?) -> Void) {
+    /// button. An empty heading left in place would keep remeasuring itself.
+    func removeHeading() {
         heading.removeFromSuperview()
-        showLimitElsewhere = show
         body.edgeInsets.top = 10
         if balanceFields != nil { body.edgeInsets.bottom = 0 }
     }
 
     override func layout() {
         guard heading.superview != nil else { super.layout(); return }
-        // Allow long translations to wrap beside the title. Reserve the space before tracking starts.
+        // Allow long translations to wrap beside the title. Reserve the space up front.
         let available = bounds.width - 2 * SettingsRowView.horizontalPadding - SettingsRowView.contentSpacing
             - restoreButton.fittingSize.width - SettingsRowView.titleAccessorySpacing
         if available > 1, abs(available - measuredWidth) > 0.5 {
@@ -113,8 +99,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
             let titleWidth = heading.titleLabel.cell?.cellSize.width ?? 0
             let width = floor(available - min(titleWidth, available * 0.47))
             current.preferredMaxLayoutWidth = width
-            // A wide hint can also push the title onto a second line, so its height counts as well.
-            minimumTitleHeight.constant = (limitSamples.map { ($0, width) } + [(heading.titleLabel, available - width)]).map {
+            minimumTitleHeight.constant = [(current, width), (heading.titleLabel, available - width)].map {
                 ceil($0.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: $1, height: 1000)).height ?? 0)
             }.max() ?? 0
         }
@@ -123,7 +108,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
 
     func apply(first: Double, second: Double, detail: String = "", canRestore: Bool) {
         currentText = detail
-        if limitTimer == nil { showLimit(nil) }
+        updateCurrentText()
         guard pendingEdits == 0 else { return }
         quotaSliders?.apply(first: first, second: second)
         balanceFields?.apply(first: first, second: second, unit: unit)
@@ -136,20 +121,12 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
         setRestoreAvailable(false)
     }
 
-    private func showLimit(_ message: String?) {
-        limitTimer?.invalidate()
-        limitTimer = nil
-        showLimitElsewhere?(message)
-        let text = message ?? currentText
-        if showLimitElsewhere == nil, current.stringValue != text {
-            current.stringValue = text
+    private func updateCurrentText() {
+        if heading.superview != nil, current.stringValue != currentText {
+            current.stringValue = currentText
             heading.invalidateAfterContentChange()
         }
-        current.textColor = editingEnabled ? (message == nil ? .secondaryLabelColor : .systemOrange) : .disabledControlTextColor
-        guard message != nil else { return }
-        let timer = Timer(timeInterval: 1.8, repeats: false) { [weak self] _ in self?.showLimit(nil) }
-        limitTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        current.textColor = editingEnabled ? .secondaryLabelColor : .disabledControlTextColor
     }
 
     func setRestoreAvailable(_ available: Bool) {
@@ -166,7 +143,7 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
     func setProviderRowEnabled(_ enabled: Bool) {
         editingEnabled = enabled
         heading.titleLabel.textColor = enabled ? .labelColor : .disabledControlTextColor
-        showLimit(nil)
+        updateCurrentText()
         quotaSliders?.setProviderRowEnabled(enabled)
         balanceFields?.setProviderRowEnabled(enabled)
         restoreButton.isEnabled = enabled && !restoreButton.isHidden
@@ -174,37 +151,14 @@ final class ResourceRuleRow: NSStackView, NotificationProviderRowContent {
 
     @objc private func restore() {
         balanceFields?.discardDrafts()
-        showLimit(nil)
         onRestore?()
     }
 
     static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
 
-    static func balanceSymbol(for unit: String?) -> String {
-        switch unit?.uppercased() {
-        case nil, "", "$", "USD": "$"
-        case "CNY", "RMB", "¥": "¥"
-        case "€", "£": unit ?? ""
-        default: unit ?? ""
-        }
-    }
+    static func balanceSymbol(for unit: String?) -> String { BalanceNotificationAmount.symbol(for: unit) }
 
     static func balance(_ value: Double, unit: String?, fixedDecimals: Bool = false) -> String {
-        let amount = fixedDecimals || value.rounded() != value ? String(format: "%.2f", value) : String(format: "%.0f", value)
-        let symbol = balanceSymbol(for: unit)
-        return ["$", "¥", "€", "£"].contains(symbol) ? "\(symbol)\(amount)" : "\(amount) \(symbol)"
-    }
-
-    func highlight() {
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
-        layer?.cornerRadius = 8
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let layer = self?.layer else { return }
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.25)
-            layer.backgroundColor = NSColor.clear.cgColor
-            CATransaction.commit()
-        }
+        BalanceNotificationAmount.text(value, unit: unit, fixedDecimals: fixedDecimals)
     }
 }

@@ -53,6 +53,7 @@ struct DashboardSettingsIndex {
         let autoUpdatesAvailable: Bool
         let notificationsAvailable: Bool
         let notificationPermissionDenied: Bool
+        let notificationFocusHintShown: Bool
         let timeZone: AppTimeZoneSelection
     }
 
@@ -99,6 +100,10 @@ struct DashboardSettingsIndex {
             seconds.map { tr(key, arguments: [String(Int($0 / unit))], language: context.language) }
         }
 
+        func systemNames(_ terms: [SystemSettingsWording.Term]) -> [String] {
+            terms.map { SystemSettingsWording.current.name($0, language: context.language) }
+        }
+
         start(.general)
         heading(.keyDashboardGeneralDataSources)
         row(.keyDashboardGeneralAndRefreshPagesCcSwitch,
@@ -142,10 +147,12 @@ struct DashboardSettingsIndex {
             keywords: [.keyDashboardGeneralAndRefreshPagesRefreshNow])
         heading(.keyDashboardGeneralAndRefreshPagesStartup)
         row(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin, .keyDashboardGeneralAndRefreshPagesLaunchAtLoginDescription,
-            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval])
+            extraKeywords: [tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval,
+                               arguments: systemNames([.general, .loginItems]), language: context.language)])
         row(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT, .keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTDescription,
-            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
-                       .keyDashboardGeneralAndRefreshPagesLaunchAtLoginOpenSettings])
+            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchAtLoginOpenSettings],
+            extraKeywords: [tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
+                               arguments: systemNames([.general, .loginItems, .backgroundAppActivity]), language: context.language)])
         row(.keyDashboardGeneralAndRefreshPagesSilentLaunch, .keyDashboardGeneralAndRefreshPagesSilentLaunchDescription)
         heading(.keyDashboardGeneralAndRefreshPagesApplication)
         row(.keyDashboardGeneralAndRefreshPagesLanguage,
@@ -175,6 +182,16 @@ struct DashboardSettingsIndex {
             row(.notificationQuotaReminders, .notificationGlobalDescription)
             row(.notificationPause, .notificationPauseDuration,
                 keywords: [.notificationPauseNone, .notificationPauseOneHour, .notificationPauseToday, .notificationResume])
+            row(.notificationShowAccountEmail, .notificationShowAccountEmailDetail)
+            row(.notificationBalanceClick, .notificationBalanceClickDetail,
+                keywords: [.notificationBalanceClickAgent, .notificationBalanceClickWebsite])
+            row(.notificationPersistent, .notificationPersistentOn,
+                keywords: [.notificationOpenSystemSettings, .notificationTermAlertStyle, .notificationTermPersistent],
+                available: !context.notificationPermissionDenied)
+            row(.notificationSendTest, .notificationSendTestDetail)
+            row(.notificationFocusHint, keywords: [.notificationOpenFocusSettings, .notificationTermAllowedApps],
+                extraKeywords: [tr(.notificationFocusHintDetail, arguments: [localized(.notificationTermAllowedApps)], language: context.language)],
+                available: context.notificationFocusHintShown)
             row(.notificationPermission, .notificationPermissionDisabled,
                 keywords: [.notificationOpenSystemSettings], available: context.notificationPermissionDenied)
             heading(.notificationReminderRules)

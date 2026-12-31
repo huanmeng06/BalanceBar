@@ -11,6 +11,9 @@ struct QuotaProgressColorConfiguration: Equatable {
     var redUpperBound: Int
     var orangeUpperBound: Int
     var yellowUpperBound: Int
+    /// Reminder lines use the whole scale, and a line at 0 is off. Progress
+    /// colors keep every enabled segment visible instead.
+    var allowsEmptySegments = false
 
     init(enabledColors: Set<QuotaProgressColor>, redUpperBound: Int, orangeUpperBound: Int, yellowUpperBound: Int) {
         self.enabledColors = enabledColors
@@ -33,8 +36,10 @@ struct QuotaProgressColorConfiguration: Equatable {
         let active = copy.enabledColorsInOrder
         var previous = 0
         for (index, color) in active.dropLast().enumerated() {
-            let maximum = 100 - (active.count - index - 1) * Self.step
-            let legal = min(maximum, max(previous + Self.step, copy.boundary(after: color) ?? maximum))
+            let following = active.count - index - (allowsEmptySegments ? 2 : 1)
+            let maximum = 100 - following * Self.step
+            let minimum = allowsEmptySegments && previous == 0 ? 0 : previous + Self.step
+            let legal = min(maximum, max(minimum, copy.boundary(after: color) ?? maximum))
             switch color { case .red: copy.redUpperBound = legal; case .orange: copy.orangeUpperBound = legal; case .yellow: copy.yellowUpperBound = legal; case .green: break }
             previous = legal
         }
@@ -45,14 +50,21 @@ struct QuotaProgressColorConfiguration: Equatable {
         if enabled { copy.enabledColors.insert(color) } else if copy.enabledColors.count > 2 { copy.enabledColors.remove(color) }
         return copy.normalized()
     }
+    /// Values one boundary may take while its neighbors stay where they are.
+    func allowedRange(after color: QuotaProgressColor) -> ClosedRange<Int>? {
+        let active = enabledColorsInOrder
+        guard let index = active.firstIndex(of: color), index < active.count - 1 else { return nil }
+        let previous = index == 0 ? 0 : boundary(after: active[index - 1]) ?? 0
+        let lower = allowsEmptySegments && previous == 0 ? 0 : previous + Self.step
+        let upper = index == active.count - 2
+            ? (allowsEmptySegments ? 100 : 100 - Self.step)
+            : (boundary(after: active[index + 1]) ?? 100) - Self.step
+        return lower...max(lower, upper)
+    }
     func settingBoundary(after color: QuotaProgressColor, to value: Int) -> Self {
         var copy = normalized()
-        guard let index = copy.enabledColorsInOrder.firstIndex(of: color),
-              index < copy.enabledColorsInOrder.count - 1 else { return copy }
-        let active = copy.enabledColorsInOrder
-        let lower = index == 0 ? Self.step : (copy.boundary(after: active[index - 1]) ?? 0) + Self.step
-        let upper = index == active.count - 2 ? 100 - Self.step : (copy.boundary(after: active[index + 1]) ?? 100) - Self.step
-        let snapped = min(upper, max(lower, Int((Double(value) / 5).rounded()) * 5))
+        guard let range = copy.allowedRange(after: color) else { return copy }
+        let snapped = min(range.upperBound, max(range.lowerBound, Int((Double(value) / 5).rounded()) * 5))
         switch color { case .red: copy.redUpperBound = snapped; case .orange: copy.orangeUpperBound = snapped; case .yellow: copy.yellowUpperBound = snapped; case .green: break }
         return copy.normalized()
     }

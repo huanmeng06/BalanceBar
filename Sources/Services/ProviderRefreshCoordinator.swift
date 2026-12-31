@@ -431,9 +431,10 @@ final class ProviderRefreshCoordinator {
     /// The current standard Claude official Provider that receives pipeline updates.
     private var claudeStandardTarget: (providerID: String, providerName: String, revision: String)?
     private var claudeObservedEpoch: AccountEpoch?
-    /// Last standard snapshot published for Claude, so identical state is not rendered twice.
+    private var claudeOfficialSummaryNames: [String: String] = [:]
     /// The newest reading handed to notifications and the Providers that received it.
     private var lastClaudeNotification: (snapshot: Snapshot, providerIDs: Set<String>)?
+    /// Last standard snapshot published for Claude, so identical state is not rendered twice.
     private var lastClaudePublication: (providerID: String, revision: String, snapshot: Snapshot)?
     private let actions: ProviderRefreshActions
     private let codexResetObservationStore: CodexResetObservationStore
@@ -893,6 +894,7 @@ final class ProviderRefreshCoordinator {
             self.lastAPISummaryFetch = [:]
             self.lastClaudePublication = nil
             self.knownOfficialSummaryIDs.removeAll()
+            self.claudeOfficialSummaryNames.removeAll()
             self.knownAPISummaryIDs.removeAll()
             self.loadedSummaryClients.removeAll()
             self.lastOfficialSummaryFetch = [:]
@@ -1158,6 +1160,11 @@ final class ProviderRefreshCoordinator {
             guard force || configurationChanged || initialLoad || apiDue || knownOfficialDue else { return }
             guard let sources = try? self.repository.loadSummarySourcesChecked(appType: client.appType) else { return }
             self.loadedSummaryClients.insert(client)
+            if client == .claude {
+                self.claudeOfficialSummaryNames = Dictionary(
+                    uniqueKeysWithValues: sources.filter(\.isOfficial).map { ($0.id, $0.name) }
+                )
+            }
             let currentOfficialIDs = Set(sources.filter(\.isOfficial).map { SummaryIdentity(client: client, providerID: $0.id) })
             let currentAPIIDs = Set(sources.filter { !$0.isOfficial }.map { SummaryIdentity(client: client, providerID: $0.id) })
             self.knownOfficialSummaryIDs = self.knownOfficialSummaryIDs.filter { $0.client != client }
@@ -1293,19 +1300,17 @@ final class ProviderRefreshCoordinator {
                             amount: response.output.amount, unit: response.output.unit,
                             identity: identity, sampleSequence: sampleSequence, observedAt: self.now()
                         ), observation.accepted else { return }
-                        self.actions.notificationSnapshot?(
-                            client,
-                            source.id,
-                            .balance(
-                                source.name,
-                                observation.amount,
-                                observation.unit,
-                                query.websiteURL,
-                                observation.observedAt,
-                                progressPercentage: observation.displayProgress, recharge: observation.recharge,
-                                progressContext: observation.progressContext
-                            )
+                        var sample = Snapshot.balance(
+                            source.name,
+                            observation.amount,
+                            observation.unit,
+                            query.websiteURL,
+                            observation.observedAt,
+                            progressPercentage: observation.displayProgress, recharge: observation.recharge,
+                            progressContext: observation.progressContext
                         )
+                        sample.notificationContext = query.notificationContext
+                        self.actions.notificationSnapshot?(client, source.id, sample)
                         self.updateQuickSwitchSummary(
                             providerID: source.id,
                             client: client,
@@ -1525,6 +1530,7 @@ final class ProviderRefreshCoordinator {
                         recharge: observation.recharge,
                         progressContext: observation.progressContext
                     )
+                    balanceSnapshot.notificationContext = query.notificationContext
                     if client == .codex, includeNonOfficialResetState {
                         balanceSnapshot = self.snapshotWithNonOfficialResetState(balanceSnapshot,
                             providerID: providerID, configurationRevision: configurationRevision)
@@ -1762,12 +1768,16 @@ final class ProviderRefreshCoordinator {
     /// Claude official Providers that currently show the account's quota. The standard
     /// target counts only while it is still the current, unchanged Provider.
     private var claudeOfficialProviderIDs: Set<String> {
-        var ids = Set(knownOfficialSummaryIDs.filter { $0.client == .claude }.map(\.providerID))
+        Set(claudeOfficialProviderNames.keys)
+    }
+
+    private var claudeOfficialProviderNames: [String: String] {
+        var names = claudeOfficialSummaryNames
         if let target = claudeStandardTarget,
            standardRequestIsCurrent(client: .claude, providerID: target.providerID, revision: target.revision) {
-            ids.insert(target.providerID)
+            names[target.providerID] = target.providerName
         }
-        return ids
+        return names
     }
 
     /// Publishes pipeline state to the standard card, the quick-switch summaries and notifications.
@@ -1870,9 +1880,11 @@ final class ProviderRefreshCoordinator {
     /// Official snapshots that passed the adapter reach the existing notification rules
     /// for every Claude official Provider, matching the per-Provider samples used before.
     private func forwardClaudeNotification(_ snapshot: Snapshot) {
-        let ids = claudeOfficialProviderIDs
-        lastClaudeNotification = (snapshot, ids)
-        for id in ids { actions.notificationSnapshot?(.claude, id, snapshot) }
+        let providers = claudeOfficialProviderNames
+        lastClaudeNotification = (snapshot, Set(providers.keys))
+        for (id, name) in providers {
+            actions.notificationSnapshot?(.claude, id, snapshot.namedProvider(name))
+        }
     }
 
     /// Readings can arrive before a Claude Provider is known, for example while Codex is active at
@@ -1885,9 +1897,11 @@ final class ProviderRefreshCoordinator {
               snapshot.officialQuotaWindows.filter({ $0.kind != .other }).allSatisfy({ window in
                   state.windows.contains { $0.kind == window.kind && abs($0.remaining - window.remaining) < 0.01 }
               }) else { return }
-        let missed = claudeOfficialProviderIDs.subtracting(delivered)
-        lastClaudeNotification = (snapshot, delivered.union(missed))
-        for id in missed { actions.notificationSnapshot?(.claude, id, snapshot) }
+        let missed = claudeOfficialProviderNames.filter { !delivered.contains($0.key) }
+        lastClaudeNotification = (snapshot, delivered.union(missed.keys))
+        for (id, name) in missed {
+            actions.notificationSnapshot?(.claude, id, snapshot.namedProvider(name))
+        }
     }
 
     /// Drops everything derived from the previous Claude account: summary
@@ -1926,7 +1940,8 @@ final class ProviderRefreshCoordinator {
             // A recorded account with an empty token: the CLI is signed out; say how to recover.
             return tr(.keyClaudeRefreshLoginExpired, language: language)
         case .credentialsUnreadable:
-            return tr(.keyClaudeRefreshCredentialsUnreadable, language: language)
+            return tr(.keyClaudeRefreshCredentialsUnreadable,
+                      arguments: [SystemSettingsWording.current.name(.alwaysAllow, language: language)], language: language)
         case .noAccount:
             return tr(.keyClaudeRefreshNoSubscriptionAccount, language: language)
         case let .transport(error):

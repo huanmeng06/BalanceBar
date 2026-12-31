@@ -499,11 +499,15 @@ final class DashboardCompositionController {
     }
 
     func showNotificationAgent(_ agent: BalanceNotificationAgent) {
+        showNotificationRoute("notifications/agent/\(agent.rawValue)")
+    }
+
+    func showNotificationRoute(_ route: String) {
         configureNotificationNavigation()
         if section != .notifications {
             pageSession.selectSection(.notifications)
         }
-        pageSession.navigate(to: .route("notifications/agent/\(agent.rawValue)"))
+        pageSession.navigate(to: .route(route))
     }
 
     private func configureNotificationNavigation() {
@@ -920,6 +924,7 @@ final class DashboardCompositionController {
             autoUpdatesAvailable: searchIndexContext?.autoUpdatesAvailable ?? UpdateSignatureVerifier().hasTrustedKeys,
             notificationsAvailable: config != nil,
             notificationPermissionDenied: config?.coordinator.permissionState == .denied,
+            notificationFocusHintShown: config?.coordinator.showsFocusHint == true,
             timeZone: preferences.displayTimeZoneSelection
         )
         guard searchIndexContext != context else { return }

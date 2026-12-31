@@ -170,7 +170,7 @@ private final class BlockingSnapshotProcessor: QuotaNotificationSnapshotProcessi
 
     var recorded: [Double] { lock.withLock { values } }
 
-    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String) {
+    func process(snapshot: Snapshot, agent: BalanceNotificationAgent, providerID: String, providerName: String?) {
         let remaining = snapshot.officialQuotaWindows.first { $0.kind == .fiveHour }?.remaining ?? -1
         lock.withLock { values.append(remaining) }
         if remaining == blockingRemaining {

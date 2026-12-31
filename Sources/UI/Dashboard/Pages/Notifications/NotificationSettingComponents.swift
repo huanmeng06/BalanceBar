@@ -554,7 +554,10 @@ final class NotificationProviderDisclosureRow: NSView {
     private var accessoryObservation: NSKeyValueObservation?
     private let warning = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil) ?? NSImage())
     private var pressedHeader = false
+    private static let maximumNoteWidth: CGFloat = 140
     private var tagWidth: CGFloat = 0
+    /// Includes the note, so VoiceOver can tell apart providers with the same name.
+    private let spokenName: String
     private var accessoryWidth: CGFloat {
         accessorySlot.isHidden ? 0 : accessorySlot.fittingSize.width + Self.accessorySpacing
     }
@@ -564,8 +567,6 @@ final class NotificationProviderDisclosureRow: NSView {
     var contentView: NSView? { didSet { installContentView() } }
     /// A control for the expanded content, shown beside the switch only while expanded.
     var headerAccessory: NSView? { didSet { installHeaderAccessory() } }
-    /// A short-lived reason shown in place of the summary.
-    var notice: String? { didSet { if notice != oldValue { showSubtitle() } } }
     var subtitle: String = "" {
         didSet { subtitleCopy = nil; showSubtitle() }
     }
@@ -608,8 +609,8 @@ final class NotificationProviderDisclosureRow: NSView {
     private var subtitleCopy: NSAttributedString?
 
     private func showSubtitle() {
-        subtitleLabel.stringValue = notice ?? subtitle
-        if notice == nil, let subtitleCopy, subtitleCopy.string == subtitle {
+        subtitleLabel.stringValue = subtitle
+        if let subtitleCopy, subtitleCopy.string == subtitle {
             subtitleLabel.attributedStringValue = subtitleCopy
         }
         subtitleLine.isHidden = subtitle.isEmpty
@@ -619,7 +620,9 @@ final class NotificationProviderDisclosureRow: NSView {
     var subtitleUsesWarningColor = false { didSet { updateSubtitleColor() } }
     var subtitleIsHiddenForTesting: Bool { subtitleLabel.isHidden }
 
-    init(providerName: String, subtitle: String = "", tag: String? = nil) {
+    /// The note comes first: it belongs to the name, while the tag is a state.
+    init(providerName: String, note: String? = nil, subtitle: String = "", tag: String? = nil) {
+        spokenName = [providerName, note].compactMap { $0 }.joined(separator: ", ")
         super.init(frame: .zero)
         providerLabel.stringValue = providerName
         providerLabel.font = .systemFont(ofSize: 14, weight: .semibold)
@@ -630,7 +633,7 @@ final class NotificationProviderDisclosureRow: NSView {
         toggle.controlSize = .mini
         toggle.target = self
         toggle.action = #selector(switchChanged)
-        toggle.setAccessibilityLabel(tr("notifications.component.providerReminder", arguments: [providerName]))
+        toggle.setAccessibilityLabel(tr("notifications.component.providerReminder", arguments: [spokenName]))
         disclosure.bezelStyle = .inline
         disclosure.isBordered = false
         disclosure.imagePosition = .imageOnly
@@ -647,15 +650,19 @@ final class NotificationProviderDisclosureRow: NSView {
         disclosure.target = self
         disclosure.action = #selector(toggleExpanded)
         disclosure.setAccessibilityElement(true)
-        let tagLabel = SourceAudienceTagView(text: tag ?? "", height: 14, horizontalPadding: 5)
-        for orientation: NSLayoutConstraint.Orientation in [.horizontal, .vertical] {
-            tagLabel.setContentHuggingPriority(.required, for: orientation)
-            tagLabel.setContentCompressionResistancePriority(.required, for: orientation)
+        let tags = [note, tag].compactMap { $0 }.map {
+            let label = SourceAudienceTagView(text: $0.replacingOccurrences(of: "\n", with: " "), height: 14,
+                                              horizontalPadding: 5, maximumWidth: Self.maximumNoteWidth)
+            for orientation: NSLayoutConstraint.Orientation in [.horizontal, .vertical] {
+                label.setContentHuggingPriority(.required, for: orientation)
+                label.setContentCompressionResistancePriority(.required, for: orientation)
+            }
+            label.toolTip = label.isTruncated ? $0 : nil
+            tagWidth += label.fittingSize.width + Self.headerSpacing
+            return label
         }
-        tagLabel.isHidden = tag == nil
-        if tag != nil { tagWidth = tagLabel.fittingSize.width + Self.headerSpacing }
         accessorySlot.isHidden = true
-        let titleLine = NSStackView(views: [disclosure, providerLabel, tagLabel, NSView(), accessorySlot, toggle])
+        let titleLine = NSStackView(views: [disclosure, providerLabel] + tags + [NSView(), accessorySlot, toggle])
         titleLine.orientation = .horizontal
         titleLine.distribution = .fill
         titleLine.alignment = .centerY
@@ -731,6 +738,22 @@ final class NotificationProviderDisclosureRow: NSView {
         guard let superview, isHeader(convert(point, from: superview)) else { return super.hitTest(point) }
         return self
     }
+
+    /// Where to mark one of several resources. A provider's only resource is the whole row, so that is nil.
+    func revealArea(of resource: ResourceRuleRow) -> NSRect? {
+        guard resource.heading.superview != nil else { return nil }
+        // Rows of this class are not flipped: maxY is the top.
+        var area = convert(resource.bounds, from: resource)
+        area.size.height -= Self.revealTopGap
+        let rows = (contentView as? NSStackView)?.arrangedSubviews.filter { !$0.isHidden }
+        if rows?.last === resource {
+            area.size.height = area.maxY - bounds.minY
+            area.origin.y = bounds.minY
+        }
+        return area
+    }
+    /// Keeps the mark off the text above it.
+    private static let revealTopGap: CGFloat = 5
 
     @objc private func toggleExpanded() {
         guard isEnabled else { return }
@@ -830,7 +853,7 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 
     private func updateDisclosureAccessibility() {
-        disclosure.setAccessibilityLabel(tr(isExpanded ? "notifications.component.collapseProvider" : "notifications.component.expandProvider", arguments: [providerLabel.stringValue]))
+        disclosure.setAccessibilityLabel(tr(isExpanded ? "notifications.component.collapseProvider" : "notifications.component.expandProvider", arguments: [spokenName]))
         disclosure.setAccessibilityExpanded(isExpanded)
         disclosure.state = isExpanded ? .on : .off
     }
@@ -876,7 +899,7 @@ final class NotificationProviderDisclosureRow: NSView {
     }
     private func updateSubtitleColor() {
         warning.isHidden = !subtitleUsesWarningColor
-        subtitleLabel.textColor = subtitleUsesWarningColor || notice != nil ? .systemOrange : .secondaryLabelColor
+        subtitleLabel.textColor = subtitleUsesWarningColor ? .systemOrange : .secondaryLabelColor
         alignMessages()
     }
 
@@ -968,56 +991,161 @@ final class NotificationProviderDisclosureRow: NSView {
     }
 }
 
-final class NotificationPermissionBanner: NSView {
-    private let actionButton = NSButton(title: tr("notifications.component.openSettings"), target: nil, action: nil)
+/// The same card and row as every other setting, marked by a symbol tile.
+/// Only the tile carries a color.
+class NotificationBanner: NSView {
+    let actionButton: NSButton
+    /// Only on banners the user may put away.
+    private(set) var closeButton: NSButton?
     var onAction: (() -> Void)?
+    var onClose: (() -> Void)?
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        let icon = NSImageView(image: NSImage(systemSymbolName: "bell.slash", accessibilityDescription: nil) ?? NSImage())
-        icon.contentTintColor = .systemOrange
-        let title = notificationLabel(tr("notifications.component.permissionTitle"))
-        title.font = .systemFont(ofSize: 14, weight: .semibold)
-        let detail = notificationLabel(tr("notifications.component.permissionBody"), wraps: true)
-        detail.font = .systemFont(ofSize: 12)
-        detail.textColor = .secondaryLabelColor
-        let text = NSStackView(views: [title, detail])
-        text.orientation = .vertical
-        text.alignment = .leading
-        text.spacing = 3
+    fileprivate init(frame: NSRect, searchID: LocalizationKey, title: String, detail: String, action: String,
+                     symbolName: String, color: NSColor, closeLabel: String? = nil) {
+        actionButton = NSButton(title: action, target: nil, action: nil)
+        super.init(frame: frame)
+        actionButton.bezelStyle = .rounded
         actionButton.target = self
         actionButton.action = #selector(performAction)
-        let stack = NSStackView(views: [icon, text, actionButton])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        wantsLayer = true
-        layer?.cornerRadius = 8
-        updateBackgroundColor()
+        var accessory: NSView = actionButton
+        if let closeLabel {
+            let close = NotificationCloseButton(label: closeLabel)
+            close.target = self
+            close.action = #selector(performClose)
+            closeButton = close
+            let stack = NSStackView(views: [actionButton, close])
+            stack.spacing = 8
+            accessory = stack
+        }
+        let row = SettingsRowView(
+            searchID: searchID, title: title, detail: detail, accessoryView: accessory,
+            leadingAccessory: NotificationSymbolTile(symbolName: symbolName, color: color)
+        )
+        let card = SettingsSectionView(title: "", contentViews: [row])
+        card.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(card)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
+            card.leadingAnchor.constraint(equalTo: leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor),
+            card.topAnchor.constraint(equalTo: topAnchor),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 
     required init?(coder: NSCoder) { nil }
     @objc private func performAction() { onAction?() }
+    @objc private func performClose() { onClose?() }
+}
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateBackgroundColor()
+final class NotificationPermissionBanner: NotificationBanner {
+    init(frame: NSRect = .zero) {
+        super.init(frame: frame, searchID: .notificationPermission,
+                   title: tr("notifications.component.permissionTitle"), detail: tr("notifications.component.permissionBody"),
+                   action: tr("notifications.component.openSettings"), symbolName: "bell.slash.fill", color: .systemOrange)
     }
 
-    private func updateBackgroundColor() {
-        let highContrastAppearances: [NSAppearance.Name] = [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ||
-            appearance.map { highContrastAppearances.contains($0.name) } == true ||
-            highContrastAppearances.contains(effectiveAppearance.name)
-        layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(highContrast ? 0.28 : 0.12).cgColor
+    required init?(coder: NSCoder) { nil }
+}
+
+final class NotificationFocusBanner: NotificationBanner {
+    init() {
+        super.init(frame: .zero, searchID: .notificationFocusHint, title: tr(.notificationFocusHint),
+                   detail: tr(.notificationFocusHintDetail, arguments: [SystemSettingsWording.current.name(.allowedApps)]),
+                   action: tr(.notificationOpenFocusSettings), symbolName: "moon.fill", color: .systemIndigo,
+                   closeLabel: tr(.notificationFocusHintClose))
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+/// A bare cross that shows a backdrop under the pointer and a darker one while pressed.
+/// The backdrop has the height and corners of the push button beside it.
+final class NotificationCloseButton: NSButton {
+    private static let side: CGFloat = 24
+    private static let cornerRadius: CGFloat = 6
+    private var hoverArea: NSTrackingArea?
+    private(set) var isHovered = false {
+        didSet {
+            guard isHovered != oldValue else { return }
+            contentTintColor = isHovered ? .labelColor : .secondaryLabelColor
+            needsDisplay = true
+        }
+    }
+
+    init(label: String) {
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
+        imagePosition = .imageOnly
+        isBordered = false
+        symbolConfiguration = .init(pointSize: 11, weight: .semibold)
+        contentTintColor = .secondaryLabelColor
+        toolTip = label
+        setAccessibilityLabel(label)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: Self.side),
+            heightAnchor.constraint(equalToConstant: Self.side)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// The symbol's own insets would stretch the backdrop.
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+        // Scrolling moves the button without any mouse event.
+        guard let window else { isHovered = false; return }
+        isHovered = window.isKeyWindow && visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        isHovered = false
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isHovered || isHighlighted {
+            (isHighlighted ? NSColor.tertiaryLabelColor : .quaternaryLabelColor).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
+        }
+        super.draw(dirtyRect)
+    }
+}
+
+/// White symbol on a colored rounded square, as in System Settings.
+private final class NotificationSymbolTile: NSView {
+    private static let side: CGFloat = 26
+    private let color: NSColor
+
+    init(symbolName: String, color: NSColor) {
+        self.color = color
+        super.init(frame: .zero)
+        let symbol = NSImageView(image: NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) ?? NSImage())
+        symbol.symbolConfiguration = .init(pointSize: 14, weight: .medium)
+        symbol.contentTintColor = .white
+        symbol.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(symbol)
+        setAccessibilityElement(false)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: Self.side),
+            symbol.centerXAnchor.constraint(equalTo: centerXAnchor),
+            symbol.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        color.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 }
 

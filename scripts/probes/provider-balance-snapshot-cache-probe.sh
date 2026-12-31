@@ -15,6 +15,7 @@ trap 'rm -rf "$probe_dir"' EXIT
     printf '%s\n' 'enum LunaReserveUserFacing { static let isCurrentlyEnabled = true }'
     cat "$sources_dir/AppCore/LocalizationKeys.swift"
     cat "$sources_dir/AppCore/Localization.swift"
+    cat "$sources_dir/Domain/SnapshotNotificationContext.swift"
     cat "$sources_dir/Domain/Snapshot.swift"
     awk '
         /^struct ProviderBalanceSnapshotCache \{/ { capture = 1 }
