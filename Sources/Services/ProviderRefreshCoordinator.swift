@@ -1940,7 +1940,8 @@ final class ProviderRefreshCoordinator {
             // A recorded account with an empty token: the CLI is signed out; say how to recover.
             return tr(.keyClaudeRefreshLoginExpired, language: language)
         case .credentialsUnreadable:
-            return tr(.keyClaudeRefreshCredentialsUnreadable, language: language)
+            return tr(.keyClaudeRefreshCredentialsUnreadable,
+                      arguments: [SystemSettingsWording.current.name(.alwaysAllow, language: language)], language: language)
         case .noAccount:
             return tr(.keyClaudeRefreshNoSubscriptionAccount, language: language)
         case let .transport(error):

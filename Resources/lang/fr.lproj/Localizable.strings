@@ -238,8 +238,8 @@
 "dashboard.general.and.refresh.pages.cc_switch" = "CC Switch";
 "dashboard.general.and.refresh.pages.launch_at_login" = "Ouvrir avec la session";
 "dashboard.general.and.refresh.pages.launch_at_login_description" = "Lancer automatiquement BalanceBar après la connexion au Mac";
-"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Autorisez BalanceBar dans Réglages Système > Général > Éléments d’ouverture";
-"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossible de mettre à jour « Ouvrir avec la session ». Vérifiez Réglages Système > Général > Éléments d’ouverture, puis réessayez.";
+"dashboard.general.and.refresh.pages.launch_at_login_requires_approval" = "Autorisez BalanceBar dans Réglages Système > %1$@ > %2$@";
+"dashboard.general.and.refresh.pages.launch_at_login_operation_failed" = "Impossible de mettre à jour « Ouvrir avec la session ». Vérifiez Réglages Système > %1$@ > %2$@, puis réessayez.";
 "dashboard.general.and.refresh.pages.launch_at_login_unavailable" = "Impossible de lire l’état de l’élément d’ouverture";
 "dashboard.general.and.refresh.pages.launch_at_login_open_settings" = "Ouvrir les réglages";
 "dashboard.general.and.refresh.pages.startup" = "Démarrage";
@@ -247,9 +247,15 @@
 "dashboard.general.and.refresh.pages.silent_launch_description" = "Lancer BalanceBar sans ouvrir la fenêtre principale";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt" = "Lancer avec ChatGPT";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_description" = "Si BalanceBar n’est pas déjà en cours d’exécution, il sera automatiquement lancé au démarrage de ChatGPT";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Activez BalanceBar dans Réglages Système > Général > Éléments d’ouverture > Activité en arrière-plan des apps";
-"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossible de mettre à jour « Lancer avec ChatGPT ». Vérifiez Réglages Système > Général > Éléments d’ouverture et réessayez.";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval" = "Activez BalanceBar dans Réglages Système > %1$@ > %2$@ > %3$@";
+"dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed" = "Impossible de mettre à jour « Lancer avec ChatGPT ». Vérifiez Réglages Système > %1$@ > %2$@ et réessayez.";
 "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable" = "Impossible de lire l’état du service de lancement avec ChatGPT";
+"system_settings.term_general" = "Général";
+"system_settings.term_login_items_and_extensions" = "Ouverture et extensions";
+"system_settings.term_login_items" = "Éléments d’ouverture";
+"system_settings.term_background_app_activity" = "Activité des apps en arrière-plan";
+"system_settings.term_app_background_activity" = "Activité en arrière-plan des apps";
+"system_settings.term_always_allow" = "Toujours autoriser";
 "dashboard.general.and.refresh.pages.current_provider_value" = "Fournisseur actuel : %1$@";
 "dashboard.general.and.refresh.pages.connection_mode_line" = "%1$@ : %2$@ · %3$@";
 "dashboard.general.and.refresh.pages.connection_mode_line_only" = "%1$@ : %2$@";
@@ -695,7 +701,7 @@
 "claude.account.signed_out" = "Connexion expirée";
 "claude.account.credentials_unreadable" = "Connexion illisible";
 "claude.account.no_subscription_account" = "Aucun compte d’abonnement";
-"claude.refresh.credentials_unreadable" = "Impossible de lire la connexion Claude Code dans le trousseau. Cliquez sur Actualiser maintenant, puis choisissez « Toujours autoriser » dans la fenêtre du trousseau qui s’affiche.";
+"claude.refresh.credentials_unreadable" = "Impossible de lire la connexion Claude Code dans le trousseau. Cliquez sur Actualiser maintenant, puis choisissez « %1$@ » dans la fenêtre du trousseau qui s’affiche.";
 "claude.refresh.no_subscription_account" = "Aucun compte d’abonnement Claude trouvé. Claude Code connecté avec une clé API n’a pas de quota d’abonnement ; sinon, exécutez claude dans un terminal pour vous connecter.";
 "claude.login_prompt.title" = "Connexion Claude expirée ; données anciennes";
 "claude.login_prompt.title_live" = "Claude déconnecté ; suivi en pause";

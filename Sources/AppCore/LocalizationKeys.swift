@@ -343,6 +343,14 @@
     case keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval = "dashboard.general.and.refresh.pages.launch_with_chatgpt_requires_approval"
     case keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed = "dashboard.general.and.refresh.pages.launch_with_chatgpt_operation_failed"
     case keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTUnavailable = "dashboard.general.and.refresh.pages.launch_with_chatgpt_unavailable"
+    case systemSettingsTermGeneral = "system_settings.term_general"
+    case systemSettingsTermLoginItemsAndExtensions = "system_settings.term_login_items_and_extensions"
+    /// What older macOS versions call it.
+    case systemSettingsTermLoginItems = "system_settings.term_login_items"
+    case systemSettingsTermBackgroundAppActivity = "system_settings.term_background_app_activity"
+    /// What older macOS versions call it.
+    case systemSettingsTermAppBackgroundActivity = "system_settings.term_app_background_activity"
+    case systemSettingsTermAlwaysAllow = "system_settings.term_always_allow"
     case keyDashboardGeneralAndRefreshPagesCurrentProviderValue = "dashboard.general.and.refresh.pages.current_provider_value"
     case keyDashboardGeneralAndRefreshPagesConnectionModeLine = "dashboard.general.and.refresh.pages.connection_mode_line"
     case keyDashboardGeneralAndRefreshPagesConnectionModeLineOnly = "dashboard.general.and.refresh.pages.connection_mode_line_only"

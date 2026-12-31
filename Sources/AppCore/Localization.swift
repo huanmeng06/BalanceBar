@@ -264,7 +264,7 @@ enum AppLanguage: String, CaseIterable {
     }
 }
 
-/// Names of things the user has to find in System Settings. macOS may run in another
+/// Names of things the user has to find in System Settings or a system dialog. macOS may run in another
 /// language than BalanceBar, so the system's own name follows in parentheses then:
 /// “提醒样式（Alert Style）”.
 struct SystemSettingsWording {
@@ -272,6 +272,11 @@ struct SystemSettingsWording {
         case alertStyle
         case persistentStyle
         case allowedApps
+        case general
+        case loginItems
+        case backgroundAppActivity
+        /// The button in the keychain dialog.
+        case alwaysAllow
     }
 
     static let current = SystemSettingsWording()
@@ -323,7 +328,20 @@ struct SystemSettingsWording {
             if let table { return table["en"]?[Self.systemKey(term)] == nil ? .notificationTermAlerts : .notificationTermPersistent }
             if #available(macOS 26.0, *) { return .notificationTermPersistent }
             return .notificationTermAlerts
+        case .general: return .systemSettingsTermGeneral
+        case .loginItems:
+            return Self.hasMacOS27Name(term, table: table) ? .systemSettingsTermLoginItemsAndExtensions : .systemSettingsTermLoginItems
+        case .backgroundAppActivity:
+            return Self.hasMacOS27Name(term, table: table) ? .systemSettingsTermBackgroundAppActivity : .systemSettingsTermAppBackgroundActivity
+        case .alwaysAllow: return .systemSettingsTermAlwaysAllow
         }
+    }
+
+    /// The names were checked on macOS 27 only, so the version decides when the table is unreadable.
+    private static func hasMacOS27Name(_ term: Term, table: [String: [String: Any]]?) -> Bool {
+        if let table { return table["en"]?[systemKey(term)] != nil }
+        if #available(macOS 27.0, *) { return true }
+        return false
     }
 
     private static func systemKey(_ term: Term) -> String {
@@ -331,6 +349,10 @@ struct SystemSettingsWording {
         case .alertStyle: return "Alert Style"
         case .persistentStyle: return "Persistent"
         case .allowedApps: return "ALLOWED_APPS"
+        case .general: return "General"
+        case .loginItems: return "Login Items & Extensions"
+        case .backgroundAppActivity: return "Background App Activity"
+        case .alwaysAllow: return "100267.title"
         }
     }
 
@@ -343,17 +365,31 @@ struct SystemSettingsWording {
         "/System/Library/ExtensionKit/Extensions/NotificationsSettings.appex/Contents/Resources/Localizable.loctable")
     private static let focusTable = readTable(
         "/System/Library/PrivateFrameworks/FocusSettingsUI.framework/Versions/A/Resources/Localizable.loctable")
+    private static let generalTable = readTable(
+        "/System/Library/ExtensionKit/Extensions/GeneralSettings.appex/Contents/Resources/Localizable.loctable")
+    private static let loginItemsTable = readTable(
+        "/System/Library/ExtensionKit/Extensions/LoginItems.appex/Contents/Resources/Localizable.loctable")
+    /// This table has regional English only.
+    private static let keychainDialogTable = readTable(
+        "/System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/Resources/ConfirmAccess.loctable",
+        english: "en_GB")
 
     private static func systemTable(_ term: Term) -> [String: [String: Any]]? {
-        term == .allowedApps ? focusTable : notificationTable
+        switch term {
+        case .alertStyle, .persistentStyle: return notificationTable
+        case .allowedApps: return focusTable
+        case .general, .loginItems: return generalTable
+        case .backgroundAppActivity: return loginItemsTable
+        case .alwaysAllow: return keychainDialogTable
+        }
     }
 
     /// Nil when a system version keeps its strings elsewhere. BalanceBar's own translations cover that.
-    private static func readTable(_ path: String) -> [String: [String: Any]]? {
+    private static func readTable(_ path: String, english: String = "en") -> [String: [String: Any]]? {
         guard let data = FileManager.default.contents(atPath: path),
               let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
         let table = root.compactMapValues { $0 as? [String: Any] }.filter { $0.key != "LocProvenance" }
-        return table["en"] == nil ? nil : table
+        return table[english] == nil ? nil : table
     }
 }
 
