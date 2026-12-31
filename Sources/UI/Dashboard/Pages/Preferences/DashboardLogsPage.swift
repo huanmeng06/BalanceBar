@@ -24,7 +24,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         case multiple(Int)
         case entry(Int, DashboardLogFilter)
     }
-    private let levelPicker = NSPopUpButton()
+    private let levelPicker = HoverBezelPopUpButton(frame: .zero, pullsDown: false)
     private let search = DashboardLogSearchField()
     private let count = DashboardLogCountLabel(labelWithString: "")
     private let infoBadge = DashboardLogInfoBadge()
@@ -157,6 +157,7 @@ final class DashboardLogsPage: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let smallFont = NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small))
         levelPicker.controlSize = .small
         levelPicker.font = smallFont
+        levelPicker.alignment = .left
         let toolbarLabelPriority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultHigh.rawValue + 1)
         levelPicker.setContentCompressionResistancePriority(toolbarLabelPriority, for: .horizontal)
         levelPicker.isEnabled = false
