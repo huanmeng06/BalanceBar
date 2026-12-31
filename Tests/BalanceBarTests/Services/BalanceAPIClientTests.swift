@@ -623,6 +623,52 @@ final class BalanceAPIClientTests: XCTestCase {
         wait(for: [settle], timeout: 2)
     }
 
+    /// A timeout must not invalidate a client-owned session while another
+    /// request is between choosing that session and creating its task on it:
+    /// `dataTask` would then raise an exception that ends the process.
+    func testTimeoutSwapWaitsForConcurrentTaskCreationOnOwnedSession() {
+        let provider = BalanceAPIClient.SessionProvider(
+            session: nil, ownedConfiguration: session.configuration)
+        let request = URLRequest(url: URL(string: "https://provider.example.test/v1/usage")!)
+        var stale: URLSession!
+        _ = provider.makeTask { stale = $0; return $0.dataTask(with: request) }
+
+        let sessionChosen = DispatchSemaphore(value: 0)
+        let swapFinished = DispatchSemaphore(value: 0)
+        let retryCompleted = expectation(description: "retry on the fresh session")
+        DispatchQueue.global().async {
+            sessionChosen.wait()
+            provider.makeTask(replacing: stale) { fresh in
+                XCTAssertFalse(fresh === stale, "the retry must not reuse the stale session")
+                return fresh.dataTask(with: request) { _, _, error in
+                    XCTAssertNil(error)
+                    retryCompleted.fulfill()
+                }
+            }.resume()
+            swapFinished.signal()
+        }
+
+        let concurrentCompleted = expectation(description: "request created before the swap")
+        var swappedEarly = false
+        let task = provider.makeTask { chosen in
+            XCTAssertTrue(chosen === stale)
+            sessionChosen.signal()
+            swappedEarly = swapFinished.wait(timeout: .now() + 0.5) == .success
+            // Creating the task on an invalidated session would end the test process.
+            return (swappedEarly ? self.session : chosen).dataTask(with: request) { _, _, error in
+                XCTAssertNil(error)
+                concurrentCompleted.fulfill()
+            }
+        }
+        XCTAssertFalse(swappedEarly, "session was retired before the concurrent task was created")
+        if !swappedEarly {
+            XCTAssertEqual(swapFinished.wait(timeout: .now() + 2), .success)
+        }
+        // The stale session is invalidated by now; its existing task still runs.
+        task.resume()
+        wait(for: [retryCompleted, concurrentCompleted], timeout: 2)
+    }
+
     private func makeLogDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

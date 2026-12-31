@@ -97,46 +97,49 @@ final class BalanceAPIClient {
 
     /// Holds the session requests use. Shared with request callbacks so a
     /// timeout can swap in a fresh session even after the client is gone.
-    private final class SessionProvider {
+    /// Not private so tests can control the timing of concurrent swaps.
+    final class SessionProvider {
         private let lock = NSLock()
         private let configuration: URLSessionConfiguration
         private var current: URLSession
         private var ownsCurrent: Bool
 
-        init(session: URLSession?) {
+        /// - Parameter ownedConfiguration: Used when `session` is `nil`.
+        init(session: URLSession?, ownedConfiguration: URLSessionConfiguration = .default) {
             if let session {
                 configuration = session.configuration
                 current = session
                 ownsCurrent = false
             } else {
-                configuration = .default
+                configuration = ownedConfiguration
                 current = URLSession(configuration: configuration)
                 ownsCurrent = true
             }
         }
 
-        var session: URLSession {
-            lock.lock(); defer { lock.unlock() }
-            return current
-        }
-
-        /// Replaces `stale` with a new session that has no pooled connections,
-        /// unless another timeout already replaced it. Returns the session to
-        /// retry on. Only sessions this client created are invalidated.
-        func replace(_ stale: URLSession) -> URLSession {
+        /// Creates a task on the current session. When `stale` is still current
+        /// it is first replaced with a new session that has no pooled
+        /// connections; only sessions this client created are invalidated.
+        ///
+        /// `create` runs under the lock: creating a task on an invalidated
+        /// session raises an uncatchable exception, so a session must not be
+        /// retired between being chosen and having the task created on it.
+        /// Tasks created before the invalidation still run to completion.
+        func makeTask(
+            replacing stale: URLSession? = nil,
+            _ create: (URLSession) -> URLSessionDataTask
+        ) -> URLSessionDataTask {
             lock.lock()
-            guard current === stale else {
-                let session = current
-                lock.unlock()
-                return session
+            var retired: URLSession?
+            if let stale, current === stale {
+                if ownsCurrent { retired = stale }
+                current = URLSession(configuration: configuration)
+                ownsCurrent = true
             }
-            let invalidate = ownsCurrent
-            current = URLSession(configuration: configuration)
-            ownsCurrent = true
-            let fresh = current
+            let task = create(current)
             lock.unlock()
-            if invalidate { stale.finishTasksAndInvalidate() }
-            return fresh
+            retired?.finishTasksAndInvalidate()
+            return task
         }
     }
 
@@ -243,7 +246,7 @@ final class BalanceAPIClient {
         }
 
         Self.send(request, query: query, key: key, token: token, attempt: .initial,
-                  session: sessions.session, sessions: sessions, registry: registry)
+                  sessions: sessions, registry: registry)
         return true
     }
 
@@ -256,24 +259,26 @@ final class BalanceAPIClient {
         key: String,
         token: UUID,
         attempt: Attempt,
-        session: URLSession,
+        replacing stale: URLSession? = nil,
         sessions: SessionProvider,
         registry: InFlightRegistry
     ) {
         let recorder = MetricsRecorder()
         let startedAt = Date()
-        let task = session.dataTask(with: request) { data, response, error in
-            let result = Self.result(data: data, response: response, error: error, query: query)
-            let elapsedMS = Int(Date().timeIntervalSince(startedAt) * 1_000)
-            let retry = attempt == .initial && Self.isTimeout(result)
-            Self.log(result, attempt: attempt, elapsedMS: elapsedMS,
-                     connection: recorder.summary, retrying: retry)
-            guard !retry else {
-                send(request, query: query, key: key, token: token, attempt: .retry,
-                     session: sessions.replace(session), sessions: sessions, registry: registry)
-                return
+        let task = sessions.makeTask(replacing: stale) { session in
+            session.dataTask(with: request) { data, response, error in
+                let result = Self.result(data: data, response: response, error: error, query: query)
+                let elapsedMS = Int(Date().timeIntervalSince(startedAt) * 1_000)
+                let retry = attempt == .initial && Self.isTimeout(result)
+                Self.log(result, attempt: attempt, elapsedMS: elapsedMS,
+                         connection: recorder.summary, retrying: retry)
+                guard !retry else {
+                    send(request, query: query, key: key, token: token, attempt: .retry,
+                         replacing: session, sessions: sessions, registry: registry)
+                    return
+                }
+                registry.finish(key: key, token: token, result: result)
             }
-            registry.finish(key: key, token: token, result: result)
         }
         task.delegate = recorder
         registry.attach(task, key: key, token: token)
