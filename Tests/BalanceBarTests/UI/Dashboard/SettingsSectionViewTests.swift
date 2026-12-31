@@ -872,6 +872,115 @@ final class SettingsSectionViewTests: XCTestCase {
                              "a long footnote must occupy several lines")
     }
 
+    func testPopUpButtonShowsOnlyTheArrowUntilHoveredOrOpened() throws {
+        for controlSize in [NSControl.ControlSize.regular, .small] {
+            let popup = HoverBezelPopUpButton(frame: .zero, pullsDown: false)
+            popup.controlSize = controlSize
+            popup.addItems(withTitles: ["Short", "A much longer option"])
+            popup.frame = NSRect(x: 40, y: 40, width: 200, height: popup.fittingSize.height)
+            let active = popup.activeRect
+            let window = makeTestWindow(width: 320)
+            window.contentView?.addSubview(popup)
+            defer { window.orderOut(nil) }
+            let inside = NSPoint(x: popup.frame.minX + active.midX, y: popup.frame.midY)
+            // Inside the frame, but left of the title.
+            let outside = NSPoint(x: popup.frame.minX + active.minX - 10, y: popup.frame.midY)
+            XCTAssertNil(popup.hitTest(outside))
+
+            func assertBezel(_ visible: Bool, _ state: String) throws {
+                XCTAssertEqual(popup.showsFullBezel, visible, state)
+                let image = try XCTUnwrap(popup.bitmapImageRepForCachingDisplay(in: popup.bounds))
+                popup.cacheDisplay(in: popup.bounds, to: image)
+                let scale = CGFloat(image.pixelsWide) / popup.bounds.width
+                func alpha(_ x: CGFloat) throws -> CGFloat {
+                    try XCTUnwrap(image.colorAt(x: Int(x * scale), y: image.pixelsHigh / 2)).alphaComponent
+                }
+                XCTAssertEqual(try alpha(active.minX + 4) > 0, visible, "\(state): bezel left of the title")
+                XCTAssertEqual(try alpha(active.minX - 6), 0, "\(state): bezel wider than the title")
+                XCTAssertGreaterThan(try alpha(popup.bounds.maxX - 13), 0, "\(state): arrow")
+            }
+
+            try assertBezel(false, "idle")
+            popup.updateHover(at: inside)
+            try assertBezel(true, "hovered")
+            popup.updateHover(at: outside)
+            try assertBezel(false, "left")
+
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+            try assertBezel(false, "another menu opened")
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: popup.menu)
+            try assertBezel(true, "menu opened")
+            NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: popup.menu)
+            try assertBezel(false, "menu closed")
+
+            popup.updateHover(at: inside)
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            try assertBezel(false, "window resigned key")
+
+            popup.updateHover(at: inside)
+            popup.isHidden = true
+            popup.isHidden = false
+            try assertBezel(false, "page hidden")
+
+            popup.isEnabled = false
+            popup.updateHover(at: inside)
+            try assertBezel(false, "disabled")
+        }
+    }
+
+    func testScrollingAPopUpButtonAwayFromThePointerClearsItsHover() throws {
+        let popup = HoverBezelPopUpButton(frame: NSRect(x: 40, y: 300, width: 200, height: 24), pullsDown: false)
+        popup.addItems(withTitles: ["A", "B"])
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 800))
+        document.addSubview(popup)
+        scroll.documentView = document
+        let window = makeTestWindow(width: 320)
+        window.contentView?.addSubview(scroll)
+        ApplicationWindowPresentation.presentInBackground(window)
+        defer { window.orderOut(nil) }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 220))
+        let pointer = popup.convert(NSPoint(x: popup.activeRect.midX, y: popup.activeRect.midY), to: nil)
+        popup.updateHover(at: pointer)
+        XCTAssertTrue(popup.showsFullBezel)
+
+        NotificationCenter.default.post(name: NSView.boundsDidChangeNotification, object: NSClipView())
+        XCTAssertTrue(popup.showsFullBezel, "another scroll view must not affect this button")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 252))
+
+        XCTAssertTrue(scroll.contentView.bounds.contains(popup.frame), "the button must stay visible")
+        XCTAssertFalse(popup.bounds.contains(popup.convert(pointer, from: nil)))
+        XCTAssertFalse(popup.isHovered)
+        XCTAssertFalse(popup.showsFullBezel)
+    }
+
+    func testPopUpButtonActiveAreaHugsTheSelectedTitle() {
+        let popup = HoverBezelPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 24), pullsDown: false)
+        popup.addItems(withTitles: ["Short", "A much longer option"])
+        for title in ["Short", "A much longer option"] {
+            popup.selectItem(withTitle: title)
+            let system = NSPopUpButton(frame: .zero, pullsDown: false)
+            system.addItem(withTitle: title)
+            popup.alignment = .right
+            XCTAssertEqual(popup.activeRect.width, system.fittingSize.width, accuracy: 1, title)
+            XCTAssertEqual(popup.activeRect.maxX, 260, title)
+            popup.alignment = .left
+            XCTAssertEqual(popup.activeRect.minX, 0, title)
+        }
+        popup.frame.size.width = 80
+        XCTAssertEqual(popup.activeRect, popup.bounds, "a compressed button never draws outside itself")
+    }
+
+    func testEveryPopUpEntryPointUsesTheHoverBezelStyle() throws {
+        let made = DashboardSettingsComponents.makePopUpButton(
+            items: [.init(title: "A", representedObject: nil)], target: nil, action: nil
+        )
+        XCTAssertTrue(made is HoverBezelPopUpButton)
+        let viewer = DashboardLogsPage().makeViewer()
+        XCTAssertNotNil(descendants(of: viewer).first { $0 is HoverBezelPopUpButton })
+        XCTAssertTrue(DashboardTimeZoneComboBox.self is HoverBezelPopUpButton.Type)
+    }
+
     private func descendants(of view: NSView) -> [NSView] {
         view.subviews + view.subviews.flatMap(descendants)
     }
