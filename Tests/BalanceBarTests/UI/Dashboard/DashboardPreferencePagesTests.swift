@@ -1865,8 +1865,10 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(launchSwitch.state, .on)
         XCTAssertTrue(launchSwitch.isEnabled)
         XCTAssertTrue(launchAtLoginButtons().isEmpty)
+        // The system running the tests decides these names.
+        let systemPath = "System Settings > \(SystemSettingsWording.current.name(.general)) > \(SystemSettingsWording.current.name(.loginItems))"
         XCTAssertTrue(labels.contains {
-            $0.stringValue == "Allow BalanceBar in System Settings > General > Login Items"
+            $0.stringValue == "Allow BalanceBar in \(systemPath)"
         })
 
         controller.refreshLaunchAtLogin(
@@ -1876,7 +1878,7 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertTrue(launchSwitch.isEnabled)
         XCTAssertTrue(launchAtLoginButtons().isEmpty)
         XCTAssertTrue(labels.contains {
-            $0.stringValue == "Couldn't update Open at Login. Check System Settings > General > Login Items and try again."
+            $0.stringValue == "Couldn't update Open at Login. Check \(systemPath) and try again."
         })
 
         controller.refreshLaunchAtLogin(LaunchAtLoginState(status: .unknown))
@@ -2006,7 +2008,10 @@ final class DashboardPreferencePagesTests: XCTestCase {
         XCTAssertEqual(sectionIndexes, sectionIndexes.sorted())
         XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesSilentLaunch)))
         XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT)))
-        XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval)))
+        XCTAssertTrue(labels.contains(tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval, arguments: [
+            SystemSettingsWording.current.name(.general), SystemSettingsWording.current.name(.loginItems),
+            SystemSettingsWording.current.name(.backgroundAppActivity)
+        ])))
 
         silentLaunchSwitch.state = .on
         relay.toggle(silentLaunchSwitch)

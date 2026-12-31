@@ -1445,14 +1445,18 @@ final class DashboardGeneralPage {
         }
     }
 
+    private func systemNames(_ terms: SystemSettingsWording.Term...) -> [String] {
+        terms.map { SystemSettingsWording.current.name($0) }
+    }
+
     private func launchAtLoginSubtitle(for state: LaunchAtLoginState) -> String {
         switch state.notice {
         case .none:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginDescription)
         case .requiresApproval:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval, arguments: systemNames(.general, .loginItems))
         case .operationFailed:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginOperationFailed)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginOperationFailed, arguments: systemNames(.general, .loginItems))
         case .unavailable:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginUnavailable)
         }
@@ -1463,9 +1467,10 @@ final class DashboardGeneralPage {
         case .none:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTDescription)
         case .requiresApproval:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
+                      arguments: systemNames(.general, .loginItems, .backgroundAppActivity))
         case .operationFailed:
-            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed)
+            return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTOperationFailed, arguments: systemNames(.general, .loginItems))
         case .unavailable:
             return tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTUnavailable)
         }

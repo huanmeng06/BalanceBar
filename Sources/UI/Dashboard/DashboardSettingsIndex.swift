@@ -100,6 +100,10 @@ struct DashboardSettingsIndex {
             seconds.map { tr(key, arguments: [String(Int($0 / unit))], language: context.language) }
         }
 
+        func systemNames(_ terms: [SystemSettingsWording.Term]) -> [String] {
+            terms.map { SystemSettingsWording.current.name($0, language: context.language) }
+        }
+
         start(.general)
         heading(.keyDashboardGeneralDataSources)
         row(.keyDashboardGeneralAndRefreshPagesCcSwitch,
@@ -143,10 +147,12 @@ struct DashboardSettingsIndex {
             keywords: [.keyDashboardGeneralAndRefreshPagesRefreshNow])
         heading(.keyDashboardGeneralAndRefreshPagesStartup)
         row(.keyDashboardGeneralAndRefreshPagesLaunchAtLogin, .keyDashboardGeneralAndRefreshPagesLaunchAtLoginDescription,
-            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval])
+            extraKeywords: [tr(.keyDashboardGeneralAndRefreshPagesLaunchAtLoginRequiresApproval,
+                               arguments: systemNames([.general, .loginItems]), language: context.language)])
         row(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPT, .keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTDescription,
-            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
-                       .keyDashboardGeneralAndRefreshPagesLaunchAtLoginOpenSettings])
+            keywords: [.keyDashboardGeneralAndRefreshPagesLaunchAtLoginOpenSettings],
+            extraKeywords: [tr(.keyDashboardGeneralAndRefreshPagesLaunchWithChatGPTRequiresApproval,
+                               arguments: systemNames([.general, .loginItems, .backgroundAppActivity]), language: context.language)])
         row(.keyDashboardGeneralAndRefreshPagesSilentLaunch, .keyDashboardGeneralAndRefreshPagesSilentLaunchDescription)
         heading(.keyDashboardGeneralAndRefreshPagesApplication)
         row(.keyDashboardGeneralAndRefreshPagesLanguage,
